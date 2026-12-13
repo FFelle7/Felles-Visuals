@@ -66,12 +66,17 @@ public final class BandanaRenderer {
         out.quad(head, c, d, h, g, 0f);
         out.quad(head, d, a, e, h, 0f);
         if (style == CosmeticStyle.ECLIPSE || style == CosmeticStyle.AURORA) {
-            tailOutline(out, head, 0, t, -0.008f, -0.046f, 0.27f, 0.05f);
-            tailOutline(out, head, 1, t, 0.008f, 0.042f, 0.31f, 0.05f);
+            tailOutline(out, head, 0, t, -0.010f, -0.036f, 0.25f, 0.046f);
+            tailOutline(out, head, 1, t, 0.010f, 0.034f, 0.29f, 0.046f);
+            return;
+        }
+        if (style == CosmeticStyle.GALAXY) {
+            tailOutline(out, head, 0, t, -0.008f, -0.026f, 0.22f, 0.044f);
+            tailOutline(out, head, 1, t, 0.008f, 0.028f, 0.205f, 0.042f);
             return;
         }
         float length = style == CosmeticStyle.PRISMATIC ? 0.2f : 0.24f;
-        float width = style == CosmeticStyle.GALAXY || style == CosmeticStyle.STORM ? 0.058f : 0.05f;
+        float width = style == CosmeticStyle.STORM ? 0.058f : 0.05f;
         tailOutline(out, head, 0, t, -0.012f, -0.03f, length, width);
         tailOutline(out, head, 1, t, 0.012f, 0.036f, length * 0.87f, width * 0.92f);
     }
@@ -92,11 +97,6 @@ public final class BandanaRenderer {
         collector.submitCustomGeometry(pose, CosmeticPipelines.SURFACE, (p, out) -> {
             SurfaceWriter writer = new SurfaceWriter(p, out, light);
             band(writer.material(style, SurfaceWriter.BAND, tint));
-            if (style == CosmeticStyle.ECLIPSE) {
-                // Polished round rails along the top and bottom edges.
-                tube(writer, TOP + 0.006f, 0.011f, 0f);
-                tube(writer, BOTTOM - 0.006f, 0.011f, 1f);
-            }
             ornament(writer, style, tint);
             if (style == CosmeticStyle.PRISMATIC) cornerCrystals(writer.material(style, SurfaceWriter.GEM, tint));
             writer.material(style, SurfaceWriter.TAIL, tint);
@@ -111,43 +111,19 @@ public final class BandanaRenderer {
     /** Eclipse hangs two long ribbons in a V from its medallion, prismatic two crystal shards, the rest two cloth tails. */
     private static void tails(SurfaceWriter writer, CosmeticStyle style, float t) {
         if (style == CosmeticStyle.ECLIPSE || style == CosmeticStyle.AURORA) {
-            hangingTail(writer, 0, t, -0.008f, -0.046f, 0.27f, 0.05f, false);
-            hangingTail(writer, 1, t, 0.008f, 0.042f, 0.31f, 0.05f, false);
+            hangingTail(writer, 0, t, -0.010f, -0.036f, 0.25f, 0.046f, false);
+            hangingTail(writer, 1, t, 0.010f, 0.034f, 0.29f, 0.046f, false);
+            return;
+        }
+        if (style == CosmeticStyle.GALAXY) {
+            hangingTail(writer, 0, t, -0.008f, -0.026f, 0.22f, 0.046f, false);
+            hangingTail(writer, 1, t, 0.008f, 0.028f, 0.205f, 0.044f, false);
             return;
         }
         boolean shards = style == CosmeticStyle.PRISMATIC;
-        float length = shards ? 0.2f : 0.24f, width = style == CosmeticStyle.GALAXY || style == CosmeticStyle.STORM ? 0.058f : 0.05f;
+        float length = shards ? 0.2f : 0.24f, width = style == CosmeticStyle.STORM ? 0.058f : 0.05f;
         hangingTail(writer, 0, t, -0.012f, -0.03f, length, width, shards);
         hangingTail(writer, 1, t, 0.012f, 0.036f, length * 0.87f, width * 0.92f, shards);
-    }
-
-    /** A polished round rail running round the band (Eclipse); its uv c (0 or 1) reads as chrome in the shader. */
-    private static void tube(SurfaceWriter writer, float y, float thickness, float c) {
-        int around = 8;
-        float radius = OUTER + 0.004f;
-        float[][] path = outline(radius);
-        float s = -(radius - CHAMFER);
-        for (int i = 0; i < path.length; i++) {
-            int j = (i + 1) % path.length;
-            float length = (float) Math.hypot(path[j][0] - path[i][0], path[j][1] - path[i][1]);
-            float yi = y + bend(path[i][0]), yj = y + bend(path[j][0]);
-            for (int k = 0; k < around; k++) {
-                double a0 = k * Math.PI * 2 / around, a1 = (k + 1) * Math.PI * 2 / around;
-                float[][][] corners = {tubePoint(path[i], yi, thickness, a0), tubePoint(path[j], yj, thickness, a0),
-                    tubePoint(path[j], yj, thickness, a1), tubePoint(path[i], yi, thickness, a1)};
-                float[] along = {s, s + length, s + length, s};
-                for (int q = 0; q < 4; q++) writer.vertex(corners[q][0], along[q], c, corners[q][1], 1f);
-            }
-            s += length;
-        }
-    }
-
-    /** A point on the tube round the band's outline and its outward normal; angle 0 faces away from the head. */
-    private static float[][] tubePoint(float[] corner, float y, float r, double angle) {
-        float length = (float) Math.hypot(corner[0], corner[1]);
-        float ox = corner[0] / length, oz = corner[1] / length;
-        float cos = (float) Math.cos(angle), sin = (float) Math.sin(angle);
-        return new float[][] {Vec.of(corner[0] + ox * r * cos, y - r * sin, corner[1] + oz * r * cos), Vec.of(ox * cos, -sin, oz * cos)};
     }
 
     /** Prismatic: a small crystal point growing out of each back corner of the band. */
@@ -169,6 +145,11 @@ public final class BandanaRenderer {
 
     /** A point on the centre line of a hanging tail, for effects that follow the cloth. */
     static float[] tailPoint(CosmeticStyle style, int index, float u, float t) {
+        if (style == CosmeticStyle.GALAXY) {
+            float length = index == 0 ? 0.22f : 0.205f;
+            float rootX = index == 0 ? -0.008f : 0.008f, endX = index == 0 ? -0.026f : 0.028f;
+            return tailCentre(index, u, t, rootX, endX, length);
+        }
         float length = (style == CosmeticStyle.PRISMATIC ? 0.2f : 0.24f) * (index == 0 ? 1f : 0.87f);
         float rootX = index == 0 ? -0.012f : 0.012f, endX = index == 0 ? -0.03f : 0.036f;
         return tailCentre(index, u, t, rootX, endX, length);
@@ -238,15 +219,15 @@ public final class BandanaRenderer {
     private static void ornament(SurfaceWriter writer, CosmeticStyle style, int tint) {
         // Thornrose and Black Velvet tie the band with a rose: the blossom's two cards, cut into rose petals by the shader.
         if (style == CosmeticStyle.THORNROSE || style == CosmeticStyle.BLACK_VELVET) blossom(writer.material(style, SurfaceWriter.GEM, tint));
+        else if (style == CosmeticStyle.ECLIPSE || style == CosmeticStyle.THE_ABYSS) medallion(writer.material(style, SurfaceWriter.GEM, tint));
         else if (style == CosmeticStyle.DIVINE_GOLD || style == CosmeticStyle.CELESTIAL_DIAMOND || style == CosmeticStyle.SPECTRAL_SILVER
                 || style == CosmeticStyle.BLOODMOON || style == CosmeticStyle.DARKNESS || style == CosmeticStyle.PRISMATIC || style == CosmeticStyle.FIRE
                 || style == CosmeticStyle.STORM || style == CosmeticStyle.AURORA || style == CosmeticStyle.NEON || (style.id >= 15 && style.id <= 22)) {
             gem(writer.material(style, SurfaceWriter.GEM, tint));
             if (style == CosmeticStyle.PRISMATIC) starPoints(writer);
-            if (style == CosmeticStyle.STORM || style == CosmeticStyle.NEON) frame(writer);
+            if (style == CosmeticStyle.STORM || style == CosmeticStyle.NEON || style == CosmeticStyle.BLOODMOON) frame(writer);
         }
         else if (style == CosmeticStyle.SAKURA) blossom(writer.material(style, SurfaceWriter.GEM, tint));
-        else if (style == CosmeticStyle.ECLIPSE) medallion(writer.material(style, SurfaceWriter.GEM, tint));
         // Galaxy keeps its band's spiral uncovered and ties its ribbon in a rosette just below it.
         else if (style == CosmeticStyle.GALAXY) rosette(writer.material(style, SurfaceWriter.TAIL, tint));
         else knot(writer.material(style, SurfaceWriter.BAND, tint));
@@ -288,18 +269,18 @@ public final class BandanaRenderer {
         }
     }
 
-    /** Galaxy: a pleated ribbon rosette below the band's spiral, the tails hanging from it. */
+    /** Galaxy: a compact tucked ribbon knot beneath the band's spiral so the vortex stays open. */
     private static void rosette(SurfaceWriter writer) {
-        int pleats = 14;
-        float radius = 0.034f, y = BOTTOM + 0.012f, z = OUTER + 0.01f;
-        float[] centre = Vec.of(0f, y, z + 0.008f);
+        int pleats = 10;
+        float radius = 0.020f, y = BOTTOM + 0.002f, z = OUTER + 0.007f;
+        float[] centre = Vec.of(0f, y, z + 0.006f);
         for (int i = 0; i < pleats; i++) {
             double a0 = i * Math.PI * 2 / pleats, a1 = (i + 1) * Math.PI * 2 / pleats;
-            float r0 = radius * (i % 2 == 0 ? 1f : 0.86f), r1 = radius * (i % 2 == 0 ? 0.86f : 1f);
-            float[] p0 = Vec.of(r0 * (float) Math.cos(a0), y + r0 * (float) Math.sin(a0), z);
-            float[] p1 = Vec.of(r1 * (float) Math.cos(a1), y + r1 * (float) Math.sin(a1), z);
-            float c = i % 2 == 0 ? 0.3f : 0.7f;
-            writer.triangle(centre, p0, p1, new float[] {0f, 0.5f, 0.1f, c, 0.1f, c}, 1f);
+            float r0 = radius * (i % 2 == 0 ? 1f : 0.88f), r1 = radius * (i % 2 == 0 ? 0.88f : 1f);
+            float[] p0 = Vec.of(r0 * (float) Math.cos(a0), y + r0 * 0.72f * (float) Math.sin(a0), z);
+            float[] p1 = Vec.of(r1 * (float) Math.cos(a1), y + r1 * 0.72f * (float) Math.sin(a1), z);
+            float c = i % 2 == 0 ? 0.35f : 0.65f;
+            writer.triangle(centre, p0, p1, new float[] {0f, 0.5f, 0.06f, c, 0.06f, c}, 1f);
         }
     }
 
@@ -322,11 +303,11 @@ public final class BandanaRenderer {
         return new float[][] {Vec.of(0f, KNOT_Y - halfHeight, z), Vec.of(halfWidth, KNOT_Y, z), Vec.of(0f, KNOT_Y + halfHeight, z), Vec.of(-halfWidth, KNOT_Y, z)};
     }
 
-    /** A domed disc with a raised rim; the crescent itself is light drawn by {@link BandanaEffects}. */
+    /** A sleek low-profile domed medallion (Eclipse moon disc, Abyssal pearl clasp); uv.x is radial distance 0..1. */
     private static void medallion(SurfaceWriter writer) {
-        int sides = 18;
-        float radius = 0.052f, z = OUTER + 0.009f;
-        float[] centre = Vec.of(0f, KNOT_Y, z + 0.004f);
+        int sides = 20;
+        float radius = 0.046f, z = OUTER + 0.007f;
+        float[] centre = Vec.of(0f, KNOT_Y, z + 0.0035f);
         for (int i = 0; i < sides; i++) {
             double a0 = i * Math.PI * 2 / sides, a1 = (i + 1) * Math.PI * 2 / sides;
             float[] p0 = Vec.of(radius * (float) Math.cos(a0), KNOT_Y + radius * (float) Math.sin(a0), z);

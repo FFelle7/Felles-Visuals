@@ -8,17 +8,18 @@ import java.util.Set;
 public final class CosmeticCatalog {
     private static final Set<String> RETIRED_CAPE_STEMS = Set.of("solar eclipse", "abyssal jellyfish", "swedish flag",
             "pocket pond", "meteor dino", "wide eyed kitten", "crimson comet", "redshift",
-            "lara croft", "nevermore", "pale eclipse", "runic veil", "verdant oath");
+            "lara croft", "nevermore", "pale eclipse", "runic veil", "verdant oath",
+            "duskwatch", "fallen king", "dune lantern", "soul sand moon", "wisp ring");
     private static final Set<String> RETIRED_THEMES = Set.of("PORTAL_LIQUID", "PORTAL_VORTEX", "PORTAL_RIFT", "PORTAL_STARFIELD", "BLEEDING_HEART", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
     private static final Set<String> RETIRED_HATS = Set.of("builtin:crown", "builtin:halo", "builtin:seraph_halo");
     /** Thornrose keeps only its cape. */
     private static final Set<String> RETIRED_WINGS = Set.of("SERAPH", "THORNROSE", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
     private static final Set<String> RETIRED_HEADBANDS = Set.of("THORNROSE", "BLEEDING_HEART", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
     private static final List<String> BUNDLED_CAPES = List.of("Snow Leopard.gif",
-            "Black Velvet.png", "Duskwatch.png", "Gilded Oath.png", "Mire Rune.png", "Soul Sand Moon.png",
-            "Verdant Plain.png", "Dune Lantern.gif", "Fallen King.gif", "Glowberry Vine.gif", "Midnight Petal.gif",
+            "Black Velvet.png", "Gilded Oath.png", "Mire Rune.png",
+            "Verdant Plain.png", "Glowberry Vine.gif", "Midnight Petal.gif",
             "Night Harbour.gif", "Sakura Gate.gif",
-            "Wisp Ring.gif", "Moonlit Road.png");
+            "Moonlit Road.png");
     /** Official Minecraft capes, most common first. The file prefix keeps them apart from capes players add themselves. */
     private static final String MOJANG_PREFIX = "Mojang - ";
     private static final List<String> MOJANG_CAPES = java.util.stream.Stream.of(
@@ -35,7 +36,7 @@ public final class CosmeticCatalog {
     private static final java.util.Map<String, String> SET_IMAGE_CAPES = java.util.Map.of("BLACK_VELVET", "Black Velvet.png");
 
     // Hidden until "Enable Imperfection" is on (Settings, Cosmetics). A full set means its tile, wings, headband and cape.
-    private static final Set<String> IMPERFECT_SETS = Set.of("FIRE", "PRISMATIC", "DARKNESS", "ROSE_QUARTZ", "DIVINE_GOLD",
+    private static final Set<String> IMPERFECT_SETS = Set.of("FIRE", "STORM", "PRISMATIC", "DARKNESS", "ROSE_QUARTZ", "DIVINE_GOLD",
             "SPECTRAL_SILVER", "CELESTIAL_DIAMOND");
     private static final Set<String> IMPERFECT_WINGS = Set.of("BLEEDING_HEART");
     private static final Set<String> IMPERFECT_HATS = Set.of("builtin:straw", "builtin:horns_silver", "builtin:horns_gold");

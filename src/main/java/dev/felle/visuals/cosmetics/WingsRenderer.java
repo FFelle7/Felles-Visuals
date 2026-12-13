@@ -118,6 +118,24 @@ public final class WingsRenderer {
             bone(writer, wing, side, t -> Vec.lerp(wing.point(F3), hub, t), 0.0045f, 0.005f, 0.003f, 0.003f, 3);
             return;
         }
+        if (style == CosmeticStyle.GALAXY) {
+            // Sculpted, slender cosmic ribs matching the arched silhouette, plus a fine luminous rim along the scallops.
+            bone(writer, wing, side, t -> Vec.lerp(wing.point(ROOT), hub, t), 0.030f, 0.028f, 0.024f, 0.022f, 2);
+            bone(writer, wing, side, t -> Vec.lerp(hub, wrist, t), 0.034f, 0.029f, 0.026f, 0.022f, 4);
+            bone(writer, wing, side, t -> wing.leadingEdge(t * 1.035f), 0.030f, 0.0025f, 0.023f, 0.0025f, 20);
+            for (int finger : new int[] {F1, F2, F3}) {
+                float[] tip = wing.point(finger);
+                float[] beyond = Vec.addScaled(tip, Vec.normalize(Vec.sub(tip, hub)), 0.026f);
+                bone(writer, wing, side, t -> Vec.lerp(hub, beyond, t), 0.027f, 0.0025f, 0.020f, 0.0025f, 10);
+            }
+            for (int scallop = 0; scallop < 3; scallop++) {
+                int edge = scallop;
+                bone(writer, wing, side, t -> wing.scallop(edge, t), 0.0055f, 0.0055f, 0.004f, 0.004f, 14);
+            }
+            knuckle(writer, wing, side, hub, 0.036f);
+            knuckle(writer, wing, side, wrist, 0.028f);
+            return;
+        }
         bone(writer, wing, side, t -> Vec.lerp(wing.point(ROOT), hub, t), 0.038f, 0.036f, 0.032f, 0.028f, 2);
         bone(writer, wing, side, t -> Vec.lerp(hub, wrist, t), 0.044f, 0.038f, 0.034f, 0.03f, 3);
         // The outer finger runs a little past the membrane into a hooked claw.
@@ -128,11 +146,17 @@ public final class WingsRenderer {
             float[] beyond = Vec.addScaled(tip, Vec.normalize(Vec.sub(tip, hub)), 0.035f);
             bone(writer, wing, side, t -> Vec.lerp(hub, beyond, t), 0.036f, 0.003f, 0.026f, 0.003f, 10);
         }
-        if (style == CosmeticStyle.BLOODMOON || style == CosmeticStyle.THORNROSE
-                || style == CosmeticStyle.ROSE_QUARTZ || style == CosmeticStyle.TIDEPOOL) {
+        if (style == CosmeticStyle.BLOODMOON) {
+            // Three sleek, curved-back obsidian barbs raked along the leading arch.
+            for (int barb = 0; barb < 3; barb++) {
+                float along = 0.28f + 0.21f * barb, length = 0.058f - 0.009f * barb;
+                float[] root = wing.leadingEdge(along), point = Vec.addScaled(wing.leadingEdge(along + 0.085f), Vec.of(0f, -1f, 0f), length);
+                bone(writer, wing, side, t -> Vec.lerp(root, point, t), 0.012f, 0.0012f, 0.009f, 0.0012f, 3);
+            }
+        } else if (style == CosmeticStyle.THORNROSE || style == CosmeticStyle.ROSE_QUARTZ || style == CosmeticStyle.TIDEPOOL) {
             // Thorns along the leading finger, raked back toward the tip. Model y grows downward, so up is negative.
             for (int thorn = 0; thorn < 5; thorn++) {
-                float along = 0.24f + 0.165f * thorn, length = (0.11f - 0.012f * thorn) * (style == CosmeticStyle.BLOODMOON ? 1f : 0.66f);
+                float along = 0.24f + 0.165f * thorn, length = (0.11f - 0.012f * thorn) * 0.66f;
                 float[] root = wing.leadingEdge(along), point = Vec.addScaled(wing.leadingEdge(along + 0.05f), Vec.of(0f, -1f, 0f), length);
                 bone(writer, wing, side, t -> Vec.lerp(root, point, t), 0.017f, 0.0015f, 0.013f, 0.0015f, 3);
             }

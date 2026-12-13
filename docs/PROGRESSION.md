@@ -42,4 +42,18 @@ Both captures use a 100°/s turn. Compare the vertical posts with the leaves nea
 
 The same contrast problem turns up on a moving character. Here the lit edges have to carry the silhouette against a dark background. For the cost of animating cloth in the cosmetics menu, see the [CPU measurements](../benchmarks/README.md).
 
+## Cleaning up the active cosmetic sets
+
+![Updated Galaxy, Eclipse, Bloodmoon and The Abyss sets](gallery/cosmetics-sets-rework.png)
+
+Looking at the cosmetics again later, parts of them felt busy or bolted on. Galaxy had wide orbit rings floating past the shoulders, Eclipse's headband looked like a metal truss strapped over dark moon wings, Bloodmoon's cape had stiff vertical stripes, and Abyss's wings were almost flat black next to its jellyfish cape.
+
+| Galaxy before | Galaxy after |
+| --- | --- |
+| ![Old Galaxy set with orbiting rings](gallery/cosmetics-galaxy-before.png) | ![Reworked Galaxy set with arched wings and double cape border](gallery/cosmetics-galaxy-after.png) |
+
+![Bandana close-ups showing old vs new Eclipse alongside Bloodmoon and The Abyss](gallery/cosmetics-bandanas.png)
+
+Galaxy got a wider wing arch without the thumb claw and darker spiral contrast; Eclipse got a new dark-cloth bandana; Bloodmoon traded its vertical drips for an eclipsed red moon and shorter barbs; Abyss kept its cape and picked up a matching cyan lower glow and round clasp. Storm moved behind **Enable Imperfection**, and five bundled capes (`Duskwatch`, `Fallen King`, `Dune Lantern`, `Soul Sand Moon`, `Wisp Ring`) were removed. Details are in the [cosmetics notes](SELECTED-COSMETICS.md).
+
 [Back to the project](../README.md)

@@ -182,43 +182,50 @@ vec3 emissiveTint(vec3 c) {
     float m = max(max(c.r, c.g), c.b);
     return m < 0.04 ? vec3(1.0) : c / m;
 }
-
-/**
- * Deep space: a two-armed spiral galaxy at `centre` inside drifting nebula, over dense starlight. The palette
- * is built around `hue` (pink-white core, the hue in the arms, blue at the rim). Returns emitted light.
- */
-vec3 galaxySpace(vec2 p, vec2 centre, float radius, vec3 hue, float t) {
-    vec2 d = p - centre;
-    float spin = t * 0.035;
-    d = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * d;
-    d.y *= 1.55;
-    float r = length(d) / radius;
-    float angle = atan(d.y, d.x);
-    float arms = pow(0.5 + 0.5 * cos(2.0 * angle - log(r + 0.02) * 5.5), 2.5) * exp(-r * 2.6) * smoothstep(0.0, 0.08, r);
-    float knots = fbm(p * 18.0 + vec2(t * 0.02, 0.0));
-    float core = exp(-r * r * 26.0);
-    vec2 q = p * 2.4 + vec2(t * 0.015, 0.0);
-    vec2 w = vec2(fbm(q + 1.3), fbm(q + 8.1));
-    float nebula = smoothstep(0.35, 0.85, fbm(q + 1.8 * w));
-    float wisps = smoothstep(0.5, 0.92, fbm(q * 2.1 + 3.0 * w + 5.0));
-    // The pink and blue accents belong to coloured galaxies; a colourless pick stays white on black.
-    float colourful = colourfulness(hue);
-    vec3 coreLight = mix(hue, vec3(1.0, 0.92, 0.98), 0.7);
-    vec3 rimLight = mix(hue, vec3(0.28, 0.42, 1.0), 0.6 * colourful);
-    vec3 pink = mix(hue, vec3(1.0, 0.45, 0.78), 0.45 * colourful);
-    float stars = starField(p * 46.0, 0.16, t) * 0.7 + starField(p * 20.0 + 7.0, 0.07, t) * 1.3;
-    return mix(vec3(0.02), vec3(0.015, 0.005, 0.035), colourful)
-         + rimLight * nebula * 0.3 + pink * wisps * 0.4
-         + mix(hue, pink, 0.4) * arms * (0.85 + 0.9 * knots) * 1.3 + coreLight * core * 1.8
-         + vec3(0.95, 0.92, 1.0) * stars;
-}
-
 // Turns a colour round the colour wheel by `turns` (a rotation about the grey axis); greys stay grey.
 vec3 hueShift(vec3 c, float turns) {
     float a = turns * TAU;
     vec3 k = vec3(0.57735);
     return c * cos(a) + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cos(a));
 }
+
+/**
+ * Deep space: a crisp two-armed spiral galaxy carved by dark cosmic dust lanes, nested inside rich
+ * layered nebula clouds and sharp multi-scale starlight. Colours shift harmoniously around `hue`.
+ */
+vec3 galaxySpace(vec2 p, vec2 centre, float radius, vec3 hue, float t) {
+    vec2 d = p - centre;
+    float spin = t * 0.035;
+    d = mat2(cos(spin), -sin(spin), sin(spin), cos(spin)) * d;
+    d.y *= 1.32;
+    float r = length(d) / radius;
+    float angle = atan(d.y, d.x);
+    float warp = (fbm(p * 6.5 + vec2(t * 0.015, -t * 0.01)) - 0.5) * 0.55;
+    float phase = 2.0 * angle - log(r + 0.025) * 4.8 + warp;
+    float armWave = 0.5 + 0.5 * cos(phase);
+    float arms = pow(armWave, 3.8) * exp(-r * 2.15) * smoothstep(0.0, 0.08, r);
+    // Dark absorbing dust lane hugging the concave inner side of each arm gives real cosmic contrast.
+    float dustLane = pow(0.5 + 0.5 * cos(phase + 1.18), 3.6) * exp(-r * 1.7) * smoothstep(0.05, 0.28, r);
+    float knots = fbm(p * 17.0 + vec2(t * 0.018, 0.0));
+    float core = exp(-r * r * 38.0);
+    float innerHalo = exp(-r * 4.2);
+    vec2 q = p * 2.5 + vec2(t * 0.012, -t * 0.008);
+    vec2 w = vec2(fbm(q + 1.3), fbm(q + 8.1));
+    float nebula = smoothstep(0.38, 0.86, fbm(q + 1.9 * w));
+    float wisps = smoothstep(0.52, 0.92, fbm(q * 2.2 + 2.8 * w + 4.7));
+    float colourful = colourfulness(hue);
+    vec3 magenta = mix(hue, emissiveTint(clamp(hueShift(hue, 0.12), 0.0, 1.0)), 0.78 * colourful);
+    vec3 indigo = mix(hue, emissiveTint(clamp(hueShift(hue, -0.09), 0.0, 1.0)), 0.65 * colourful);
+    vec3 coreLight = mix(magenta, vec3(1.0, 0.95, 1.0), 0.78);
+    float stars = starField(p * 42.0, 0.15, t) * 0.75 + starField(p * 19.0 + 7.0, 0.07, t) * 1.35;
+    vec3 bg = mix(vec3(0.010), vec3(0.016, 0.004, 0.038), colourful);
+    vec3 cloud = indigo * nebula * 0.34 + magenta * wisps * 0.52;
+    vec3 spiral = mix(hue, magenta, 0.58) * arms * (0.90 + 1.05 * knots) * 1.55
+                + magenta * innerHalo * 0.42 + coreLight * core * 2.1;
+    vec3 outCol = (bg + cloud + spiral) * (1.0 - 0.62 * dustLane);
+    return outCol + vec3(0.97, 0.94, 1.0) * stars;
+}
+
 // The second tube of a neon piece: the chosen colour a third of the wheel on (cyan pairs with magenta).
 vec3 neonSecond(vec3 hue) {
     return emissiveTint(clamp(hueShift(hue, 0.36), 0.0, 1.0));
@@ -513,9 +520,24 @@ Mat selectedMembrane(int style, vec2 p, float interior, float t, float ndv) {
         m.spec = vec3(0.16, 0.23, 0.23); m.gloss = 60.0;
         m.glow = base * 0.25 + accent * (caustic + secondary) * 0.66 + vec3(0.57, 1.0, 0.92) * caustic * caustic * 0.15 + accent * rim * 0.14;
     } else if (style == S_THE_ABYSS) {
-        float dots = selectedDots(p * 0.85, 0.32, t) * (0.5 + 0.5 * (1.0 - smoothstep(0.15, 0.7, interior)));
-        m.albedo = base * (0.7 + broad * 0.6); m.spec = vec3(0.015, 0.04, 0.06);
-        m.glow = accent * (dots * 1.05 + rim * 0.23) + vec3(0.002, 0.010, 0.020) * broad;
+        // Deep pelagic trench membrane: near-black near the shoulder, lighting softly along the scalloped hem
+        // like the jellyfish cape, crossed by undulating translucent comb-jelly filaments and drifting plankton.
+        float hem = smoothstep(0.14, 0.42, p.y) * 0.55 + rim * 0.85;
+        float drift = sin(out_ * 9.0 - t * 1.15) * 0.35;
+        float filAngle = atan(q.y, max(q.x, 0.001)) * 18.0 + drift + (fbm(p * 3.8 + vec2(0.0, t * 0.02)) - 0.5) * 2.2;
+        float filaments = stroke(sin(filAngle), 0.075) * smoothstep(0.07, 0.28, out_) * (1.0 - smoothstep(0.82, 1.05, out_) * 0.4);
+        float ripple = 0.35 + 0.65 * pow(0.5 + 0.5 * cos(out_ * 7.5 - t * 1.55), 3.0);
+        float fineDots = selectedDots(p * 1.35 + vec2(0.0, -t * 0.006), 0.26, t);
+        float brightDots = selectedDots(p * 0.80 + vec2(3.1, -t * 0.009), 0.20, t) * (0.35 + 0.65 * hem);
+        vec3 trench = mix(vec3(0.002, 0.007, 0.016), vec3(0.008, 0.036, 0.056), clamp(broad * 0.6 + hem * 0.5, 0.0, 1.0));
+        vec3 aqua = vec3(0.32, 0.94, 0.98);
+        m.albedo = trench;
+        m.env = vec3(0.008, 0.035, 0.048);
+        m.spec = vec3(0.04, 0.14, 0.18);
+        m.gloss = 52.0;
+        m.glow = vec3(0.006, 0.048, 0.075) * (broad * 0.55 + hem * 0.9)
+               + accent * (hem * 0.36 + filaments * 0.42 * ripple + fineDots * 0.55)
+               + aqua * (brightDots * 1.25 + filaments * ripple * hem * 0.30 + pow(1.0 - ndv, 2.8) * 0.18);
     } else if (style == S_THORNROSE) {
         // Crimson velvet. Gilded thorn stems cross the leaf, and two roses bloom on the outer panel among their leaves.
         vec3 gold = vec3(0.62, 0.46, 0.13), green = vec3(0.12, 0.30, 0.065);
@@ -647,29 +669,29 @@ Mat membrane(int style, vec2 p, float interior, vec3 tint, float t, float ndv) {
             m.spec = vec3(1.0); m.gloss = 60.0;
             m.glow = silver * (0.39 + 0.22 * interior) + vec3(0.95, 0.95, 1.0) * vein * 0.95 * shimmer + silver * sheen * 0.24;
         } else if (style == S_BLOODMOON) {
-            // Living hide: wet arterial crimson, clotting black toward the trailing edge. Arteries fan out from the
-            // shoulder and split as they go, and every heartbeat runs along them from the body to the tips.
+            // Velvety dark-gothic hide: deep obsidian-oxblood at the margins, rich arterial garnet at the heart,
+            // with crisp organic branching vessels pulsing on a slow, regal heartbeat.
             vec2 hub = p - vec2(0.12, 0.0);
             float away = length(hub);
-            vec2 flow = vec2(t * 0.012, -t * 0.008);
+            vec2 flow = vec2(t * 0.009, -t * 0.006);
             float mottled = fbm(p * 3.4 + flow);
-            float clot = smoothstep(0.62, 1.22, away + (fbm(p * 2.6 + 4.0) - 0.5) * 0.7);
-            float rays = sin(atan(hub.y, hub.x) * 9.0 + (fbm(p * 2.4 + 8.0) - 0.5) * 7.0);
-            float trunks = stroke(rays, mix(0.11, 0.025, smoothstep(0.1, 1.1, away))) * smoothstep(0.03, 0.14, away);
-            float branches = stroke(crackDistance(p * 4.4 + vec2(1.4, 5.0), 0.0), 0.0065) * smoothstep(0.1, 0.4, away);
-            float capillaries = stroke(voronoi(p * 11.0 + (vec2(fbm(p * 4.0), fbm(p * 4.0 + 6.0)) - 0.5) * 2.2).x, 0.03) * 0.3;
-            float arteries = clamp(trunks + branches * 0.8 + capillaries, 0.0, 1.0) * resolvable;
-            float beat = heartbeat(t, away * 0.75);
-            vec3 flesh = mix(vec3(0.10, 0.003, 0.010), vec3(0.42, 0.012, 0.032), smoothstep(0.25, 0.8, mottled));
-            flesh = mix(flesh, vec3(0.012, 0.001, 0.003), clot);
-            m.albedo = flesh * 0.8;
-            m.env = vec3(0.12, 0.012, 0.018) * (1.0 - clot * 0.5);
-            m.spec = vec3(1.0, 0.42, 0.38) * 0.65;
-            m.gloss = 64.0;
-            m.height = arteries * 0.7 + mottled * 0.3;
-            m.bumpAmount = 0.006;
-            m.glow = flesh * (0.34 + 0.34 * beat) + vec3(0.92, 0.012, 0.03) * arteries * (0.34 + 1.75 * beat) * (1.0 - clot * 0.65)
-                   + vec3(1.0, 0.42, 0.26) * arteries * arteries * beat * 0.55 + vec3(0.5, 0.004, 0.016) * pow(1.0 - ndv, 2.2) * 0.42;
+            float clot = smoothstep(0.56, 1.15, away + (fbm(p * 2.5 + 4.0) - 0.5) * 0.65);
+            float rays = sin(atan(hub.y, hub.x) * 8.0 + (fbm(p * 2.5 + 8.0) - 0.5) * 6.5);
+            float trunks = stroke(rays, mix(0.085, 0.020, smoothstep(0.1, 1.1, away))) * smoothstep(0.04, 0.16, away);
+            float branches = stroke(crackDistance(p * 4.6 + vec2(1.4, 5.0), 0.0), 0.0055) * smoothstep(0.1, 0.42, away);
+            float capillaries = stroke(voronoi(p * 11.5 + (vec2(fbm(p * 4.0), fbm(p * 4.0 + 6.0)) - 0.5) * 2.0).x, 0.026) * 0.24;
+            float arteries = clamp(trunks + branches * 0.75 + capillaries, 0.0, 1.0) * resolvable;
+            float beat = heartbeat(t * 0.78, away * 0.68);
+            vec3 flesh = mix(vec3(0.042, 0.002, 0.006), vec3(0.28, 0.007, 0.018), smoothstep(0.26, 0.82, mottled));
+            flesh = mix(flesh, vec3(0.010, 0.001, 0.003), clot);
+            m.albedo = flesh * 0.75;
+            m.env = vec3(0.055, 0.006, 0.010) * (1.0 - clot * 0.5);
+            m.spec = vec3(0.68, 0.20, 0.18) * 0.42;
+            m.gloss = 50.0;
+            m.height = arteries * 0.65 + mottled * 0.25;
+            m.bumpAmount = 0.005;
+            m.glow = flesh * (0.28 + 0.24 * beat) + vec3(0.84, 0.016, 0.032) * arteries * (0.30 + 1.35 * beat) * (1.0 - clot * 0.55)
+                   + vec3(1.0, 0.28, 0.16) * arteries * arteries * beat * 0.42 + vec3(0.45, 0.006, 0.016) * pow(1.0 - ndv, 2.6) * 0.34;
         } else if (style == S_DARKNESS) {
             // Not a colour but an absence: light goes in and nothing comes back. Faint stars spiral slowly
             // toward the shoulder and go out, and at grazing angles the void has the thinnest cold edge.
@@ -819,13 +841,20 @@ Mat membrane(int style, vec2 p, float interior, vec3 tint, float t, float ndv) {
         return m;
     }
     if (style == S_GALAXY) {
-        // A window into deep space: a spiral galaxy turning slowly in each wing, behind a glossy surface.
-        vec3 space = galaxySpace(p, vec2(0.6, 0.17), 0.34, hue, t);
-        Mat m = mat(space * 0.1);
-        m.env = vec3(0.04, 0.03, 0.07);
-        m.spec = vec3(1.0);
-        m.gloss = 70.0;
-        m.glow = space * 0.9 + vec3(0.95, 0.9, 1.0) * (starField(p * 14.0, 0.2, t) * 1.6 + starField(p * 7.0 + 5.0, 0.1, t) * 1.8);
+        // Luminous cosmic nebula held in gossamer wing panels: a vivid spiral vortex, dark space pockets,
+        // translucent orchid-lavender edge glow along the scallops and crisp pinpoint stars without plastic glare.
+        vec3 space = galaxySpace(p, vec2(0.70, 0.15), 0.38, hue, t);
+        float cf = colourfulness(hue);
+        vec3 magenta = mix(hue, emissiveTint(clamp(hueShift(hue, 0.12), 0.0, 1.0)), 0.75 * cf);
+        vec3 edgeVeil = mix(hue, vec3(0.95, 0.78, 1.0), 0.42);
+        float rim = 1.0 - smoothstep(0.0, 0.28, interior);
+        float outerMist = smoothstep(0.32, 0.85, fbm(p * 3.8 + vec2(t * 0.012, 0.0))) * (0.35 + 0.65 * rim);
+        Mat m = mat(space * 0.14);
+        m.env = mix(vec3(0.015), hue * 0.04, cf);
+        m.spec = mix(hue, vec3(1.0), 0.45) * 0.12;
+        m.gloss = 42.0;
+        m.glow = space * 0.94 + magenta * outerMist * 0.20 + edgeVeil * rim * (0.30 + 0.22 * (1.0 - ndv))
+               + vec3(0.98, 0.95, 1.0) * (starField(p * 19.0, 0.20, t) * 1.45 + starField(p * 9.5 + 5.0, 0.10, t) * 1.65);
         return m;
     }
     if (style == S_STORM) {
@@ -881,9 +910,9 @@ Mat bone(int style, vec2 uv, vec3 tint, float t, float ndv) {
         Mat m = mat(style == S_ROSE_QUARTZ ? base * 0.65 : base * 0.34);
         m.spec = vec3(style == S_ROSE_QUARTZ || style == S_TIDEPOOL ? 0.15 : 0.045);
         m.gloss = 45.0;
-        float pins = style == S_THE_ABYSS ? pow(max(0.0, cos(uv.x * 30.0)), 20.0) * 1.2 : 0.0;
-        float brightness = style == S_NIGHTSHADE ? 0.48 : style == S_THE_ABYSS ? 0.40 : style == S_GHOST_ORCHID ? 0.32 : 0.22;
-        m.glow = accent * (edge * brightness + seam * 0.09 + seam * pins);
+        float pins = style == S_THE_ABYSS ? pow(max(0.0, cos(uv.x * 26.0 - t * 2.1)), 18.0) * 1.45 : 0.0;
+        float brightness = style == S_NIGHTSHADE ? 0.48 : style == S_THE_ABYSS ? 0.44 : style == S_GHOST_ORCHID ? 0.32 : 0.22;
+        m.glow = accent * (edge * brightness + seam * 0.10 + seam * pins) + (style == S_THE_ABYSS ? vec3(0.35, 0.94, 0.98) * seam * pins * 0.35 : vec3(0.0));
         if (style == S_THORNROSE) {
             // A gilded stem winds around each crimson finger, with pale thorn nodes; the finger's edges burn red.
             float stem = stroke(uv.y - sin(uv.x * 17.0) * 0.40, 0.25);
@@ -922,15 +951,16 @@ Mat bone(int style, vec2 uv, vec3 tint, float t, float ndv) {
             float edgeLight = style == S_DARKNESS ? 1.45 : (style == S_BLOODMOON ? 1.70 : 0.95);
             m.glow = accent * (inlay * 0.7 + lip * 0.7 + tipGilt * 0.8) * edgeLight;
             if (style == S_BLOODMOON) {
-                // Charred bone, split by cracks that are still red hot underneath, the tips dipped in blood.
-                float charred = fbm(vec2(uv.x * 22.0, uv.y * 3.0));
-                float cracks = stroke(crackDistance(vec2(uv.x * 13.0, uv.y * 1.4) + 2.0, 0.0), 0.028);
-                float heat = 0.52 + 0.26 * sin(t * 2.1 + uv.x * 11.0);
-                m = mat(mix(vec3(0.010, 0.007, 0.007), vec3(0.06, 0.034, 0.03), charred));
-                m.spec = vec3(0.6, 0.4, 0.34) * 0.45;
-                m.gloss = 28.0;
-                m.glow = vec3(1.0, 0.05, 0.03) * (cracks * 1.8 * heat + lip * 0.42) + vec3(1.0, 0.30, 0.08) * cracks * cracks * 0.35
-                       + vec3(0.85, 0.012, 0.03) * tipGilt * 1.4;
+                // Forged blackened volcanic bone split by crisp smoldering crimson fissures and dark garnet tips.
+                float charred = fbm(vec2(uv.x * 20.0, uv.y * 3.0));
+                float cracks = stroke(crackDistance(vec2(uv.x * 14.0, uv.y * 1.4) + 2.0, 0.0), 0.017);
+                float heat = 0.48 + 0.28 * sin(t * 1.6 + uv.x * 9.0);
+                m = mat(mix(vec3(0.012, 0.007, 0.008), vec3(0.044, 0.018, 0.020), charred));
+                m.env = vec3(0.04, 0.012, 0.014);
+                m.spec = vec3(0.55, 0.28, 0.25) * 0.38;
+                m.gloss = 34.0;
+                m.glow = vec3(0.92, 0.035, 0.03) * (cracks * 1.45 * heat + lip * 0.28) + vec3(1.0, 0.24, 0.08) * cracks * cracks * 0.26
+                       + vec3(0.74, 0.012, 0.025) * tipGilt * 0.95;
             } else if (style == S_DARKNESS) {
                 // Bones of the same void, drawn only by a hairline of cold light down their edges.
                 m = mat(vec3(0.0015));
@@ -1001,10 +1031,17 @@ Mat bone(int style, vec2 uv, vec3 tint, float t, float ndv) {
         m.spec = vec3(1.0) * 1.2;
         m.gloss = 80.0;
         if (style == S_GALAXY) {
-            float stars = starField(vec2(uv.x * 22.0, uv.y * 3.0), 0.35, t);
-            float dust = smoothstep(0.45, 0.8, fbm(vec2(uv.x * 5.0 + t * 0.02, uv.y * 0.7)));
-            seam *= 0.45 + 0.8 * dust;
-            m.glow = hue * (lip * 0.4 + inlay * 0.4 + seam * 0.35) + mix(hue, vec3(1.0), 0.6) * stars * 2.0;
+            // Sculpted dark violet-obsidian ribs with crisp lilac ridge highlights and delicate edge gleam.
+            float cf = colourfulness(hue);
+            vec3 lilac = mix(hue, vec3(0.95, 0.84, 1.0), 0.55);
+            vec3 magenta = mix(hue, emissiveTint(clamp(hueShift(hue, 0.11), 0.0, 1.0)), 0.65 * cf);
+            float stars = starField(vec2(uv.x * 24.0, uv.y * 3.0), 0.24, t);
+            float ridge = 1.0 - smoothstep(0.04, 0.24, edge);
+            m = mat(mix(vec3(0.03), vec3(0.055, 0.028, 0.095), cf));
+            m.env = mix(vec3(0.08), hue * 0.28, cf);
+            m.spec = mix(vec3(0.85), lilac, 0.6) * 0.72;
+            m.gloss = 64.0;
+            m.glow = magenta * (lip * 0.52 + inlay * 0.45) + lilac * ridge * 0.52 + vec3(0.98, 0.94, 1.0) * stars * 1.4;
         } else {
             float d = crackDistance(vec2(uv.x * 4.0, uv.y * 0.35), t * 1.3);
             float pulse = 0.65 + 0.35 * sin(t * 5.0 + uv.x * 7.0);
@@ -1044,6 +1081,34 @@ Mat cloth(int style, float s, float c, bool tail, vec3 tint, float t) {
         m.glow += vec3(0.45, 0.070, 0.013) * piping;
         return m;
     }
+    if (style == S_THE_ABYSS) {
+        // Trench-black abyssal silk warming to eerie bioluminescent cyan along the lower hem and swallowtail tips.
+        vec3 accent = selectedAccent(style), aqua = vec3(0.36, 0.95, 0.98);
+        if (tail) {
+            float along = clamp(s / 0.24, 0.0, 1.0);
+            float tipGlow = smoothstep(0.32, 1.0, along);
+            float edgePiping = stroke(abs(c - 0.5) - 0.43, 0.035);
+            float dots = selectedDots(vec2(s * 2.4, c * 0.6) + vec2(0.0, -t * 0.01), 0.35, t);
+            vec3 baseCol = mix(vec3(0.004, 0.012, 0.024), vec3(0.014, 0.085, 0.115), tipGlow);
+            Mat r = mat(baseCol);
+            r.env = vec3(0.01, 0.04, 0.055);
+            r.spec = vec3(0.08, 0.20, 0.24);
+            r.gloss = 44.0;
+            r.glow = accent * (tipGlow * 0.55 + edgePiping * (0.28 + 0.42 * tipGlow)) + aqua * (dots * 1.15 + tipGlow * tipGlow * 0.35);
+            return r;
+        }
+        float lowerGlow = smoothstep(0.35, 0.96, c);
+        float ripple = 0.45 + 0.55 * sin(abs(s) * 14.0 - t * 1.3);
+        float driftLine = stroke(c - 0.62 - 0.12 * sin(s * 12.0 + t * 0.45), 0.025) * ripple;
+        float dots = selectedDots(vec2(abs(s) * 1.5, c * 0.45) + vec2(0.0, -t * 0.008), 0.32, t);
+        float topRim = stroke(c - 0.06, 0.020), botRim = stroke(c - 0.94, 0.024);
+        Mat m = mat(mix(vec3(0.003, 0.009, 0.020), vec3(0.010, 0.058, 0.082), lowerGlow));
+        m.env = vec3(0.01, 0.03, 0.045);
+        m.spec = vec3(0.06, 0.14, 0.18);
+        m.gloss = 40.0;
+        m.glow = accent * (lowerGlow * 0.36 + topRim * 0.20 + botRim * 0.68 + driftLine * 0.32) + aqua * (dots * 1.05 + botRim * 0.22);
+        return m;
+    }
     if (selectedSet(style)) {
         vec2 p = vec2(abs(s) * (tail ? 2.8 : 1.3) + 0.12, c * (tail ? 0.18 : 0.4));
         Mat m = selectedMembrane(style, p, 0.72, t, 0.7);
@@ -1055,17 +1120,19 @@ Mat cloth(int style, float s, float c, bool tail, vec3 tint, float t) {
     vec3 hue = emissiveTint(tint);
     float borders = stroke(abs(c - 0.5) - 0.38, 0.045);
     if (style == S_BLOODMOON) {
-        // Wet crimson silk with the wings' arteries running through it, beating out from the knot.
-        float vein = stroke(crackDistance(vec2(s * 6.0, c * 1.5) + 11.0, 0.0), 0.02);
-        float beat = heartbeat(t, abs(s) * 1.5);
-        vec3 silk = mix(vec3(0.05, 0.002, 0.006), vec3(0.20, 0.005, 0.016), fbm(vec2(s * 9.0, c * 2.0)));
+        // Obsidian-oxblood silk with fine beating crimson arterial threads and hairline garnet edge piping.
+        float vein = stroke(crackDistance(vec2(s * 5.8, c * 1.5) + 11.0, 0.0), 0.014);
+        float beat = heartbeat(t * 0.78, abs(s) * 1.35);
+        float along = tail ? clamp(s / 0.24, 0.0, 1.0) : 0.0;
+        vec3 silk = mix(vec3(0.022, 0.002, 0.005), vec3(0.11, 0.004, 0.012), fbm(vec2(s * 8.0, c * 2.0))) * (1.0 - 0.55 * along);
+        float piping = tail ? stroke(abs(c - 0.5) - 0.43, 0.032) : (stroke(c - 0.065, 0.018) + stroke(c - 0.935, 0.018));
         Mat m = mat(silk);
-        m.env = vec3(0.07, 0.008, 0.012);
-        m.spec = vec3(1.0, 0.42, 0.38) * 0.55;
-        m.gloss = 54.0;
-        m.glow = silk * (0.3 + 0.3 * beat) + vec3(0.92, 0.012, 0.03) * vein * (0.42 + 1.7 * beat)
-               + vec3(0.8, 0.01, 0.03) * (stroke(c - 0.06, 0.02) + stroke(c - 0.94, 0.02)) * 0.55;
-        m.height = vein;
+        m.env = vec3(0.035, 0.005, 0.008);
+        m.spec = vec3(0.65, 0.22, 0.20) * 0.34;
+        m.gloss = 44.0;
+        m.glow = silk * (0.28 + 0.24 * beat) + vec3(0.88, 0.018, 0.034) * vein * (0.46 + 1.25 * beat) * (1.0 - 0.40 * along)
+               + vec3(0.76, 0.016, 0.030) * piping * 0.62;
+        m.height = vein * 0.7;
         m.bumpAmount = 0.002;
         return m;
     }
@@ -1167,21 +1234,41 @@ Mat cloth(int style, float s, float c, bool tail, vec3 tint, float t) {
         return m;
     }
     if (style == S_ECLIPSE) {
-        // Polished silver rims (the raised rings sit at c = 0 and 1) around a dark inset crossed by a silver
-        // lattice of Xs. Tails: dark, with silver edges.
-        // The round rails sit at c = 0 and 1; the band face keeps only a thin silver lip at its edges.
-        float rim = tail ? stroke(abs(c - 0.5) - 0.42, 0.06) : smoothstep(0.42, 0.47, abs(c - 0.5));
-        float lattice = 0.0;
-        if (!tail) {
-            float u = fract(s / 0.11) - 0.5, v = (c - 0.5) / 0.4;
-            lattice = (stroke(u - v * 0.5, 0.04) + stroke(u + v * 0.5, 0.04) + stroke(c - 0.5, 0.025)) * step(abs(c - 0.5), 0.4);
+        // Midnight-indigo night silk carrying drifting slate clouds, sparse stars and thin moonlight-silver piping.
+        // Flanking the back medallion, delicate waxing/waning silver crescents tie the band to the wings and cape.
+        vec3 silver = vec3(0.84, 0.88, 0.97);
+        vec3 warmMoon = vec3(1.0, 0.96, 0.85);
+        if (tail) {
+            float along = clamp(s / 0.29, 0.0, 1.0);
+            float mist = fbm(vec2(s * 7.5 + t * 0.01, c * 2.5));
+            vec3 silk = mix(vec3(0.028, 0.033, 0.058), vec3(0.012, 0.015, 0.028), along) + vec3(0.04, 0.048, 0.072) * smoothstep(0.45, 0.85, mist);
+            float piping = stroke(abs(c - 0.5) - 0.43, 0.035);
+            float stars = starField(vec2(s * 30.0, c * 5.0) + 2.0, 0.14, t);
+            float tipStar = fourPointStar(vec2((c - 0.5) * 0.046, along * 0.27 - 0.215) / 0.015);
+            Mat r = mat(mix(silk, silver * 0.55, piping * 0.8));
+            r.env = vec3(0.04, 0.045, 0.068);
+            r.spec = silver * 0.26;
+            r.gloss = 42.0;
+            r.glow = silk * 0.28 + silver * (piping * 0.44 + stars * 1.1) + warmMoon * tipStar * 0.82;
+            return r;
         }
-        vec3 silver = vec3(0.86, 0.89, 0.97);
-        Mat m = mat(mix(vec3(0.04, 0.043, 0.055), silver * 0.3, rim));
-        m.env = mix(vec3(0.085, 0.09, 0.11), silver * 0.8, rim);
-        m.spec = vec3(1.0) * 1.6;
-        m.gloss = 70.0;
-        m.glow = silver * (rim * 0.1 + lattice * 0.45);
+        vec2 skyUV = vec2(s * 3.8 + t * 0.01, c * 1.1);
+        float cloud = smoothstep(0.42, 0.85, fbm(skyUV) * 0.72 + fbm(skyUV * 2.1 + 3.0) * 0.42);
+        vec3 night = mix(vec3(0.020, 0.024, 0.044), vec3(0.085, 0.098, 0.145), cloud * 0.78);
+        float stars = starField(vec2(s * 36.0, c * 6.0), 0.15, t);
+        float border = stroke(c - 0.075, 0.022) + stroke(c - 0.925, 0.022);
+        // Subtle lunar-phase filigree flanking the back medallion: a hairline thread and tiny facing crescent.
+        float distBack = abs(s);
+        float thread = stroke(c - 0.5, 0.015) * smoothstep(0.06, 0.09, distBack) * (1.0 - smoothstep(0.18, 0.23, distBack));
+        vec2 mc = vec2((distBack - 0.145) / 0.022, (c - 0.5) * 0.13 / 0.022);
+        float sideMoon = clamp((1.0 - smoothstep(0.86, 1.0, length(mc))) - (1.0 - smoothstep(0.74, 0.88, length(mc - vec2(0.38, 0.0)))), 0.0, 1.0) * step(distBack, 0.25);
+        float trim = clamp(border + thread * 0.55, 0.0, 1.0);
+        Mat m = mat(mix(night, silver * 0.45, trim * 0.65));
+        m.env = vec3(0.045, 0.052, 0.078);
+        m.spec = silver * 0.28;
+        m.gloss = 44.0;
+        m.glow = night * 0.25 + vec3(0.24, 0.27, 0.36) * cloud * 0.22 + silver * (border * 0.52 + thread * 0.32 + stars * 1.15)
+               + warmMoon * sideMoon * 0.78;
         return m;
     }
     if (style == S_PRISMATIC) {
@@ -1213,23 +1300,31 @@ Mat cloth(int style, float s, float c, bool tail, vec3 tint, float t) {
         return m;
     }
     if (style == S_GALAXY) {
-        // A band cut from the same deep space as the wings, with its own small galaxy at the back.
+        // Deep cosmic band with a crisp glowing violet trim and centered spiral vortex; sleek swallowtail ribbons.
+        float cf = colourfulness(hue);
+        vec3 magenta = mix(hue, emissiveTint(clamp(hueShift(hue, 0.12), 0.0, 1.0)), 0.75 * cf);
+        vec3 lilac = mix(hue, vec3(0.96, 0.84, 1.0), 0.52);
         if (tail) {
-            vec3 ribbon = hue * (0.35 + 0.3 * (1.0 - abs(c - 0.5) * 2.0));
-            Mat r = mat(ribbon * 0.4);
-            r.env = ribbon * 0.4;
-            r.spec = vec3(1.0) * 0.8;
+            float along = clamp(s / 0.22, 0.0, 1.0);
+            vec3 ribbon = mix(hue * 0.55, magenta * 0.95, smoothstep(0.10, 0.95, along));
+            float centreGlow = 0.55 + 0.45 * (1.0 - abs(c - 0.5) * 1.8);
+            float edgePiping = stroke(abs(c - 0.5) - 0.43, 0.045);
+            float sparkles = starField(vec2(s * 34.0, c * 8.0) + 3.0, 0.16, t);
+            Mat r = mat(ribbon * 0.22);
+            r.env = ribbon * 0.08;
+            r.spec = lilac * 0.22;
             r.gloss = 40.0;
-            r.glow = ribbon * 0.55 + hue * stroke(abs(c - 0.5) - 0.42, 0.05) * 0.6;
+            r.glow = ribbon * centreGlow * 0.72 + lilac * edgePiping * 0.88 + vec3(1.0, 0.96, 1.0) * sparkles * 1.3;
             return r;
         }
         vec2 q = vec2(s, c * 0.13);
-        vec3 space = galaxySpace(q, vec2(0.0, 0.065), 0.13, hue, t);
-        Mat m = mat(space * 0.2);
-        m.env = vec3(0.05, 0.04, 0.08);
-        m.spec = vec3(1.0);
-        m.gloss = 70.0;
-        m.glow = space;
+        vec3 space = galaxySpace(q, vec2(0.0, 0.065), 0.115, hue, t);
+        float rimLine = stroke(c - 0.06, 0.024) + stroke(c - 0.94, 0.024);
+        Mat m = mat(space * 0.16);
+        m.env = mix(vec3(0.02), hue * 0.05, cf);
+        m.spec = lilac * 0.14;
+        m.gloss = 44.0;
+        m.glow = space * 1.05 + mix(hue, lilac, 0.45) * rimLine * 0.78;
         return m;
     }
     if (style == S_STORM) {
@@ -1274,6 +1369,25 @@ Mat gem(int style, vec2 uv, float facet, vec3 tint, float t, float ndv) {
         m.glow = colour * (bezel ? 0.22 : 0.48 + 0.10 * sin(t * 0.9 + facet * 4.0));
         return m;
     }
+    if (style == S_THE_ABYSS) {
+        // Domed abyssal lantern pearl: dark trench-obsidian bezel cradling a softly pulsing bioluminescent heart.
+        float r = uv.x;
+        float bezel = smoothstep(0.78, 0.92, r);
+        float breath = 0.78 + 0.22 * sin(t * 1.4);
+        float core = exp(-r * r * 5.2);
+        float ring = exp(-pow((r - 0.62) * 8.0, 2.0));
+        vec3 deepTeal = vec3(0.012, 0.14, 0.20);
+        vec3 cyan = vec3(0.06, 0.78, 0.92);
+        vec3 pearl = vec3(0.62, 0.98, 1.0);
+        vec3 body = mix(deepTeal, vec3(0.006, 0.014, 0.024), bezel);
+        Mat m = mat(body);
+        m.env = mix(cyan * 0.25, vec3(0.04, 0.12, 0.16), bezel);
+        m.spec = vec3(0.65, 0.95, 1.0) * 0.85;
+        m.gloss = 95.0;
+        m.glow = (cyan * (0.35 + ring * 0.45) + pearl * core * 1.15) * (1.0 - bezel) * breath
+               + cyan * smoothstep(0.86, 0.96, r) * 0.28;
+        return m;
+    }
     if (selectedSet(style)) {
         vec3 accent = selectedAccent(style);
         vec3 colour = mix(accent * 0.38, mix(accent, vec3(1.0), 0.35), facet);
@@ -1313,14 +1427,16 @@ Mat gem(int style, vec2 uv, float facet, vec3 tint, float t, float ndv) {
         m.gloss = 90.0;
         m.glow = iri * (0.45 + 0.6 * sparkle);
     } else if (style == S_ECLIPSE) {
-        // A night-blue medallion (uv.x is the radius) inside a polished silver rim.
-        vec3 silver = vec3(0.86, 0.89, 0.97);
-        float rim = smoothstep(0.74, 0.8, uv.x);
-        m = mat(mix(vec3(0.05, 0.06, 0.1), silver * 0.4, rim));
-        m.env = mix(vec3(0.08, 0.09, 0.13), silver * 0.7, rim);
-        m.spec = vec3(1.0) * 1.3;
-        m.gloss = 80.0;
-        m.glow = silver * rim * (0.3 + 0.5 * sparkle);
+        // Deep nocturnal eclipse disc inside a hairline moonlight-silver and warm-corona bezel.
+        vec3 silver = vec3(0.84, 0.88, 0.97);
+        vec3 corona = vec3(1.0, 0.94, 0.80);
+        float rim = smoothstep(0.83, 0.92, uv.x);
+        float innerHalo = exp(-pow((uv.x - 0.82) * 9.0, 2.0)) * 0.45;
+        m = mat(mix(vec3(0.015, 0.019, 0.036), silver * 0.42, rim));
+        m.env = mix(vec3(0.03, 0.035, 0.055), silver * 0.55, rim);
+        m.spec = silver * 0.7;
+        m.gloss = 68.0;
+        m.glow = silver * rim * (0.45 + 0.35 * sparkle) + corona * innerHalo * 0.55;
     } else if ((style == S_STORM || style == S_NEON) && uv.x > 0.99) {
         vec3 silver = vec3(0.8, 0.83, 0.92);
         m = mat(silver * 0.35);
@@ -1363,12 +1479,21 @@ Mat gem(int style, vec2 uv, float facet, vec3 tint, float t, float ndv) {
             m.spec = vec3(1.0) * (style == S_DARKNESS ? 0.8 : 1.5);
             m.glow = gemColor * (style == S_DARKNESS ? 1.1 : 0.5 + 0.6 * sparkle);
             if (style == S_BLOODMOON) {
-                // A heavy drop of fresh blood, lit from inside on the beat.
-                float beat = heartbeat(t, 0.0);
-                vec3 blood = mix(vec3(0.18, 0.002, 0.012), vec3(0.95, 0.03, 0.06), facet * facet);
-                m.albedo = blood * 0.4; m.env = blood * 0.5 + vec3(0.04);
-                m.spec = vec3(1.0, 0.8, 0.78) * 1.6; m.gloss = 120.0;
-                m.glow = blood * (0.34 + 0.9 * beat);
+                if (uv.x > 0.99) {
+                    // Forged charred-obsidian bezel cradling the blood-ruby clasp.
+                    m = mat(vec3(0.020, 0.012, 0.014));
+                    m.env = vec3(0.06, 0.02, 0.022);
+                    m.spec = vec3(0.65, 0.35, 0.35) * 0.55;
+                    m.gloss = 54.0;
+                    m.glow = vec3(0.42, 0.015, 0.025) * 0.28;
+                } else {
+                    // Deep faceted pigeon-blood ruby pulsing softly on the slow heartbeat.
+                    float beat = heartbeat(t * 0.78, 0.0);
+                    vec3 blood = mix(vec3(0.14, 0.002, 0.010), vec3(0.88, 0.024, 0.048), facet * facet);
+                    m.albedo = blood * 0.42; m.env = blood * 0.35 + vec3(0.02);
+                    m.spec = vec3(1.0, 0.68, 0.66) * 1.1; m.gloss = 110.0;
+                    m.glow = blood * (0.36 + 0.72 * beat);
+                }
             } else if (style == S_DARKNESS) {
                 // A black sphere, nothing visible on it but the thin bright ring where its edge bends the light.
                 m.albedo = vec3(0.0002); m.env = vec3(0.0); m.spec = vec3(0.0);
@@ -1610,6 +1735,7 @@ Mat cape(int style, vec2 uv, vec3 tint, float t, float ndv) {
     if (px.y < 1.0 || !(outside || inside)) {
         // Cape edge faces are matte black, not a solid luminous bar.
         if (style == S_FIRE) return mat(vec3(0.042, 0.036, 0.043));
+        if (style == S_GALAXY) return mat(vec3(0.016, 0.008, 0.030));
         if (style == S_BLOODMOON || style == S_DARKNESS) return mat(vec3(0.002, 0.002, 0.003));
         return bone(style, vec2(px.x / 12.0, 0.95), tint, t, ndv);
     }
@@ -1622,13 +1748,45 @@ Mat cape(int style, vec2 uv, vec3 tint, float t, float ndv) {
     float side = min(u, 1.0 - u) * 10.0, end = min(v, 1.0 - v) * 16.0;
     float d = min(side, end);
     float trim = 0.85;
+    if (style == S_GALAXY) {
+        // Deep cosmic nebula tapestry inside a crisp double glowing violet frame, with no specular glare washout.
+        vec3 hue = emissiveTint(tint);
+        float cf = colourfulness(hue);
+        vec3 magenta = mix(hue, emissiveTint(clamp(hueShift(hue, 0.12), 0.0, 1.0)), 0.78 * cf);
+        vec3 indigo = mix(hue, emissiveTint(clamp(hueShift(hue, -0.09), 0.0, 1.0)), 0.65 * cf);
+        vec3 lilac = mix(hue, vec3(0.95, 0.84, 1.0), 0.50);
+        if (d < 0.72) {
+            float outerLine = stroke(d - 0.14, 0.065);
+            float innerLine = stroke(d - 0.58, 0.055);
+            Mat edge = mat(mix(vec3(0.012), vec3(0.020, 0.007, 0.040), cf));
+            edge.spec = vec3(0.02);
+            edge.glow = mix(hue, lilac, 0.35) * outerLine * 0.95 + magenta * innerLine * 0.85;
+            return edge;
+        }
+        // Square cape coordinates: u across 0..1, v down 0..1.6.
+        vec2 q = vec2(u, v * 1.6);
+        vec3 space = galaxySpace(q, vec2(0.50, 0.48), 0.42, hue, t);
+        // Sweeping diagonal nebula ribbon descending from the spiral toward the lower right/left pockets.
+        float riverAxis = (q.x - 0.50) - 0.19 * sin((q.y - 0.46) * 3.6);
+        float riverNoise = fbm(q * 3.2 + vec2(t * 0.01, -t * 0.008));
+        float ribbon = exp(-pow((riverAxis + (riverNoise - 0.5) * 0.28) * 3.8, 2.0)) * smoothstep(0.32, 0.85, q.y) * smoothstep(0.32, 0.82, riverNoise);
+        float lowerPuff = smoothstep(0.45, 0.92, fbm(q * 4.4 + vec2(3.1, -t * 0.012))) * smoothstep(0.75, 1.45, q.y);
+        float fineStars = starField(q * 24.0, 0.18, t) * 1.15 + starField(q * 11.5 + 4.3, 0.09, t) * 1.65;
+        vec3 col = space + mix(hue, magenta, 0.65) * ribbon * 0.72 + indigo * lowerPuff * 0.36 + vec3(0.98, 0.95, 1.0) * fineStars;
+        Mat m = mat(col * 0.14);
+        m.env = vec3(0.0);
+        m.spec = vec3(0.025);
+        m.gloss = 40.0;
+        m.glow = col * 0.96;
+        return m;
+    }
     if (d < trim) {
         if (style == S_BLOODMOON || style == S_DARKNESS) {
-            // Matte black frame with a fine, self-lit bevel, avoiding broad solid neon bars.
-            float line = stroke(d - 0.10, 0.045) + 0.6 * stroke(d - 0.76, 0.035);
-            Mat edge = mat(vec3(0.002, 0.002, 0.003));
-            vec3 accent = style == S_BLOODMOON ? vec3(1.0, 0.018, 0.025) : vec3(0.46, 0.50, 0.58);
-            edge.glow = accent * line * (style == S_BLOODMOON ? 1.35 : 0.65);
+            // Matte volcanic-black frame with a single razor-thin filigree bevel.
+            float line = style == S_BLOODMOON ? stroke(d - 0.24, 0.038) : (stroke(d - 0.10, 0.045) + 0.6 * stroke(d - 0.76, 0.035));
+            Mat edge = mat(vec3(0.004, 0.002, 0.003));
+            vec3 accent = style == S_BLOODMOON ? vec3(0.78, 0.024, 0.038) : vec3(0.46, 0.50, 0.58);
+            edge.glow = accent * line * (style == S_BLOODMOON ? 0.92 : 0.65);
             return edge;
         }
         return bone(style, vec2(side < end ? v * 1.6 : u, d / trim * 2.0 - 1.0), tint, t, ndv);
@@ -1653,22 +1811,44 @@ Mat cape(int style, vec2 uv, vec3 tint, float t, float ndv) {
             m = mat(silver * 0.55); m.env = silver * 0.16; m.spec = vec3(0.20); m.gloss = 65.0;
             m.glow = silver * 0.18 + vec3(0.78, 0.82, 0.98) * (web * 0.48 + detail * 0.17) * pulse;
         } else if (style == S_BLOODMOON) {
-            // Flesh and arteries with blood running down from the shoulders in long uneven trails.
-            vec2 flow = vec2(u * 3.2, v * 4.1);
-            vec3 flesh = mix(vec3(0.08, 0.002, 0.008), vec3(0.34, 0.008, 0.024), smoothstep(0.25, 0.8, fbm(flow + vec2(t * 0.014, -t * 0.009))));
-            float arteries = clamp(stroke(crackDistance(vec2(u * 3.4, v * 4.8) + vec2(6.0, 2.1), 0.0), 0.009) + web * 0.28 + detail * 0.2, 0.0, 1.0);
-            float beat = heartbeat(t, v * 0.8);
-            float column = u * 15.0, lane = floor(column), across = abs(fract(column) - 0.5) * 2.0;
-            float length_ = 0.14 + 0.72 * pow(hash12(vec2(lane, 3.0)), 1.6) + 0.025 * sin(t * 0.22 + lane);
-            float width_ = mix(0.72, 0.14, clamp(v / max(length_, 0.01), 0.0, 1.0)) * (0.4 + 0.6 * hash12(vec2(lane, 8.0)));
-            float bead = exp(-pow((v - length_) / 0.022, 2.0)) * 0.55;
-            float drip = (1.0 - smoothstep(width_ + bead - 0.1, width_ + bead + 0.08, across)) * (1.0 - smoothstep(length_, length_ + 0.018, v));
-            m = mat(mix(flesh, vec3(0.34, 0.004, 0.014), drip));
-            m.env = vec3(0.06, 0.006, 0.01) + vec3(0.1, 0.01, 0.015) * drip;
-            m.spec = vec3(1.0, 0.45, 0.4) * (0.3 + 0.5 * drip);
-            m.gloss = 68.0;
-            m.glow = flesh * (0.26 + 0.3 * beat) + vec3(0.92, 0.012, 0.03) * arteries * (0.34 + 1.6 * beat)
-                   + vec3(0.62, 0.004, 0.02) * drip * (0.32 + 0.5 * beat);
+            // Gothic Blood Moon tapestry: an eclipsed crimson moon smoldering behind dark storm clouds,
+            // framed by rich dark-crimson storm mist and organic arterial roots rising from the lower hem.
+            vec2 sq = vec2(u, v * 1.6);
+            vec2 moonPos = sq - vec2(0.50, 0.62);
+            float mr = length(moonPos);
+            float radius = 0.205;
+            float beat = heartbeat(t * 0.78, mr * 0.85);
+            float mist = fbm(sq * 2.8 + vec2(t * 0.012, -t * 0.007));
+            float wisp = fbm(sq * 5.2 + vec2(mist * 1.4, -t * 0.005));
+            float cloud = smoothstep(0.32, 0.82, mist * 0.65 + wisp * 0.45);
+            float lowerMist = smoothstep(0.52, 1.0, v) * smoothstep(0.28, 0.78, wisp);
+            // Organic branching arterial roots creeping upward from the lower hem toward the moon.
+            float trunk1 = stroke(crackDistance(vec2(u * 3.0, v * 4.2) + vec2(5.4, 2.2), 0.0), 0.010);
+            float trunk2 = stroke(crackDistance(vec2(u * 5.2, v * 6.8) + vec2(1.7, 8.3), 0.0), 0.0065) * 0.65;
+            float vessels = clamp(trunk1 + trunk2 + web * 0.24, 0.0, 1.0);
+            vessels *= smoothstep(0.26, 0.78, v) * (1.0 - (1.0 - smoothstep(radius * 0.95, radius * 1.35, mr)) * 0.75);
+            // Lunar disc: shadowed from upper-left by an eclipse umbra, revealing cratered crimson maria
+            // and a blazing ruby-ember crescent corona along the lower-right limb.
+            float disc = 1.0 - smoothstep(radius - 0.005, radius + 0.005, mr);
+            float maria = fbm(moonPos * 14.0 + 3.7);
+            float umbra = 1.0 - smoothstep(radius * 0.82, radius * 1.06, length(moonPos + vec2(0.058, 0.050)));
+            float limb = smoothstep(radius * 0.64, radius, mr) * disc;
+            float corona = exp(-abs(mr - radius) * 28.0) * (0.45 + 0.55 * (1.0 - umbra * 0.75));
+            float halo = exp(-max(mr - radius, 0.0) * 6.2) * 0.44;
+            vec3 clothCol = mix(vec3(0.018, 0.002, 0.005), vec3(0.14, 0.008, 0.018), cloud * 0.88);
+            clothCol += vec3(0.12, 0.006, 0.014) * lowerMist;
+            vec3 moonFace = mix(vec3(0.24, 0.008, 0.016), vec3(0.58, 0.026, 0.038), smoothstep(0.28, 0.78, maria));
+            moonFace = mix(moonFace, vec3(0.045, 0.003, 0.007), umbra * 0.76);
+            vec3 surface = mix(clothCol, moonFace, disc);
+            vec3 crimsonGlow = vec3(0.86, 0.022, 0.038);
+            vec3 ember = vec3(1.0, 0.24, 0.12);
+            m = mat(surface * 0.75);
+            m.env = vec3(0.02, 0.003, 0.005);
+            m.spec = vec3(0.14, 0.04, 0.04);
+            m.gloss = 42.0;
+            m.glow = clothCol * 0.52 + moonFace * disc * (0.72 + 0.24 * beat)
+                   + crimsonGlow * (halo * (0.65 + 0.35 * beat) + corona * (0.88 + 0.52 * beat) + vessels * (0.48 + 1.15 * beat) + lowerMist * 0.22)
+                   + ember * (limb * (1.0 - umbra * 0.85) * 0.82 + corona * (1.0 - umbra * 0.8) * 0.50 * (0.6 + 0.4 * beat));
         } else {
             // Void, stars sinking into the middle of it, and black smoke curling along the hem.
             vec2 hole = vec2(u - 0.5, v * 1.35 - 0.42);

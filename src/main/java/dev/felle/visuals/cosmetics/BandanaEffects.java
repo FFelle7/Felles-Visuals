@@ -13,6 +13,19 @@ final class BandanaEffects {
         float[] ornament = Vec.of(0f, KNOT_Y, OUTER + 0.04f);
         if (style.id >= 15 && style.id <= 23) {
             int colour = WingEffects.selectedAccent(style);
+            if (style == CosmeticStyle.THE_ABYSS) {
+                // Soft abyssal lantern glow over the pearl clasp and sparse slowly drifting plankton specks.
+                fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.022f), 0.048f, 1f, GLOW, 0, 0x26D8EE, 0.16f);
+                if (aura) {
+                    for (int i = 0; i < 3; i++) {
+                        float life = (t * (0.14f + i * 0.03f) + i * 0.37f) % 1f;
+                        float[] from = bandPoint(0.16f + i * 0.34f, 0.03f);
+                        fx.sprite(Vec.of(from[0] + 0.012f * (float) Math.sin(t + i * 2f), from[1] - 0.10f * life, from[2] + 0.015f),
+                            0.0085f, 1f, EMBER, i, i % 2 == 0 ? 0x62F0F6 : colour, 0.62f * (float) Math.sin(Math.PI * life));
+                    }
+                }
+                return;
+            }
             // The faceted gem is part of the solid mesh. Keep its light small enough to retain its shape.
             fx.sprite(ornament, 0.036f, 1f, GLOW, 0, colour, 0.075f);
             if (aura && (style == CosmeticStyle.ROSE_QUARTZ || style == CosmeticStyle.BLACK_VELVET)) {
@@ -49,22 +62,22 @@ final class BandanaEffects {
                 int color = switch (style) {
                     case CELESTIAL_DIAMOND -> 0x9DDBFF;
                     case SPECTRAL_SILVER -> 0xE6E8FF;
-                    case BLOODMOON -> 0xFF3044;
+                    case BLOODMOON -> 0xCC1224;
                     default -> 0x888994;
                 };
-                float intensity = style == CosmeticStyle.DARKNESS ? 0.30f : style == CosmeticStyle.BLOODMOON ? 0.38f : 0.28f;
-                fx.sprite(ornament, 0.08f, 1.2f, GLOW, 0, color, intensity);
-                if (aura && (style == CosmeticStyle.DARKNESS || style == CosmeticStyle.BLOODMOON))
-                    trims(fx, style == CosmeticStyle.DARKNESS ? 0xC5C7D1 : 0xF51B2F, 0.42f);
+                float intensity = style == CosmeticStyle.DARKNESS ? 0.30f : style == CosmeticStyle.BLOODMOON ? 0.22f : 0.28f;
+                fx.sprite(ornament, style == CosmeticStyle.BLOODMOON ? 0.056f : 0.08f, 1.2f, GLOW, 0, color, intensity);
+                if (aura && style == CosmeticStyle.DARKNESS)
+                    trims(fx, 0xC5C7D1, 0.42f);
                 if (aura && style != CosmeticStyle.DARKNESS && style != CosmeticStyle.BLOODMOON) {
                     fx.sprite(ornament, 0.04f, 1.3f, STAR, 0, color, 0.45f + 0.55f * twinkle(t, 1));
                     bandSparkles(fx, t, color, 3);
                 }
             }
             case ECLIPSE -> {
-                fx.sprite(ornament, 0.075f, 1f, GLOW, 0, 0xFFEFCB, 0.2f);
-                fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.016f), 0.03f, 1f, CRESCENT, 0, 0xFFF3DA, 0.95f);
-                if (aura) bandSparkles(fx, t, 0xDDE4F8, 3);
+                fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.022f), 0.056f, 1f, GLOW, 0, 0xFFEFCB, 0.16f);
+                fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.014f), 0.033f, 1f, CRESCENT, 0, 0xFFF4DC, 0.98f);
+                if (aura) bandSparkles(fx, t, 0xD2DCF2, 3);
             }
             case PRISMATIC -> {
                 fx.sprite(ornament, 0.11f, 1.2f, GLOW, 0, WingEffects.rainbow(t * 0.1f), 0.34f);
@@ -159,14 +172,12 @@ final class BandanaEffects {
     }
 
     private static void galaxy(FxWriter fx, int color, float t) {
-        int star = WingEffects.mix(color, 0xFFFFFF, 0.55f);
-        bandSparkles(fx, t, star, 5);
+        int star = WingEffects.mix(color, 0xFFFFFF, 0.65f);
+        fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.025f), 0.044f, 1f, GLOW, 0, WingEffects.mix(color, 0xF5B8FF, 0.35f), 0.16f);
+        bandSparkles(fx, t, star, 4);
         for (int r = 0; r < 2; r++) {
-            fx.sprite(Vec.addScaled(tailPoint(CosmeticStyle.GALAXY, r, 1f, t), BACK, 0.006f), 0.018f, 1.2f, STAR, r, star, 0.3f + 0.7f * twinkle(t, r + 10));
+            fx.sprite(Vec.addScaled(tailPoint(CosmeticStyle.GALAXY, r, 0.92f, t), BACK, 0.006f), 0.015f, 1.2f, STAR, r, star, 0.35f + 0.65f * twinkle(t, r + 10));
         }
-        // A glint travelling around the band.
-        float f = (t * 0.25f) % 1f;
-        fx.sprite(bandPoint(f, 0f), 0.028f, 1.2f, STAR, 9, 0xFFFFFF, (float) Math.sin(Math.PI * f) * 0.9f);
     }
 
     private static void storm(FxWriter fx, int color, float t) {

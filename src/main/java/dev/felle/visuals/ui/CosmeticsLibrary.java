@@ -38,7 +38,7 @@ final class CosmeticsLibrary {
     private static final float GAP = 6, HEADER = 16, POPUP_PAD = 8, PROP_H = 22;
     private static final List<String> RECOLOURABLE = List.of("SOLID", "FIRE", "GALAXY", "STORM", "NEON",
             "PORTAL_STARFIELD");
-    private static final List<String> WIDE_WINGS = List.of("AURORA", "NEON");
+    private static final List<String> WIDE_WINGS = List.of("AURORA", "NEON", "GALAXY");
     private static final float HIDE_WIDTH = 26f;
 
     enum Kind { SET, WINGS, HEADBAND, HAT, AURA, THEME_CAPE, BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE }

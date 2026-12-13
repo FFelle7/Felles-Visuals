@@ -35,7 +35,12 @@ final class WingSkeleton {
         BLADE(new float[][] {
             {0.035f, 0.05f, -0.075f}, {0.13f, 0.0f, 0.0f}, {0.36f, -0.20f, 0.03f}, {1.30f, -0.46f, 0.13f},
             {0.92f, 0.10f, 0.08f}, {0.66f, 0.50f, 0.05f}, {0.17f, 0.58f, 0.014f}, {0.36f, -0.20f, 0.03f},
-        }, new float[] {0.07f, 0.10f, 0.12f}, 0.0f, false);
+        }, new float[] {0.07f, 0.10f, 0.12f}, 0.0f, false),
+        /** Sweeping arched bat wings: higher wrist arch, wide reach and clean cape clearance. */
+        COSMIC(new float[][] {
+            {0.06f, 0.035f, -0.065f}, {0.17f, 0.005f, 0.005f}, {0.49f, -0.17f, 0.035f}, {1.26f, 0.14f, 0.11f},
+            {0.82f, 0.39f, 0.07f}, {0.50f, 0.40f, 0.042f}, {0.24f, 0.36f, 0.018f}, {0.49f, -0.17f, 0.035f},
+        }, new float[] {0.37f, 0.34f, 0.28f}, 0.062f, false);
 
         final float[][] rest;
         final float[] pull;
@@ -61,6 +66,7 @@ final class WingSkeleton {
                 case AURORA -> DRAGON;
                 case SAKURA -> PETAL;
                 case NEON -> BLADE;
+                case GALAXY -> COSMIC;
                 default -> BAT;
             };
         }
@@ -98,7 +104,7 @@ final class WingSkeleton {
             // rolls the trailing edge back before the next high, tucked crest.
             double local = phase - 0.48 * Math.max(0f, dx) - 0.15 * Math.max(0f, dy);
             double beat = 0.5 - 0.5 * Math.cos(local - 0.14 * Math.sin(local));
-            float amplitude = shape == Shape.BAT ? 1f : shape == Shape.DRAGON ? .69f : .45f;
+            float amplitude = shape == Shape.BAT ? 1f : shape == Shape.COSMIC ? .78f : shape == Shape.DRAGON ? .69f : .45f;
             a = (float) (-.14 + 1.33 * beat) * amplitude;
             b = (float) (.18 + .34 * beat + .10 * Math.sin(local));
             double roll = (.80 - .58 * beat) * amplitude;

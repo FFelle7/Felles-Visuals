@@ -13,7 +13,8 @@ public final class CosmeticCatalogTests {
         Path dir = Files.createTempDirectory(Path.of("build"), "cosmetic-catalog-");
         try {
             for (String file : List.of("Solar Eclipse.gif", "Abyssal Jellyfish.gif", "Swedish Flag.gif", "Pocket Pond.gif", "Meteor Dino.gif", "Wide Eyed Kitten.gif", "Crimson Comet.png", "Redshift.png",
-                    "Lara Croft.gif", "Nevermore.gif", "Pale Eclipse.gif", "Runic Veil.gif", "Verdant Oath.gif")) {
+                    "Lara Croft.gif", "Nevermore.gif", "Pale Eclipse.gif", "Runic Veil.gif", "Verdant Oath.gif",
+                    "Duskwatch.png", "Fallen King.gif", "Dune Lantern.gif", "Soul Sand Moon.png", "Wisp Ring.gif")) {
                 check(CosmeticCatalog.retiredCapeFile(file), "Retired builtin: " + file);
                 check(!CosmeticCatalog.bundledCapes().contains(file), "Retired entry not bundled: " + file);
                 Files.writeString(dir.resolve(file), "old cached cape");
@@ -46,11 +47,17 @@ public final class CosmeticCatalogTests {
             SkySettings rose = new SkySettings(); rose.wingsEnabled = rose.bandanaEnabled = rose.capeEnabled = true;
             rose.wingsPattern = rose.bandanaPattern = rose.capeTheme = rose.capeThemeChoice = "THORNROSE"; rose.normalize();
             check(!rose.wingsEnabled && !rose.bandanaEnabled && rose.capeEnabled && rose.capeTheme.equals("THORNROSE"), "Thornrose keeps only its cape");
-            for (String file : List.of("Black Velvet.png", "Duskwatch.png", "Gilded Oath.png", "Mire Rune.png", "Soul Sand Moon.png",
-            "Verdant Plain.png", "Dune Lantern.gif", "Fallen King.gif", "Glowberry Vine.gif", "Midnight Petal.gif",
+            for (String file : List.of("Black Velvet.png", "Gilded Oath.png", "Mire Rune.png",
+            "Verdant Plain.png", "Glowberry Vine.gif", "Midnight Petal.gif",
             "Night Harbour.gif", "Sakura Gate.gif",
-            "Wisp Ring.gif"))
+            "Moonlit Road.png"))
                 check(CosmeticCatalog.bundledCapes().contains(file), "Builtin available: " + file);
+            SkySettings imperfect = new SkySettings();
+            check(CosmeticCatalog.imperfectSet("STORM") && CosmeticCatalog.concealedSet(imperfect, "STORM")
+                && CosmeticCatalog.concealedWing(imperfect, "STORM"), "Storm is hidden until Enable Imperfection is on");
+            imperfect.enableImperfection = true;
+            check(!CosmeticCatalog.concealedSet(imperfect, "STORM") && !CosmeticCatalog.concealedWing(imperfect, "STORM"),
+                "Storm returns when Enable Imperfection is enabled");
             check(CosmeticCatalog.setCapeFile("BLACK_VELVET").equals("Black Velvet.png") && CosmeticCatalog.setCapeFile("FIRE") == null,
                 "Black Velvet set wears the Black Velvet image cape");
             check(!CosmeticStyle.BLACK_VELVET.hasThemedCape() && CosmeticStyle.FIRE.hasThemedCape(), "No themed Black Velvet cape");

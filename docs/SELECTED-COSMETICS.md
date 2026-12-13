@@ -1,36 +1,28 @@
-# Selected cosmetic additions
+# Cosmetics notes
 
-Implemented from the eight approved reference images on 2026-11-10. Each set has separate, selectable wings, headband and themed cape entries:
+I went back through the visible cosmetic sets and bundled capes after realising a few of them looked noisy or pasted together. Four sets got worked on, Storm moved behind the imperfect toggle, and five capes came out of the built-in list.
 
-- Rose Quartz: dusty pink crystal veins and a diamond motif.
-- Tidepool: teal caustics and a ripple motif.
-- The Abyss: black/navy membranes, cyan edges, bioluminescent dots and a jellyfish cape.
-- Thornrose: now only its red rose cape; the Thornrose wings and headband are retired.
-- Bleeding Heart: dark red veins, a heart cape and restrained falling droplets.
-- Ghost Orchid: charcoal, ivory veins, an orchid and drifting mist.
-- Ember Petal: dark wine membranes and orange/red petals.
-- Nightshade: near-black purple, violet edges and a nightshade flower.
+![Updated Galaxy, Eclipse, Bloodmoon and The Abyss sets in the studio view](gallery/cosmetics-sets-rework.png)
 
-Added later, the Black Velvet set (style id 23): Black Velvet wings and headband with the bundled `Black Velvet.png` image cape. The wings are near-black velvet with a faint pinstripe weave, one rose with stem and leaves embroidered in matte gold thread on each outer panel, a thin gold edging line and a gold ridge on the bones; the headband is black velvet between gold edge lines, tied with a gold rose, with a small four-point star near the tip of each tail. It has its own material in `cosmetic_surface.fsh` and is not part of the cape atlas.
+## What changed in the sets
 
-The existing bat-wing geometry, bandana shape and cloth-cape renderer are retained. The new styles use fixed palettes. Cape artwork is stored in one 1280x1024 atlas; older style IDs retain their values and appearance. These are implementations aimed at the references, rather than pixel-identical reproductions of the concept renders.
+- **Galaxy:** Built this one from a redesign reference. The old version had two dotted orbit hoops and oversized white stars sitting over the back, and the cape picked up flat specular glare straight-on. It now uses its own wider arched wing shape (`COSMIC` in `WingSkeleton`) without the thumb claw, slimmer sculpted bones, darker dust lanes inside the spirals, a double violet border on the cape, and shorter swallowtail ribbons on the headband. Still recolourable from the wheel.
+- **Eclipse:** Left the wings and cape alone and remade the bandana from scratch. The old band had two round chrome rails and an X-shaped wireframe around the head that had nothing to do with the dark sky on the rest of the set. Now it's dark navy cloth with faint clouds, thin silver borders, small flanking crescents, a flatter disc behind the moon, and dark silver-edged ribbons.
+- **Bloodmoon:** Dropped the vertical stripe drips on the cape and replaced them with an eclipsed crimson moon sitting over dark clouds and branching veins. Cut the five tall leading-edge spikes down to three shorter swept-back barbs, darkened the bones so the membrane carries the red, toned down the bright edge strips, put a dark metal bezel around the headband gem, and kept the falling drops smaller so they fade near the wings instead of trailing past the legs.
+- **The Abyss:** Kept the jellyfish cape as-is since it already looked right. The wings used to read as plain black triangles, and the headband reused the same default diamond as the other sets. Added a cyan glow along the lower wing hem with faint rippling filaments and moving bone dots to tie into the cape, and swapped the headband diamond for a round glowing clasp with cyan-tipped ribbons.
+- **Left as-is:** Ghost Orchid, Nightshade, Black Velvet (with its bundled `Black Velvet.png` cape), and the standalone Thornrose cape were left untouched.
 
-## Standalone capes
+![Close-up of the old and new Eclipse bandanas next to the updated Bloodmoon and Abyss bandanas](gallery/cosmetics-bandanas.png)
 
-- Crimson Comet.png: red comet on black.
-- Black Velvet.png: restrained gold rose and trim on black; also the cape of the Black Velvet set.
-- Redshift.png: a red light seam across a dark field.
+## Hidden and removed entries
 
-Standalone artwork is 320x512. GIF timing and distinct decoded frames are checked, along with file size, decoded-memory and converted-texture bounds. Source files in the user's GIF folder are unchanged.
+- **Moved to `Enable Imperfection`:** `STORM` is now in `CosmeticCatalog.IMPERFECT_SETS` alongside Fire, Prismatic, Darkness, Rose Quartz, Divine Gold, Spectral Silver, and Celestial Diamond. Turning **Enable Imperfection** on in Settings brings it back without losing saved colour picks.
+- **Removed bundled capes:** `Duskwatch.png`, `Fallen King.gif`, `Dune Lantern.gif`, `Soul Sand Moon.png`, and `Wisp Ring.gif` were removed from the mod resources (including the Discord build) and added to `RETIRED_CAPE_STEMS`. Old saves that had one of those equipped turn the cape off cleanly on load. User-imported capes with `(custom)` names stay untouched.
 
-## Retired catalog entries
+Previously retired entries remain retired: Solar Eclipse, Abyssal Jellyfish, Swedish Flag, Pocket Pond, Meteor Dino, Wide Eyed Kitten, Crimson Comet, Redshift, Lara Croft, Nevermore, Pale Eclipse, Runic Veil, and Verdant Oath capes; Portal Liquid, Portal Vortex, Portal Rift, Portal Starfield, Bleeding Heart, Sakura, Neon, Aurora, Tidepool, and Ember Petal themes; Seraph and Thornrose wings; Thornrose headband; Crown, Halo, and Seraph Halo hats.
 
-Solar Eclipse, Abyssal Jellyfish and Swedish Flag bundled capes; Portal Liquid, Portal Vortex and Portal Rift capes; Pocket Pond, Meteor Dino and Wide Eyed Kitten capes; Seraph and Thornrose wings; the Thornrose headband; Crown, Halo and Seraph Halo hats. The three bundled files are excluded from the built JAR. The normal Eclipse theme and Portal Starfield remain available.
+## Checks
 
-Saved retired selections are disabled safely. User imports are preserved; explicitly importing a reserved retired filename creates a custom-named copy.
+Ran `.\gradlew.bat build --offline`. All 40 tasks passed, including `cosmeticsTest` (120 flap frames checked on the new `COSMIC` wing shape), `skyShaderCompileTest` (SPIR-V compile via `shaderc`), `cosmeticCatalogTest`, `cosmeticColorTest`, and `selectedCapeAssetsTest`. Checked both built JARs (`FellesVisuals-0.13.0.jar` at 18.58 MB and `FellesVisuals-0.13.0-discord.jar` at 14.94 MB) to confirm none of the five removed capes are packaged.
 
-## Verification
-
-`gradlew.bat build --offline` passed, including catalog/migration, cosmetics, asset, settings, hat-format and shader checks. The packaged JAR contains the shared atlas and the standalone capes still offered (Crimson Comet, Black Velvet, Redshift), and excludes every retired bundled cape.
-
-All eight sets and six standalone capes were captured in the development Cosmetics Lab. Final set captures are `run-cosmetics/lab/out/final-*.png`; world captures are `world-*-day.png` and `world-*-night.png`. The final cape UV correction was checked after a fresh client restart. Lunar was not updated or tested for this addition.
+Visual checks ran in the Cosmetics Lab (`runCosmeticsLabClient`) across studio views, bandana close-ups, dusk and night third-person shots, a cyan recolour check on Galaxy, and the live Cosmetics hub screen.

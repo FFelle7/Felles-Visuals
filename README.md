@@ -15,7 +15,7 @@ I built FellesVisuals to change how Minecraft looks while I’m playing. The sam
 
 Look at the gate in the middle. In light snow the posts still stand out against the trees. In a whiteout the gate almost disappears, but the hotbar and crosshair stay sharp.
 
-For a closer look, open [docs/gallery/index.html](docs/gallery/index.html) locally after cloning. Drag the divider across the gate to compare six pairs of captures, including two motion blur presets at the same turn speed.
+For a closer look, open [docs/gallery/index.html](docs/gallery/index.html) locally after cloning. Drag the divider across the frame to compare nine pairs of captures, including weather, motion blur, and the cosmetics rework.
 
 ## Where to start in the code
 
@@ -45,7 +45,7 @@ On macOS or Linux use `./gradlew`. To play outside the development client, insta
 
 The build runs the behavioral checks and parses the sky shaders. A passing shader test still leaves driver behavior and the final picture to check in game.
 
-[Sky and surfaces](docs/SKY.md) · [Cloth and weather](docs/CLOTH-WEATHER.md) · [Interface](docs/UI-LAB.md) · [Music visualizer](docs/music-visualizer.md)
+[Sky and surfaces](docs/SKY.md) · [Cloth and weather](docs/CLOTH-WEATHER.md) · [Cosmetics](docs/SELECTED-COSMETICS.md) · [Interface](docs/UI-LAB.md) · [Music visualizer](docs/music-visualizer.md)
 
 ## Development
 
