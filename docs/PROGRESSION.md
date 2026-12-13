@@ -1,0 +1,45 @@
+# From sky studies to a playable scene
+
+## Comparing the horizon
+
+![Earlier and revised skies laid out in strips at several times of day](gallery/skies-old-vs-new.png)
+
+This is the old and new sky comparison sheet from development. Follow the cloud bank on the left through the rows. The difference is easiest to see at sunset, where the underside picks up the colour of the horizon. The narrow strips make it easier to compare the light across the whole sky.
+
+![Golden light breaking through the cloud layer](gallery/natural-golden-sunward.png)
+
+The sky study above strips the view down to a flat horizon. The garden below puts bright clouds, dark tree trunks and a second copy of the sky in the floor in the same frame.
+
+## Getting the reflection to read
+
+| Borealis | Kintsugi |
+| --- | --- |
+| ![Blue and green bands sweep over the ground](gallery/borealis-hud.png) | ![The gold seams meet at the edge of a reflected roof](gallery/kintsugi-hud.png) |
+
+A floor can use a horizontally mirrored view of the sky. A vertical block face needs a different reflection direction. The [ground implementation notes](SKY.md) describe the compromise. The material pattern follows each face, while side reflections approximate the sky and only top faces show reflected entities and rain rings.
+
+| Dry | Detailed rain |
+| --- | --- |
+| ![The gate reflected at sunset](gallery/autumn-hud.png) | ![The same gate in rain](gallery/garden-rain.png) |
+
+## Checking the controls in context
+
+| Dusk | Night |
+| --- | --- |
+| ![Interface preview at dusk](gallery/lab.png) | ![Interface preview at night](gallery/lab-night.png) |
+
+The two backgrounds make it easy to check whether the health bar and item slots still separate from the scenery. The [layout editor](gallery/editor.png) handles placement independently of the style.
+
+## Checking motion
+
+| Glide | Cinematic |
+| --- | --- |
+| ![Lighter streaks on the gate](gallery/garden-pan.png) | ![Longer streaks on the leaves and gate](gallery/garden-cine.png) |
+
+Both captures use a 100°/s turn. Compare the vertical posts with the leaves near the edges. The [night course](gallery/course.png) is useful for a second check against small, bright targets.
+
+![Three wing designs viewed from behind at night](gallery/cosmetics-new-wings-night.png)
+
+The same contrast problem turns up on a moving character. Here the lit edges have to carry the silhouette against a dark background. For the cost of animating cloth in the cosmetics menu, see the [CPU measurements](../benchmarks/README.md).
+
+[Back to the project](../README.md)

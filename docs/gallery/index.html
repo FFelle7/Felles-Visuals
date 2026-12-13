@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FellesVisuals 0.13.0 · In-game comparisons</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--a:#79edda;--ink:#f2f4ff;--dim:#b3bace;--edge:#30364e}
+body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 85% 0%,#1b2142,transparent 58%),#0a0c15;font:16px/1.5 "Segoe UI",sans-serif;min-height:100vh}
+main{width:min(94%,1350px);margin:auto;padding:clamp(14px,3vh,44px) 0}
+header,footer,.captions,nav{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:3vh;letter-spacing:.13em;text-transform:uppercase;font-size:14px}small,footer,nav{font-size:13px;color:var(--dim);letter-spacing:.02em}
+strong{font-weight:600}header span{color:var(--a)}
+section{display:grid;grid-template-columns: minmax(0,1fr) clamp(280px,26vw,375px);gap:clamp(20px,4vw,70px);align-items:center}
+figure{margin:0;width:min(100%,104vh);justify-self:center}
+#stage{aspect-ratio:4/3;position:relative;overflow:hidden;border-radius:16px;background:#15192a;box-shadow:0 12px 40px #0005;--split:50%}
+#stage img,#divider,#reveal{position:absolute;inset:0;width:100%;height:100%;margin:0}
+#left{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#divider{width:2px;left:var(--split);background:#fff9;box-shadow:0 0 7px #0007}
+#divider:after{content:"‹  ›";font:bold 20px/32px "Segoe UI",sans-serif;white-space:pre;text-align:center;position:absolute;top:50%;width:32px;height:32px;transform:translate(-50%,-50%);color:#142438;background:white;border-radius:50%;box-shadow:0 3px 14px #0006}
+#reveal{opacity:0;cursor:ew-resize;touch-action:pan-y}
+#stage:focus-within,button:focus-visible,a:focus-visible{outline:2px solid var(--a);outline-offset:4px}
+button,a{color:inherit;background:none;border:0;font:inherit;cursor:pointer;text-underline-offset:4px}
+.captions{margin-top:12px;font-size:14px}.captions button{font-weight:600;padding:6px 0}
+.captions button:hover,a:hover{color:var(--a)}#reset{color:var(--dim);font-size:13px;font-weight:400}
+nav{flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:0 0 22px}
+nav button{padding:7px 12px;border:1px solid var(--edge);border-radius:8px}
+nav button:hover{border-color:var(--a)}
+nav button[aria-pressed=true]{color:#10202a;background:var(--a);border-color:transparent}
+h1{font-size:clamp(29px,3vw,46px);margin:0;line-height:1.04;font-weight:550;letter-spacing:-.04em}
+p{color:var(--dim);margin:16px 0 24px}
+aside{border-top:1px solid var(--edge);padding-top:18px;font-size:15px}
+aside strong{color:var(--a)}aside p{margin:6px 0 14px}
+#links{display:flex;gap:10px 20px;flex-wrap:wrap;font-size:14px}
+footer{padding-top:16px;margin-top:3vh;border-top:1px solid var(--edge)}
+@media(max-width:850px){section{display:flex;flex-direction:column;align-items:stretch}figure{margin:auto}nav{gap:6px}nav button{padding:5px 9px}header{font-size:12px}small,footer{font-size:11px}}
+</style>
+<main>
+<header><strong>Felles<span>Visuals</span></strong><small>0.13.0　/　Minecraft 26.3</small></header>
+<section>
+<figure>
+<div id="stage">
+<img id="right" alt="Kintsugi in Afterglow" src="autumn-hud.png">
+<img id="left" alt="Borealis in Twilight" src="twilight-hud.png">
+<div id="divider"></div>
+<input type="range" id="reveal" min="0" max="100" value="50" aria-label="Show more of the left capture">
+</div>
+<figcaption class="captions"><button id="a"></button><button id="reset">Reset split</button><button id="b"></button></figcaption>
+</figure>
+<div>
+<nav id="tabs" aria-label="Comparisons"></nav>
+<div aria-live="polite">
+<h1 id="title"></h1>
+<p id="description"></p>
+<aside><strong id="route"></strong><p id="tip"></p></aside>
+<div id="links"></div>
+</div>
+</div>
+</section>
+<footer><span>Drag the divider or click a name to see a full frame.</span><span>In-game captures　·　1280 × 960</span></footer>
+</main>
+<script>
+const pairs = [
+["Looks","Twilight and gold","Borealis","twilight-hud","Kintsugi","autumn-hud",
+"Compare the same clearing under Twilight and Afterglow skies. The Field widgets and hotbar pick up the accent of each finish.",
+"K → Custom Ground","Choose a finish and the blocks it should cover. Select the matching style in Interface & HUD. Use Right Ctrl → Theme for the widgets.",[["Floor gallery","materials"],["Midnight view","festival"]]],
+["Ground","Under the glass","Borealis","borealis-hud","Kintsugi","kintsugi-hud",
+"Borealis layers stars beneath moving ribbons of light. Kintsugi sets fine gold seams into smoky porcelain. These close-ups use different camera angles to show the surface details.",
+"K → Custom Ground","Start with tint strength at zero to see the material’s own colours. Adjust the tint and reflection quality for your sky.",[["All 12 finishes","materials"],["Ripples on porcelain","silver-rain"]]],
+["Interface","Check the contrast","Dusk","lab","Night","lab-night",
+"Compare the same glass treatment in two lighting conditions. The stage shows your own hotbar and the details of the item you hold.",
+"K → Interface & HUD → Open the lab","Hover a style to preview it. Press Right Ctrl to arrange widgets. Save your current layout before loading Field under Profiles, as it replaces the widget list.",[["HUD editor","editor"]]],
+["Motion","A turn at 100°/s","Glide","garden-pan","Cinematic","garden-cine",
+"Watch the lanterns and the edges of the gate. Glide tapers the ends of each streak and leaves a clear centre. Cinematic adds an exposure trail. These are individual frames from two pans.",
+"K → Motion Blur → Open lab","Adjust Softness for the ends of the streaks. Try A/B on the night course. Check edge protection in the world, where the shader has scene depth.",[["Preset gallery","motion-on"],["Night course","course"],["Flight comparison","course-fly"]]],
+["Rain","A passing shower","Clear","autumn-hud","Rain","garden-rain",
+"Compare a clear sunset with an overcast shower from the same spot. Look at the paired rings between the gold seams and the fading trees beyond the gate.",
+"K → Clouds & Weather","Switch on Detailed rain. Raise Rain bands to vary the density as showers pass. Misty storm also changes your sky, time and visibility.",[["Weather gallery","weather"],["Rain close-up","silver-rain"]]],
+["Snow","Into the mist","Snow","garden-flurry","Whiteout","garden-blizzard",
+"Follow the row of lanterns into the distance. The blizzard adds stronger gusts and cold haze. Snow leaves the floor free of rain rings.",
+"K → Clouds & Weather","Use Snow drift to vary the wind effect. Zero restores vanilla movement. Turn Whiteout off before leaving the page to restore the previous settings.",[["Weather gallery","weather"]]]
+];
+const el = id => document.getElementById(id);
+function split(n){
+  el("reveal").value=n;
+  el("stage").style.setProperty("--split", n+"%");
+  el("reveal").setAttribute("aria-valuetext", el("a").textContent+" "+n+"%, "+el("b").textContent+" "+(100-n)+"%");
+}
+function show(index){
+  const [name,title,a,left,b,right,desc,route,tip,links] = pairs[index];
+  for (const [key,label] of Object.entries({title,a,b,description:desc,route,tip})) el(key).textContent=label;
+  for (const [id,file,caption] of [["left",left,a],["right",right,b]]){
+    el(id).alt=caption;
+    el(id).src=file+".png";
+  }
+  el("links").replaceChildren(...links.map(([label,file])=>{
+    const link=document.createElement("a");
+    link.href=file+".png";link.textContent=label+" ↗";link.target="_blank";link.rel="noopener";
+    return link;
+  }));
+  [...el("tabs").children].forEach((tab,i)=>tab.setAttribute("aria-pressed", i===index));
+  split(50);
+}
+pairs.forEach(([label],i)=>{
+  const button=document.createElement("button");
+  button.textContent=label;
+  button.onclick=()=>show(i);
+  el("tabs").append(button);
+});
+el("reveal").oninput=e=>split(Number(e.target.value));
+el("a").onclick=()=>split(100);
+el("b").onclick=()=>split(0);
+el("reset").onclick=()=>split(50);
+show(0);
+</script>
+</html>
