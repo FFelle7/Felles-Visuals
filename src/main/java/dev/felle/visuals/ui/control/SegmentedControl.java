@@ -1,0 +1,78 @@
+package dev.felle.visuals.ui.control;
+
+import dev.felle.visuals.ui.Glass;
+import java.util.List;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import net.minecraft.client.gui.Font;
+
+/** A pill of choices with a frosted selection that slides to the chosen option. */
+public final class SegmentedControl<T> extends GlassControl {
+    private static final float PAD = 7;
+    private final List<T> options;
+    private final Function<T, String> label;
+    private final Supplier<T> get;
+    private final Consumer<T> set;
+    private float selX = Float.NaN, selW;
+    private float[] segmentStart = new float[0], segmentWidth = new float[0];
+
+    public SegmentedControl(List<T> options, Function<T, String> label, Supplier<T> get, Consumer<T> set) {
+        this.options = List.copyOf(options);
+        this.label = label;
+        this.get = get;
+        this.set = set;
+    }
+
+    @Override public float preferredWidth(Font font) {
+        float total = 4;
+        for (T option : options) total += font.width(label.apply(option)) + PAD * 2;
+        return total;
+    }
+
+    @Override public float preferredHeight() { return 16; }
+
+    @Override protected void draw(UiContext ui) {
+        float ph = 16, py = y + (h - ph) / 2;
+        float scale = Math.min(1f, w / preferredWidth(ui.font()));
+        Glass.rect(ui.g(), x, py, w, ph, ph / 2, ui.c(0x24FFFFFF));
+        Glass.outline(ui.g(), x, py, w, ph, ph / 2, ui.c(0x22FFFFFF), ui.c(0x0CFFFFFF));
+        T current = get.get();
+        float cursor = x + 2, targetX = x + 2, targetW = 0;
+        for (T option : options) {
+            float segment = (ui.font().width(label.apply(option)) + PAD * 2) * scale;
+            if (option.equals(current)) { targetX = cursor; targetW = segment; }
+            cursor += segment;
+        }
+        if (Float.isNaN(selX)) { selX = targetX; selW = targetW; }
+        selX = Glass.approach(selX, targetX, ui.dt(), 16f);
+        selW = Glass.approach(selW, targetW, ui.dt(), 16f);
+        Glass.glow(ui.g(), selX, py + 2, selW, ph - 4, 4, ui.c(0x30000000));
+        Glass.gradient(ui.g(), selX, py + 2, selW, ph - 4, (ph - 4) / 2, ui.c(0xF4FFFFFF), ui.c(0xE6E4EBF8));
+        cursor = x + 2;
+        if (segmentStart.length != options.size()) { segmentStart = new float[options.size()]; segmentWidth = new float[options.size()]; }
+        for (int i = 0; i < options.size(); i++) {
+            T option = options.get(i);
+            String text = label.apply(option);
+            float segment = (ui.font().width(text) + PAD * 2) * scale;
+            segmentStart[i] = cursor;
+            segmentWidth[i] = segment;
+            boolean selected = option.equals(current);
+            boolean hovered = ui.interactive() && ui.mouseX() >= cursor && ui.mouseX() < cursor + segment && contains(ui.mouseX(), ui.mouseY());
+            int color = selected ? UiContext.INK : hovered ? UiContext.TEXT : UiContext.TEXT_DIM;
+            ui.centered(ui.fit(text, segment - 4), cursor + segment / 2, py + 4, color);
+            cursor += segment;
+        }
+    }
+
+    @Override public boolean mouseClicked(double mx, double my) {
+        for (int i = 0; i < options.size(); i++) {
+            if (mx >= segmentStart[i] && mx < segmentStart[i] + segmentWidth[i]) {
+                set.accept(options.get(i));
+                press = 1;
+                break;
+            }
+        }
+        return true;
+    }
+}

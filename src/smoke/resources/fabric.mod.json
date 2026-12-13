@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "fellesvisuals_smoke",
+  "version": "1.0.0",
+  "name": "FellesVisuals development smoke test",
+  "environment": "client",
+  "mixins": ["fellesvisuals-smoke.mixins.json"],
+  "entrypoints": {
+    "client": ["dev.felle.visuals.smoke.SkySmokeClient"]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fellesvisuals": "*",
+    "fabric-api": "*"
+  }
+}

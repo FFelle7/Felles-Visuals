@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "fellesvisuals_cloth_weather_smoke",
+  "version": "1.0.0",
+  "name": "FellesVisuals isolated cloth and weather verification",
+  "environment": "client",
+  "entrypoints": {"client": ["dev.felle.visuals.weatherqa.ClothWeatherSmokeClient", "dev.felle.visuals.weatherqa.ShadowSmokeClient"]},
+  "depends": {"fellesvisuals": "*", "fabric-api": "*"}
+}

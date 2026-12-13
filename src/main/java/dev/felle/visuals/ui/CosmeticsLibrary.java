@@ -1,0 +1,631 @@
+package dev.felle.visuals.ui;
+
+import dev.felle.visuals.cosmetics.CosmeticCategory;
+import dev.felle.visuals.cosmetics.CosmeticCatalog;
+
+import dev.felle.visuals.FellesVisualsClient;
+import dev.felle.visuals.SkySettings;
+import dev.felle.visuals.cosmetics.AuraRenderer;
+import dev.felle.visuals.cosmetics.CapeManager;
+import dev.felle.visuals.cosmetics.CosmeticStyle;
+import dev.felle.visuals.cosmetics.hat.HatSettings;
+import dev.felle.visuals.cosmetics.hat.Hats;
+import dev.felle.visuals.portal.PortalSettings;
+import dev.felle.visuals.portal.Portals;
+import dev.felle.visuals.killlab.DeathMotion;
+import dev.felle.visuals.ui.control.ColorWheelControl;
+import dev.felle.visuals.ui.control.GlassControl;
+import dev.felle.visuals.ui.control.ToggleControl;
+import dev.felle.visuals.ui.control.SliderControl;
+import dev.felle.visuals.ui.control.UiContext;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Locale;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.IntSupplier;
+import net.minecraft.client.Minecraft;
+
+/**
+ * The cosmetics library: a grid of tiles, one per wings, headband or cape. Each tile shows its name and a live
+ * preview on the player. One item per slot is worn: wings, a headband, a hat and a cape can all be worn together.
+ * Colourable tiles show a colour dot at their top right; right-click the tile to open the colour wheel.
+ */
+final class CosmeticsLibrary {
+    private static final float GAP = 6, HEADER = 16, POPUP_PAD = 8, PROP_H = 22;
+    private static final List<String> RECOLOURABLE = List.of("SOLID", "FIRE", "GALAXY", "STORM", "NEON",
+            "PORTAL_STARFIELD");
+    private static final List<String> WIDE_WINGS = List.of("AURORA", "NEON");
+    private static final float HIDE_WIDTH = 26f;
+
+    enum Kind { SET, WINGS, HEADBAND, HAT, AURA, THEME_CAPE, BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE }
+
+    enum Filter {
+        CAPES("Capes"), WINGS("Wings"), HATS("Headwear"), AURAS("Auras"), SETS("Sets"), ALL("All"), CLOTH("Cloth Physics"), TOOLS("Tools");
+
+        final String label;
+        Filter(String label) { this.label = label; }
+
+        boolean matches(Entry entry) {
+            return switch (this) {
+                case ALL -> true;
+                case CAPES -> entry.cape();
+                case WINGS -> entry.kind() == Kind.WINGS;
+                case HATS -> entry.kind() == Kind.HAT || entry.kind() == Kind.HEADBAND;
+                case AURAS -> entry.kind() == Kind.AURA;
+                case SETS -> entry.kind() == Kind.SET;
+                case CLOTH, TOOLS -> false;
+            };
+        }
+
+        boolean catalog() { return this != CLOTH && this != TOOLS; }
+
+        boolean includesSlot(CosmeticCategory slot) {
+            return switch (this) {
+                case CAPES -> slot == CosmeticCategory.CAPE;
+                case WINGS -> slot == CosmeticCategory.WINGS;
+                case HATS -> slot == CosmeticCategory.HAT || slot == CosmeticCategory.HEADBAND;
+                case AURAS -> slot == CosmeticCategory.AURA;
+                case ALL -> true;
+                default -> false;
+            };
+        }
+
+        boolean showsSection(String title) {
+            return switch (this) {
+                case ALL -> true;
+                case TOOLS -> title.equals("Visibility") || title.equals("Cape tools") || title.equals("Hats");
+                case CLOTH -> title.equals("Cloth");
+                case AURAS -> title.equals("Player aura") || title.equals("Auras");
+                case HATS -> title.equals("Hats");
+                default -> false;
+            };
+        }
+    }
+
+    enum CapeSource {
+        ALL("All", null), STYLES("Styles", Kind.THEME_CAPE), INCLUDED("Included", Kind.BUILTIN_CAPE),
+        MOJANG("Mojang", Kind.MOJANG_CAPE), CUSTOM("Custom", Kind.CUSTOM_CAPE);
+        final String label;
+        final Kind kind;
+        CapeSource(String label, Kind kind) { this.label = label; this.kind = kind; }
+    }
+
+    private static CosmeticCategory category(Kind kind) {
+        return switch (kind) {
+            case SET -> null;
+            case WINGS -> CosmeticCategory.WINGS;
+            case HEADBAND -> CosmeticCategory.HEADBAND;
+            case HAT -> CosmeticCategory.HAT;
+            case AURA -> CosmeticCategory.AURA;
+            case THEME_CAPE, BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> CosmeticCategory.CAPE;
+        };
+    }
+
+    /** A "Hide" or "Show" word beside a section title. */
+    private record CategoryButton(Consumer<SkySettings> apply, float x, float y, float w) {
+        boolean contains(double mx, double my) { return mx >= x && mx < x + w && my >= y && my < y + 12; }
+    }
+
+    record Entry(Kind kind, String value, String name) {
+        boolean colourable() {
+            if (kind == Kind.HAT) return HatSettings.recolourable(value);
+            if (kind == Kind.AURA) return false;
+            // A set of a recolourable style takes one colour for its wings, headband and cape.
+            return !imageCape() && RECOLOURABLE.contains(value);
+        }
+
+        boolean imageCape() { return kind == Kind.BUILTIN_CAPE || kind == Kind.MOJANG_CAPE || kind == Kind.CUSTOM_CAPE; }
+        CosmeticCategory category() { return CosmeticsLibrary.category(kind); }
+        boolean cape() { return kind == Kind.THEME_CAPE || imageCape(); }
+    }
+
+    /** A switch in a tile's popup: its label, and what it reads and writes. */
+    private record Prop(String label, BooleanSupplier get, Consumer<Boolean> set) {}
+
+    private record Hit(Entry entry, float x, float y, float w) {
+        boolean contains(double mx, double my) { return mx >= x && mx < x + w && my >= y && my < y + tileH; }
+    }
+
+    /** Tile size this frame: it follows the tile width, so previews keep their shape at any row count. */
+    private static float tileH = 104, previewH = 84;
+    private final List<Hit> hits = new ArrayList<>();
+    private final List<CategoryButton> categoryButtons = new ArrayList<>();
+    private Entry popup;
+    private ColorWheelControl wheel;
+    /** Switches of the open popup, as drawn last frame, so presses reach them. */
+    private final List<ToggleControl> toggles = new ArrayList<>();
+    private final Map<Entry, SkySettings> loadouts = new HashMap<>();
+    private GlassControl drag;
+    private SliderControl pixelSlider;
+    /** Set by {@link #draw} when the pointer is over a tile; the hub shows it in the hint bar. */
+    String hoverHint = "";
+
+    /** Status line text, e.g. "Fire wings · Crown · Galaxy cape" or "Nothing worn". */
+    static String activeName(SkySettings s) {
+        List<String> worn = new ArrayList<>();
+        if (s.wingsEnabled && !s.hideWings && !CosmeticCatalog.concealedWing(s, s.wingsPattern))
+            worn.add(CosmeticStyle.label(CosmeticStyle.of(s.wingsPattern)) + " wings");
+        if (s.bandanaEnabled && !s.hideHeadbands && !CosmeticCatalog.concealedSet(s, s.bandanaPattern))
+            worn.add(CosmeticStyle.label(CosmeticStyle.of(s.bandanaPattern)) + " headband");
+        if (Hats.settings().enabled && !s.hideHats && !CosmeticCatalog.concealedHat(s, Hats.settings().selected))
+            worn.add(Hats.name(Hats.settings().selected));
+        if (s.auraEnabled && !s.hideAuras) worn.add("Aura");
+        if (s.capeEnabled && !s.hideCapes && !CosmeticCatalog.concealedCape(s)) worn.add((s.capeTheme.isEmpty() ? stripExtension(s.capeName) : capeName(s.capeTheme)) + " cape");
+        return worn.isEmpty() ? "Nothing worn" : String.join(" · ", worn);
+    }
+
+    private static String capeName(String theme) {
+        var look = Portals.capeLook(theme);
+        return look != null ? "Portal " + look.label : CosmeticStyle.label(CosmeticStyle.of(theme));
+    }
+
+    private static List<Entry> entries(SkySettings s) {
+        return allEntries().stream().filter(e -> (e.category() == null || !e.category().hidden(s)) && !concealed(e, s)).toList();
+    }
+
+    /** Held back by "Enable Imperfection" being off, or by the Mojang capes section being hidden. */
+    private static boolean concealed(Entry e, SkySettings s) {
+        return switch (e.kind()) {
+            case SET, HEADBAND, THEME_CAPE -> CosmeticCatalog.concealedSet(s, e.value());
+            case WINGS -> CosmeticCatalog.concealedWing(s, e.value());
+            case HAT -> CosmeticCatalog.concealedHat(s, e.value());
+            case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> CosmeticCatalog.concealedCapeFile(s, e.value());
+            case AURA -> false;
+        };
+    }
+
+    private static List<Entry> cachedEntries;
+    private static long cachedEntriesAt;
+
+    /** Every tile. Building the list reads the capes and hats folders, so it is kept for a second, not a frame. */
+    private static List<Entry> allEntries() {
+        long now = System.nanoTime();
+        if (cachedEntries == null || now - cachedEntriesAt > 1_000_000_000L) {
+            cachedEntries = List.copyOf(listEntries());
+            cachedEntriesAt = now;
+        }
+        return cachedEntries;
+    }
+
+    private static List<Entry> listEntries() {
+        List<Entry> out = new ArrayList<>();
+        // A set is one look across wings, headband and cape.
+        for (CosmeticStyle style : CosmeticStyle.values())
+            if (style != CosmeticStyle.SOLID && CosmeticCatalog.selectableHeadband(style.name()) && CosmeticCatalog.selectableWing(style.name()))
+                out.add(new Entry(Kind.SET, style.name(), CosmeticStyle.label(style)));
+        for (CosmeticStyle style : CosmeticStyle.values()) if (CosmeticCatalog.selectableWing(style.name())) out.add(new Entry(Kind.WINGS, style.name(), CosmeticStyle.label(style)));
+        for (CosmeticStyle style : CosmeticStyle.values()) if (CosmeticCatalog.selectableHeadband(style.name())) out.add(new Entry(Kind.HEADBAND, style.name(), CosmeticStyle.label(style)));
+        for (String hat : Hats.all()) out.add(new Entry(Kind.HAT, hat, Hats.name(hat)));
+        for (AuraRenderer.Look look : AuraRenderer.LOOKS) out.add(new Entry(Kind.AURA, look.name(), look.name()));
+        for (CosmeticStyle style : CosmeticStyle.values()) if (style.hasThemedCape()) out.add(new Entry(Kind.THEME_CAPE, style.name(), CosmeticStyle.label(style)));
+        for (PortalSettings.Look look : PortalSettings.Look.values()) if (!CosmeticCatalog.retiredCapeTheme(Portals.CAPE_PREFIX + look.name()))
+            out.add(new Entry(Kind.THEME_CAPE, Portals.CAPE_PREFIX + look.name(), "Portal " + look.label));
+        for (String file : CapeManager.includedNames()) out.add(new Entry(Kind.BUILTIN_CAPE, file, stripExtension(file)));
+        for (String file : CosmeticCatalog.mojangCapes()) out.add(new Entry(Kind.MOJANG_CAPE, file, CosmeticCatalog.mojangCapeName(file)));
+        for (String file : CapeManager.available()) if (!CapeManager.isIncluded(file)) out.add(new Entry(Kind.CUSTOM_CAPE, file, stripExtension(file)));
+        return out;
+    }
+
+    private static String stripExtension(String file) { return file.replaceFirst("\\.[A-Za-z]+$", ""); }
+
+    private static String header(Kind kind) {
+        return switch (kind) {
+            case SET -> "SETS";
+            case WINGS -> "WINGS";
+            case HEADBAND -> "HEADBAND";
+            case HAT -> "HATS";
+            case AURA -> "AURA";
+            case THEME_CAPE, BUILTIN_CAPE -> "CAPES";
+            case MOJANG_CAPE -> "MOJANG CAPES";
+            case CUSTOM_CAPE -> "YOUR CAPES";
+        };
+    }
+
+    private static boolean worn(Entry e, SkySettings s) {
+        return switch (e.kind()) {
+            case SET -> (s.hideWings || s.wingsEnabled && e.value().equals(s.wingsPattern))
+                    && (s.hideHeadbands || s.bandanaEnabled && e.value().equals(s.bandanaPattern))
+                    && (s.hideCapes || s.capeEnabled && (CosmeticCatalog.setCapeFile(e.value()) != null
+                        ? s.capeTheme.isEmpty() && CosmeticCatalog.setCapeFile(e.value()).equals(s.capeName)
+                        : e.value().equals(s.capeTheme)))
+                    && !(s.hideWings && s.hideHeadbands && s.hideCapes);
+            case WINGS -> s.wingsEnabled && e.value().equals(s.wingsPattern);
+            case HEADBAND -> s.bandanaEnabled && e.value().equals(s.bandanaPattern);
+            case HAT -> Hats.settings().enabled && e.value().equals(Hats.settings().selected);
+            case AURA -> s.auraEnabled && look(e).color() == s.auraColor && look(e).color2() == s.auraColor2;
+            case THEME_CAPE -> s.capeEnabled && e.value().equals(s.capeTheme);
+            case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> s.capeEnabled && s.capeTheme.isEmpty() && e.value().equals(s.capeName);
+        };
+    }
+
+    private static AuraRenderer.Look look(Entry e) {
+        return AuraRenderer.LOOKS.stream().filter(l -> l.name().equals(e.value())).findFirst().orElse(AuraRenderer.LOOKS.getFirst());
+    }
+
+    /** Wears this entry in its slot (wings, headband, hat or cape); what is worn in the other slots stays on. */
+    private static void wear(Entry e, SkySettings s) {
+        switch (e.kind()) {
+            case SET -> {
+                // Everything else comes off; the set's wings, headband and cape go on in the slots that are shown.
+                s.wingsEnabled = s.bandanaEnabled = s.capeEnabled = s.auraEnabled = false;
+                if (Hats.settings().enabled) { Hats.settings().enabled = false; Hats.save(); }
+                if (!s.hideWings) { s.wingsEnabled = true; s.selectCosmeticStyle(CosmeticCategory.WINGS, e.value()); }
+                if (!s.hideHeadbands) { s.bandanaEnabled = true; s.selectCosmeticStyle(CosmeticCategory.HEADBAND, e.value()); }
+                if (!s.hideCapes) {
+                    s.capeEnabled = true;
+                    String image = CosmeticCatalog.setCapeFile(e.value());
+                    if (image != null) { s.capeTheme = ""; s.capeName = image; }
+                    else s.selectCosmeticStyle(CosmeticCategory.CAPE, e.value());
+                }
+            }
+            case WINGS -> { s.wingsEnabled = true; s.selectCosmeticStyle(CosmeticCategory.WINGS, e.value()); }
+            case HEADBAND -> { s.bandanaEnabled = true; s.selectCosmeticStyle(CosmeticCategory.HEADBAND, e.value()); }
+            case HAT -> {
+                Hats.settings().enabled = true;
+                Hats.settings().selected = e.value();
+                Hats.save();
+            }
+            case AURA -> { s.auraEnabled = true; s.auraColor = look(e).color(); s.auraColor2 = look(e).color2(); }
+            case THEME_CAPE -> { s.capeEnabled = true; s.selectCosmeticStyle(CosmeticCategory.CAPE, e.value()); }
+            case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> { s.capeEnabled = true; s.capeTheme = ""; s.capeName = e.value(); }
+        }
+    }
+
+    /** Takes off whatever is worn in this entry's slot. */
+    private static void takeOff(Entry e, SkySettings s) {
+        switch (e.kind()) {
+            case SET -> s.wingsEnabled = s.bandanaEnabled = s.capeEnabled = false;
+            case WINGS -> s.wingsEnabled = false;
+            case HEADBAND -> s.bandanaEnabled = false;
+            case HAT -> {
+                Hats.settings().enabled = false;
+                Hats.save();
+            }
+            case AURA -> s.auraEnabled = false;
+            case THEME_CAPE, BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> s.capeEnabled = false;
+        }
+    }
+
+    /**
+     * What a tile's preview player wears: only this tile's cosmetic, with the player's colours, auras and cloth,
+     * and a slight breeze so a cape flows without flapping. Each tile keeps one object, so its cloth stays its own.
+     */
+    private SkySettings loadoutFor(Entry e, SkySettings s) {
+        SkySettings loadout = loadouts.computeIfAbsent(e, key -> new SkySettings());
+        // Only listed entries get a preview, so a tile never conceals its own cosmetic.
+        loadout.enableImperfection = true;
+        loadout.wingsColor = s.cosmeticColor(CosmeticCategory.WINGS, e.value());
+        loadout.bandanaColor = s.cosmeticColor(CosmeticCategory.HEADBAND, e.value());
+        loadout.capeColor = s.cosmeticColor(CosmeticCategory.CAPE, e.value());
+        loadout.wingsAura = s.wingsAura;
+        loadout.bandanaAura = s.bandanaAura;
+        boolean set = e.kind() == Kind.SET;
+        loadout.wingsEnabled = e.kind() == Kind.WINGS || set && !s.hideWings;
+        if (e.kind() == Kind.WINGS || set) loadout.wingsPattern = e.value();
+        loadout.bandanaEnabled = e.kind() == Kind.HEADBAND || set && !s.hideHeadbands;
+        if (e.kind() == Kind.HEADBAND || set) loadout.bandanaPattern = e.value();
+        loadout.hatPreview = e.kind() == Kind.HAT ? e.value() : "";
+        loadout.auraEnabled = e.kind() == Kind.AURA;
+        if (e.kind() == Kind.AURA) {
+            loadout.auraColor = look(e).color(); loadout.auraColor2 = look(e).color2();
+            loadout.auraFlames = s.auraFlames; loadout.auraLightning = s.auraLightning; loadout.auraPulse = s.auraPulse;
+            loadout.auraEmbers = s.auraEmbers; loadout.auraOrbit = s.auraOrbit; loadout.auraGround = s.auraGround;
+            loadout.auraSize = s.auraSize; loadout.auraIntensity = s.auraIntensity;
+        }
+        loadout.capeEnabled = e.cape() || set && !s.hideCapes;
+        String setImage = set ? CosmeticCatalog.setCapeFile(e.value()) : null;
+        loadout.capeTheme = e.kind() == Kind.THEME_CAPE || set && setImage == null ? e.value() : "";
+        loadout.capeName = e.imageCape() ? e.value() : setImage != null ? setImage : "";
+        loadout.capeElytra = false;
+        loadout.clothCape = true;
+        loadout.clothSway = s.clothSway;
+        loadout.clothWeight = s.clothWeight;
+        loadout.clothStiffness = s.clothStiffness;
+        loadout.clothDamping = s.clothDamping;
+        loadout.clothTurnResponse = s.clothTurnResponse;
+        loadout.clothMovementResponse = s.clothMovementResponse;
+        loadout.clothWindResponse = 0.3f;
+        return loadout;
+    }
+
+
+    private static IntSupplier colour(Entry e, SkySettings s) {
+        return switch (e.kind()) {
+            case HAT -> () -> Hats.settings().color(e.value());
+            case SET -> () -> s.cosmeticColor(CosmeticCategory.WINGS, e.value());
+            default -> () -> s.cosmeticColor(e.category(), e.value());
+        };
+    }
+
+    private static IntConsumer setColour(Entry e, SkySettings s) {
+        return switch (e.kind()) {
+            case HAT -> c -> { Hats.settings().setColor(e.value(), c); Hats.save(); };
+            case SET -> c -> { s.setSetColor(e.value(), c); FellesVisualsClient.saveSettings(); };
+            default -> c -> { s.setCosmeticColor(e.category(), e.value(), c); FellesVisualsClient.saveSettings(); };
+        };
+    }
+
+    /** Draws the tiles from {@code y} and returns the y below them; tiles outside [top, bottom] skip their preview. */
+    float draw(UiContext ui, float x, float y, float w, int mouseX, int mouseY, boolean inView, float top, float bottom,
+               String query, Filter category, CapeSource capeSource) {
+        SkySettings s = FellesVisualsClient.settings();
+        hits.clear();
+        categoryButtons.clear();
+        hoverHint = "";
+        TilePreviews.beginFrame();
+        if (!category.catalog()) {
+            popup = null;
+            return y;
+        }
+        String filter = query.strip().toLowerCase(Locale.ROOT);
+        List<Entry> entries = entries(s).stream().filter(category::matches)
+                .filter(e -> category != Filter.CAPES || capeSource.kind == null || e.kind() == capeSource.kind)
+                .filter(e -> e.name().toLowerCase(Locale.ROOT).contains(filter)
+                || header(e.kind()).toLowerCase(Locale.ROOT).contains(filter)).toList();
+        // The chosen row count, but never tiles too narrow to show a player.
+        int cols = Math.max(1, Math.min(HubLook.get().cosmeticsPerRow, (int) ((w + GAP) / (52 + GAP))));
+        float tw = (w - GAP * (cols - 1)) / cols;
+        tileH = Math.clamp(tw * 0.81f, 60, 170);
+        previewH = tileH - 15;
+        Kind shown = null;
+        int index = 0;
+        for (Entry e : entries) {
+            if (shown == null || !header(e.kind()).equals(header(shown))) {
+                if (shown != null) y += (index + cols - 1) / cols * (tileH + GAP) + 4;
+                boolean newCategory = shown == null || category(shown) != e.category();
+                shown = e.kind();
+                index = 0;
+                ui.text(header(shown), x + 4, y + 3, UiContext.TEXT_FAINT);
+                if (newCategory && e.category() != null) categoryButton(ui, e.category(), true, x + w - HIDE_WIDTH, y, mouseX, mouseY, inView);
+                else if (shown == Kind.MOJANG_CAPE) mojangButton(ui, true, x + w - HIDE_WIDTH, y, mouseX, mouseY, inView);
+                y += HEADER;
+            }
+            float tx = x + (index % cols) * (tw + GAP), ty = y + (index / cols) * (tileH + GAP);
+            boolean over = inView && mouseX >= tx && mouseX < tx + tw && mouseY >= ty && mouseY < ty + tileH;
+            drawTile(ui, e, s, tx, ty, tw, over, top, bottom);
+            if (over && e.kind() == Kind.SET) hoverHint = worn(e, s) ? "Click to take the set off."
+                    : "Click to take everything off and wear this set: wings, headband and cape.";
+            else if (over) hoverHint = worn(e, s) ? "Click to take it off."
+                    : e.colourable() ? "Click to wear it · right-click to change its colour." : "Click to wear it in place of what is worn in its slot.";
+            hits.add(new Hit(e, tx, ty, tw));
+            index++;
+        }
+        if (shown != null) y += (index + cols - 1) / cols * (tileH + GAP) + 4;
+        boolean promptImport = filter.isEmpty() && !s.hideCapes && (category == Filter.ALL
+                || category == Filter.CAPES && capeSource == CapeSource.CUSTOM)
+                && entries.stream().noneMatch(e -> e.kind() == Kind.CUSTOM_CAPE);
+        if (promptImport) {
+            ui.text(header(Kind.CUSTOM_CAPE), x + 4, y + 3, UiContext.TEXT_FAINT);
+            ui.text(ui.fit("Drop an image on this window to add one.", w - 8), x + 4, y + HEADER + 3, UiContext.TEXT_FAINT);
+            y += HEADER + 20;
+        } else if (entries.isEmpty()) {
+            ui.text("No matching cosmetics", x + 4, y + 3, UiContext.TEXT_DIM);
+            y += HEADER;
+        }
+        return filter.isEmpty() ? drawHidden(ui, s, category, x, y, w, mouseX, mouseY, inView) : y;
+    }
+
+    /** The slots taken out of the tab, each with the way back. */
+    private float drawHidden(UiContext ui, SkySettings s, Filter filter, float x, float y, float w, int mouseX, int mouseY, boolean inView) {
+        List<CosmeticCategory> hidden = java.util.Arrays.stream(CosmeticCategory.values())
+                .filter(filter::includesSlot).filter(c -> c.hidden(s)).toList();
+        // Hiding all capes already covers the Mojang ones.
+        boolean mojang = filter.includesSlot(CosmeticCategory.CAPE) && s.hideMojangCapes && !s.hideCapes;
+        if (hidden.isEmpty() && !mojang) return y;
+        ui.text("HIDDEN", x + 4, y + 3, UiContext.TEXT_FAINT);
+        y += HEADER;
+        for (CosmeticCategory category : hidden) {
+            ui.text(category.label, x + 4, y + 2, UiContext.TEXT_DIM);
+            categoryButton(ui, category, false, x + 4 + ui.font().width(category.label) + 10, y, mouseX, mouseY, inView);
+            y += 14;
+        }
+        if (mojang) {
+            ui.text("Mojang capes", x + 4, y + 2, UiContext.TEXT_DIM);
+            mojangButton(ui, false, x + 4 + ui.font().width("Mojang capes") + 10, y, mouseX, mouseY, inView);
+            y += 14;
+        }
+        return y + 4;
+    }
+
+    private void categoryButton(UiContext ui, CosmeticCategory category, boolean hide, float x, float y, int mouseX, int mouseY, boolean inView) {
+        if (category == null) return;
+        hideButton(ui, category.label.toLowerCase(Locale.ROOT), s -> category.setHidden(s, hide), hide, x, y, mouseX, mouseY, inView);
+    }
+
+    private void mojangButton(UiContext ui, boolean hide, float x, float y, int mouseX, int mouseY, boolean inView) {
+        hideButton(ui, "Mojang capes", s -> s.hideMojangCapes = hide, hide, x, y, mouseX, mouseY, inView);
+    }
+
+    private void hideButton(UiContext ui, String what, Consumer<SkySettings> apply, boolean hide, float x, float y, int mouseX, int mouseY, boolean inView) {
+        CategoryButton button = new CategoryButton(apply, x, y, HIDE_WIDTH);
+        boolean over = inView && button.contains(mouseX, mouseY);
+        ui.text(hide ? "Hide" : "Show", x, y + (hide ? 3 : 2), over ? UiContext.TEXT : UiContext.TEXT_FAINT);
+        if (over) hoverHint = hide ? "Hide " + what + ": gone from this tab and not worn. Bring them back below or in Settings."
+            : "Bring " + what + " back.";
+        categoryButtons.add(button);
+    }
+
+    private void drawTile(UiContext ui, Entry e, SkySettings s, float tx, float ty, float tw, boolean over, float top, float bottom) {
+        boolean isWorn = worn(e, s);
+        int accent = ui.accent();
+        if (ty + tileH < top || ty > bottom) return;
+        Glass.gradient(ui.g(), tx, ty, tw, tileH, 8, ui.c(isWorn ? 0x3958CAD9 : 0x25FFFFFF), ui.c(isWorn ? 0x28439AAF : 0x14FFFFFF));
+        Glass.outline(ui.g(), tx, ty, tw, tileH, 10,
+                ui.c(isWorn ? Glass.withAlpha(accent, 0xA0) : over ? 0x40FFFFFF : 0x20FFFFFF), ui.c(0x0AFFFFFF));
+        // The tile under the pointer and the one being recoloured stay live; the others take turns (TilePreviews).
+        drawPreview(ui, e, s, tx + 2, ty + 2, tw - 4, previewH - 4, over || e.equals(popup));
+        if (isWorn) {
+            Glass.circle(ui.g(), tx + 9, ty + 9, 5, ui.c(0xFF69DCEB));
+            ui.centered("✓", tx + 9, ty + 5, UiContext.INK);
+        }
+        if (e.colourable()) {
+            Glass.circle(ui.g(), tx + tw - 10, ty + 10, 5f, ui.c(0x80FFFFFF));
+            Glass.circle(ui.g(), tx + tw - 10, ty + 10, 3.8f, ui.c(0xFF000000 | colour(e, s).getAsInt()));
+        }
+        ui.centered(ui.fit(e.name(), tw - 10), tx + tw / 2, ty + previewH + 2, isWorn || over ? UiContext.TEXT : UiContext.TEXT_DIM);
+    }
+
+    /** The player turning on the background beside the window, wearing whatever is worn. */
+    void drawWornPreview(UiContext ui, float x0, float y0, float x1, float y1) {
+        var player = Minecraft.getInstance().player;
+        float yaw = previewYaw();
+        float padding = Math.min(26, (y1 - y0) * 0.08f);
+        float scale = Math.max(1, Math.min((y1 - y0 - 2 * padding) / 2.3f, (x1 - x0) / 2.5f));
+        if (player == null) {
+            EntityPreview.drawOffline(ui.g(), Math.round(x0), Math.round(y0 + padding), Math.round(x1), Math.round(y1 - padding), scale, yaw, null);
+            return;
+        }
+        EntityPreview.draw(ui.g(), player, Math.round(x0), Math.round(y0 + padding), Math.round(x1), Math.round(y1 - padding),
+                scale, yaw, 0f, DeathMotion.VANILLA, null);
+    }
+
+    /** Turning by itself, or held where the player last dragged it. */
+    private static float previewYaw() {
+        return HubLook.get().previewYaw();
+    }
+
+    /** Library tiles are independent of the large equipped-player preview's freeze and drag controls. */
+    private void drawPreview(UiContext ui, Entry e, SkySettings s, float x, float y, float w, float h, boolean live) {
+        var player = Minecraft.getInstance().player;
+        float yaw = HubLook.get().tilePreviewYaw(e.cape());
+        // The wide wings (feathered, dragon, petal and blade) are shown a little smaller so their tips stay in the tile.
+        float scale = h / (e.kind() == Kind.WINGS && WIDE_WINGS.contains(e.value()) ? 2.75f : 2.2f);
+        SkySettings loadout = loadoutFor(e, s);
+        TilePreviews.draw(ui.g(), e, live, Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), scale,
+                () -> player == null ? EntityPreview.offlineState(yaw, loadout)
+                        : EntityPreview.state(player, yaw, 0f, DeathMotion.VANILLA, loadout));
+    }
+
+    /** Returns every tile's picture; called when the hub closes. */
+    static void release() { TilePreviews.release(); }
+
+
+    /** The switches a tile's popup offers beyond its colour, each reading and writing one setting. */
+    private static List<Prop> props(Entry e, SkySettings s) {
+        List<Prop> out = new ArrayList<>();
+        if (e.kind() == Kind.WINGS || e.kind() == Kind.HEADBAND) {
+            boolean wings = e.kind() == Kind.WINGS;
+            if (!"SOLID".equals(e.value())) {
+                out.add(new Prop("Aura", () -> wings ? s.wingsAura : s.bandanaAura, v -> { if (wings) s.wingsAura = v; else s.bandanaAura = v; }));
+            }
+        }
+        if (e.kind() == Kind.AURA) {
+            out.add(new Prop("Flames", () -> s.auraFlames, v -> s.auraFlames = v));
+            out.add(new Prop("Lightning", () -> s.auraLightning, v -> s.auraLightning = v));
+            out.add(new Prop("Pulse waves", () -> s.auraPulse, v -> s.auraPulse = v));
+            out.add(new Prop("Embers", () -> s.auraEmbers, v -> s.auraEmbers = v));
+            out.add(new Prop("Orbiting light", () -> s.auraOrbit, v -> s.auraOrbit = v));
+            out.add(new Prop("Ground circle", () -> s.auraGround, v -> s.auraGround = v));
+        }
+        if (e.imageCape()) {
+            if (e.value().toLowerCase(Locale.ROOT).endsWith(".gif")) out.add(new Prop("Animate GIF", () -> s.capeAnimate, v -> s.capeAnimate = v));
+            out.add(new Prop("Also on elytra", () -> s.capeElytra, v -> s.capeElytra = v));
+        }
+        return out;
+    }
+
+    /** The popup of the tile that was right-clicked: its colour wheel and switches, above everything else in the view. */
+    void drawPopup(UiContext ui, float viewTop, float viewBottom) {
+        if (popup == null) return;
+        Hit anchor = hitFor(popup);
+        if (anchor == null || anchor.y() < viewTop || anchor.y() + tileH > viewBottom) {
+            popup = null;
+            return;
+        }
+        List<Prop> rows = props(popup, FellesVisualsClient.settings());
+        boolean hasWheel = wheel != null;
+        float wheelH = hasWheel ? wheel.preferredHeight() : 0;
+        float pw = hasWheel ? wheel.preferredWidth(ui.font()) + 2 * POPUP_PAD : 170;
+        float ph = 2 * POPUP_PAD + (hasWheel ? wheelH + 6 : 0) + rows.size() * PROP_H + (pixelSlider != null ? 38 : 0);
+        float px = anchor.x() + anchor.w() - pw, py = anchor.y() + tileH + 4;
+        if (py + ph > viewBottom) py = Math.max(viewTop, anchor.y() - ph - 4);
+        Glass.gradient(ui.g(), px, py, pw, ph, 10, ui.c(0xF01E1F21), ui.c(0xF60E0F10));
+        Glass.outline(ui.g(), px, py, pw, ph, 10, ui.c(0x40FFFFFF), ui.c(0x12FFFFFF));
+        float ry = py + POPUP_PAD;
+        if (hasWheel) {
+            wheel.at(px + POPUP_PAD, ry, pw - 2 * POPUP_PAD, wheelH).render(ui);
+            ry += wheelH + 6;
+        }
+        toggles.clear();
+        for (Prop prop : rows) {
+            ui.text(prop.label(), px + POPUP_PAD, ry + 6, UiContext.TEXT);
+            ToggleControl toggle = new ToggleControl(prop.get(), prop.set());
+            toggle.at(px + pw - POPUP_PAD - 26, ry + 4, 26, 14).render(ui);
+            toggles.add(toggle);
+            ry += PROP_H;
+        }
+        if (pixelSlider != null) {
+            ui.text("Resolution: " + CapeManager.pixelationLabel(popup.value()), px + POPUP_PAD, ry + 2, UiContext.TEXT);
+            pixelSlider.at(px + POPUP_PAD, ry + 14, pw - 2 * POPUP_PAD, 20).render(ui);
+        }
+    }
+
+    private Hit hitFor(Entry entry) {
+        for (Hit hit : hits) if (hit.entry().equals(entry)) return hit;
+        return null;
+    }
+
+    /**
+     * Handles a press on the tiles or on the open colour wheel. Returns whether it was used; a wheel press
+     * is then fetched with {@link #takeDrag()} so the hub can forward the drag to it.
+     */
+    boolean press(double mx, double my, boolean right) {
+        drag = null;
+        if (popup == null && !right) for (CategoryButton button : categoryButtons) {
+            if (!button.contains(mx, my)) continue;
+            button.apply().accept(FellesVisualsClient.settings());
+            FellesVisualsClient.saveSettings();
+            return true;
+        }
+        if (popup != null) {
+            if (pixelSlider != null && pixelSlider.contains(mx, my)) {
+                if (pixelSlider.mouseClicked(mx, my)) drag = pixelSlider;
+                return true;
+            }
+            if (wheel != null && wheel.contains(mx, my)) {
+                if (wheel.mouseClicked(mx, my)) drag = wheel;
+                return true;
+            }
+            for (ToggleControl toggle : toggles) {
+                if (toggle.contains(mx, my)) {
+                    toggle.mouseClicked(mx, my);
+                    return true;
+                }
+            }
+            popup = null;
+            pixelSlider = null;
+            return true;
+        }
+        for (Hit hit : hits) {
+            if (!hit.contains(mx, my)) continue;
+            SkySettings s = FellesVisualsClient.settings();
+            Entry e = hit.entry();
+            if (right) {
+                if (e.colourable() || !props(e, s).isEmpty()) {
+                    popup = e;
+                    wheel = e.colourable() ? new ColorWheelControl(colour(e, s), setColour(e, s)) : null;
+                    pixelSlider = e.imageCape() ? new SliderControl(0, 1, 0.01,
+                            () -> CapeManager.pixelation(e.value()), v -> CapeManager.setPixelation(e.value(), (float) v),
+                            v -> Math.round(v * 100) + "%") : null;
+                    toggles.clear();
+                }
+            } else if (worn(e, s)) {
+                takeOff(e, s);
+            } else {
+                wear(e, s);
+            }
+            return true;
+        }
+        return false;
+    }
+
+    GlassControl takeDrag() {
+        GlassControl pending = drag;
+        drag = null;
+        return pending;
+    }
+}

@@ -1,0 +1,8 @@
+{
+  "required": false,
+  "package": "dev.felle.visuals.mixin.sodium",
+  "plugin": "dev.felle.visuals.mixin.sodium.SodiumMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["SodiumMeshingTaskMixin", "SodiumVertexBufferMixin", "SodiumFogCullingMixin", "SodiumShadowPipelineMixin", "ShadowRegionsAccessor"],
+  "injectors": { "defaultRequire": 1 }
+}

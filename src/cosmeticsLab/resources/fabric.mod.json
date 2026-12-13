@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "fellesvisuals_cosmetics_lab",
+  "version": "1.0.0",
+  "name": "FellesVisuals Cosmetics Lab (development only)",
+  "environment": "client",
+  "entrypoints": {"client": ["dev.felle.visuals.cosmeticslab.CosmeticsLabClient"]},
+  "depends": {"fellesvisuals": "*", "fabric-api": "*"}
+}

@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "fellesvisuals_music_smoke",
+  "version": "1.0.0",
+  "name": "FellesVisuals music visualizer smoke test",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.felle.visuals.musicsmoke.MusicSmokeClient"] },
+  "depends": { "fabricloader": ">=0.20.1", "fellesvisuals": "*", "fabric-api": "*" }
+}

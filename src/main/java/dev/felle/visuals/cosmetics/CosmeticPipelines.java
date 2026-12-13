@@ -1,0 +1,89 @@
+package dev.felle.visuals.cosmetics;
+
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.rendertype.RenderSetup;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.resources.Identifier;
+
+/**
+ * Two render types carry every cosmetic: opaque, procedurally shaded surfaces (lit by the world, with
+ * emissive detail computed per pixel) and light (sparkles, flames, bolts, orbits and bloom).
+ */
+public final class CosmeticPipelines {
+    private static final Identifier SELECTED_SETS = Identifier.fromNamespaceAndPath("fellesvisuals", "textures/cosmetics/selected_sets.png");
+    private static final RenderPipeline SURFACE_PIPELINE = RenderPipeline.builder(RenderPipelines.ENTITY_SNIPPET)
+        .withLocation(Identifier.fromNamespaceAndPath("fellesvisuals", "pipeline/cosmetic_surface"))
+        .withVertexShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/cosmetic_surface"))
+        .withFragmentShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/cosmetic_surface"))
+        .withCull(false)
+        .withColorTargetState(ColorTargetState.DEFAULT)
+        .build();
+    static final RenderType SURFACE = RenderType.create("fellesvisuals_cosmetic_surface",
+        RenderSetup.builder(SURFACE_PIPELINE).withTexture("Sampler0", SELECTED_SETS).useLightmap().createRenderSetup());
+    private static final RenderPipeline FX_PIPELINE = effectsPipeline("cosmetic_fx", CompareOp.GREATER_THAN_OR_EQUAL);
+    private static final RenderPipeline AURA_ACCENTS_PIPELINE = effectsPipeline("aura_accents", CompareOp.ALWAYS_PASS);
+    static final RenderType AURA_ACCENTS = RenderType.create("fellesvisuals_aura_accents", RenderSetup.builder(AURA_ACCENTS_PIPELINE).createRenderSetup());
+    /** Other players' aura accents: hidden behind walls like the rest of them, so an aura is never a wallhack. */
+    private static final RenderPipeline AURA_ACCENTS_OCCLUDED_PIPELINE = effectsPipeline("aura_accents_occluded", CompareOp.GREATER_THAN_OR_EQUAL);
+    static final RenderType AURA_ACCENTS_OCCLUDED = RenderType.create("fellesvisuals_aura_accents_occluded", RenderSetup.builder(AURA_ACCENTS_OCCLUDED_PIPELINE).createRenderSetup());
+
+    private static RenderPipeline effectsPipeline(String name, CompareOp depth) {
+        return RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withLocation(Identifier.fromNamespaceAndPath("fellesvisuals", "pipeline/" + name))
+            .withVertexShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/cosmetic_fx"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/cosmetic_fx"))
+            .withVertexBinding(0, DefaultVertexFormat.ENTITY)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withDepthStencilState(new DepthStencilState(depth, false))
+            // Premultiplied: rgb adds light, alpha veils what is behind (smoke in flames, the halo of a bolt),
+            // so effects keep their shape and colour against a bright sky instead of clipping to white.
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
+            .withCull(false)
+            .build();
+    }
+    static final RenderType FX = RenderType.create("fellesvisuals_cosmetic_fx", RenderSetup.builder(FX_PIPELINE).createRenderSetup());
+    /** Your own aura shows through walls; other players' auras are depth tested, so walls hide them. */
+    private static final RenderPipeline AURA_PIPELINE = auraPipeline("aura", CompareOp.ALWAYS_PASS);
+    private static final RenderPipeline AURA_OCCLUDED_PIPELINE = auraPipeline("aura_occluded", CompareOp.GREATER_THAN_OR_EQUAL);
+
+    private static RenderPipeline auraPipeline(String name, CompareOp depth) {
+        return RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withLocation(Identifier.fromNamespaceAndPath("fellesvisuals", "pipeline/" + name))
+            .withVertexShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/aura"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/aura"))
+            .withBindGroupLayout(BindGroupLayouts.SAMPLER0)
+            .withVertexBinding(0, DefaultVertexFormat.ENTITY)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withDepthStencilState(new DepthStencilState(depth, false))
+            .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
+            .withCull(false)
+            .build();
+    }
+    static final RenderType AURA = RenderType.create("fellesvisuals_aura", RenderSetup.builder(AURA_PIPELINE).withTexture("Sampler0", AuraPoseTexture.ID).createRenderSetup());
+    static final RenderType AURA_OCCLUDED = RenderType.create("fellesvisuals_aura_occluded", RenderSetup.builder(AURA_OCCLUDED_PIPELINE).withTexture("Sampler0", AuraPoseTexture.ID).createRenderSetup());
+
+    public static void registerPipelines() {
+        RenderPipelines.registerOptional(SURFACE_PIPELINE);
+        RenderPipelines.registerOptional(FX_PIPELINE);
+        RenderPipelines.registerOptional(AURA_ACCENTS_PIPELINE);
+        RenderPipelines.registerOptional(AURA_PIPELINE);
+        RenderPipelines.registerOptional(AURA_OCCLUDED_PIPELINE);
+        RenderPipelines.registerOptional(AURA_ACCENTS_OCCLUDED_PIPELINE);
+    }
+
+    public static void prepareAssets(net.minecraft.client.Minecraft client) {
+        client.getTextureManager().getTexture(SELECTED_SETS);
+        AuraPoseTexture.prepare();
+        CapeTiles.prepareBundled();
+    }
+
+    private CosmeticPipelines() {}
+}

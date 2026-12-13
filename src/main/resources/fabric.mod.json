@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "fellesvisuals",
+  "version": "${version}",
+  "name": "FellesVisuals",
+  "description": "Procedural skies, cosmetics, weather and stretched resolution.",
+  "authors": ["Felle"],
+  "icon": "assets/fellesvisuals/icon.png",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.felle.visuals.FellesVisualsClient", "dev.felle.visuals.music.MusicVisualizerClient"],
+    "modmenu": ["dev.felle.visuals.ModMenuEntry"] },
+  "mixins": ["fellesvisuals.mixins.json", "fellesvisuals.sodium.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

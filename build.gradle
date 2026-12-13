@@ -1,0 +1,334 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version '1.19.3'
+}
+
+group = 'dev.felle'
+version = '0.13.0'
+base { archivesName = 'FellesVisuals' }
+
+repositories { mavenCentral() }
+
+sourceSets {
+    clothWeatherSmoke {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+
+configurations {
+    clothWeatherSmokeImplementation.extendsFrom implementation
+    clothWeatherSmokeRuntimeOnly.extendsFrom runtimeOnly
+}
+loom {
+    mods { fellesvisuals_cloth_weather_smoke { sourceSet sourceSets.clothWeatherSmoke } }
+    runs {
+        shadowSmokeClient {
+            client()
+            source sourceSets.clothWeatherSmoke
+            runDir providers.gradleProperty('shadowSmokeVanilla').isPresent() ? 'build/shadow-vanilla' : 'build/shadow-smoke'
+            vmArg '-Dfellesvisuals.shadowSmoke=true'
+            vmArg "-Dfellesvisuals.shadowRestart=${providers.gradleProperty('shadowRestart').getOrElse('')}"
+            if (providers.gradleProperty('shadowRoutes').isPresent()) vmArg '-Dfellesvisuals.shadowRoutes=true'
+            if (providers.gradleProperty('shadowClock').isPresent()) vmArg '-Dfellesvisuals.shadowClock=true'
+            if (providers.gradleProperty('shadowTime').isPresent()) vmArg '-Dfellesvisuals.shadowTime=true'
+            if (providers.gradleProperty('shadowLifecycle').isPresent()) vmArg '-Dfellesvisuals.shadowLifecycle=true'
+            programArg '--width=1280'
+            programArg '--height=720'
+        }
+        clothWeatherSmokeClient {
+            client()
+            source sourceSets.clothWeatherSmoke
+            runDir 'run-weather'
+            vmArg '-Dfellesvisuals.clothWeatherSmoke=true'
+            vmArg '-Xmx4G'
+            programArg '--width=1600'
+            programArg '--height=900'
+        }
+    }
+}
+
+dependencies {
+    // Optional: only the Mod Menu entry compiles against it; nothing is bundled and nothing requires it.
+    compileOnly files('libs/modmenu-21.0.1.jar')
+    minecraft 'com.mojang:minecraft:26.3'
+    implementation 'net.fabricmc:fabric-loader:0.20.1'
+    implementation 'net.fabricmc.fabric-api:fabric-api:0.165.0+26.3'
+    // Sodium (the build Lunar uses): compiled against for coloured-light meshing hooks, run in dev; never bundled.
+    compileOnly files('libs/sodium-fabric-0.9.2+mc26.3.jar')
+    if (!providers.gradleProperty('shadowSmokeVanilla').isPresent()) localRuntime files('libs/sodium-fabric-0.9.2+mc26.3.jar')
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(25)
+    withSourcesJar()
+}
+
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand version: project.version }
+    exclude 'assets/fellesvisuals/capes/Solar Eclipse.gif', 'assets/fellesvisuals/capes/Abyssal Jellyfish.gif', 'assets/fellesvisuals/capes/Swedish Flag.gif',
+        'assets/fellesvisuals/capes/Pocket Pond.gif', 'assets/fellesvisuals/capes/Meteor Dino.gif', 'assets/fellesvisuals/capes/Wide Eyed Kitten.gif'
+}
+
+tasks.register('settingsTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.SkySettingsTest'
+    enableAssertions = true
+}
+check.dependsOn settingsTest
+
+tasks.register('arenaRenderSettingsTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.ArenaRenderSettingsTest'
+    enableAssertions = true
+}
+check.dependsOn arenaRenderSettingsTest
+
+tasks.register('skyProjectionTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.SkyViewProjectionTest'
+    enableAssertions = true
+}
+check.dependsOn skyProjectionTest
+
+tasks.register('skyRenderDimensionsTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.SkyRenderDimensionsTest'
+    enableAssertions = true
+}
+check.dependsOn skyRenderDimensionsTest
+
+tasks.register('weatherTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.WeatherTest'
+}
+check.dependsOn weatherTest
+
+tasks.register('skyShaderCompileTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.SkyShaderCompileTest'
+    // The sky shader source is larger than LWJGL's default 64 KB stack, which shaderc's string arguments go through.
+    jvmArgs '-Dorg.lwjgl.system.stackSize=1024'
+}
+check.dependsOn skyShaderCompileTest
+
+// Behavioral simulation and persistence checks for natural cloth and local weather.
+[
+    clothWeatherSettingsTest: 'dev.felle.visuals.ClothWeatherSettingsTests',
+    clothDynamicsTest: 'dev.felle.visuals.cosmetics.ClothDynamicsTests',
+    hatFormatsTest: 'dev.felle.visuals.cosmetics.hat.HatFormatsTests',
+    motionBlurTest: 'dev.felle.visuals.motion.MotionBlurTests',
+    surfaceWeatherTest: 'dev.felle.visuals.surface.SurfaceWeatherTests',
+    settingsLayerTest: 'dev.felle.visuals.theme.SettingsLayerTests',
+    wordRevealTest: 'dev.felle.visuals.music.render.WordRevealTests',
+    hubLookTest: 'dev.felle.visuals.ui.HubLookTests',
+    customGroundSettingsTest: 'dev.felle.visuals.CustomGroundSettingsTests',
+    uiSettingsTest: 'dev.felle.visuals.uilab.UiSettingsTests',
+    cosmeticCatalogTest: 'dev.felle.visuals.cosmetics.CosmeticCatalogTests',
+    cosmeticColorTest: 'dev.felle.visuals.cosmetics.CosmeticColorTests',
+    selectedCapeAssetsTest: 'dev.felle.visuals.cosmetics.SelectedCapeAssetsTests',
+    shadowProjectionTest: 'dev.felle.visuals.lighting.ShadowProjectionTests',
+    hudTest: 'dev.felle.visuals.uilab.hud.HudTests',
+    reflectionVisibilityTest: 'dev.felle.visuals.pvp.ReflectionVisibilityTests',
+    rainDropletTest: 'dev.felle.visuals.weather.RainDropletTests',
+    graphicsTierTest: 'dev.felle.visuals.GraphicsTierTests',
+    blizzardTest: 'dev.felle.visuals.weather.BlizzardTests',
+    ffmpegInstallerTest: 'dev.felle.visuals.menu.FfmpegInstallerTests',
+    menuVolumeTest: 'dev.felle.visuals.menu.MenuVolumeTests'
+].each { taskName, entryPoint ->
+    tasks.register(taskName, JavaExec) {
+        dependsOn testClasses
+        classpath = sourceSets.test.runtimeClasspath
+        mainClass = entryPoint
+        enableAssertions = true
+    }
+    check.dependsOn taskName
+}
+
+// Regression tests use a dependency-free executable harness rather than JUnit.
+tasks.named('test') { enabled = false }
+
+sourceSets {
+    smoke {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+configurations {
+    smokeImplementation.extendsFrom implementation
+    smokeRuntimeOnly.extendsFrom runtimeOnly
+}
+loom {
+    mods {
+        fellesvisuals { sourceSet sourceSets.main }
+        fellesvisuals_smoke { sourceSet sourceSets.smoke }
+    }
+    runs {
+        smokeClient {
+            client()
+            source sourceSets.smoke
+            runDir 'run-sky'
+            vmArg '-Dfellesvisuals.smoke=true'
+            if (project.hasProperty('smokeOnly')) vmArg '-Dfellesvisuals.smoke.only=' + project.property('smokeOnly')
+            if (project.hasProperty('smokeTheme')) vmArg '-Dfellesvisuals.smoke.theme=' + project.property('smokeTheme')
+            if (project.hasProperty('arenaSmoke') || project.hasProperty('arenaSkySmoke')) vmArg '-Dfellesvisuals.arenaSmoke=true'
+            if (project.hasProperty('arenaSkySmoke')) vmArg '-Dfellesvisuals.arenaSkySmoke=true'
+            if (project.hasProperty('arenaSmokeStart')) vmArg '-Dfellesvisuals.arenaSmokeStart=' + project.property('arenaSmokeStart')
+            programArg '--width=1600'
+            programArg '--height=900'
+        }
+    }
+}
+
+tasks.register('musicTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.music.MusicVisualizerTests'
+    enableAssertions = true
+}
+check.dependsOn musicTest
+
+tasks.register('musicSafetyTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.music.MusicSafetyTests'
+}
+check.dependsOn musicSafetyTest
+
+tasks.register('musicWorldAnchorTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.music.render.LyricsWorldAnchorTests'
+}
+check.dependsOn musicWorldAnchorTest
+
+// Live diagnostic: prints the media sessions and lyrics FellesVisuals would use, without launching Minecraft.
+tasks.register('musicProbe', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.music.MusicProbe'
+    if (project.hasProperty('probeArgs')) args project.property('probeArgs').toString().split(' ')
+}
+
+// In-game music visualizer smoke test (development only): ./gradlew runMusicSmokeClient
+sourceSets {
+    musicSmoke {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+}
+configurations {
+    musicSmokeImplementation.extendsFrom implementation
+    musicSmokeRuntimeOnly.extendsFrom runtimeOnly
+}
+loom {
+    mods {
+        fellesvisuals_music_smoke { sourceSet sourceSets.musicSmoke }
+    }
+    runs {
+        musicSmokeClient {
+            client()
+            source sourceSets.musicSmoke
+            // Separate logs/options/worlds from the sky agent's client.
+            runDir 'run-music'
+            vmArg '-Dfellesvisuals.musicSmoke=true'
+            programArg '--width=1600'
+            programArg '--height=900'
+        }
+    }
+}
+
+// Look-development tool (not part of check): renders the sky shader offscreen to build/sky-preview.
+tasks.register('skyPreview', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.SkyPreview'
+    if (project.hasProperty('previewArgs')) args project.property('previewArgs').toString().split(' ')
+}
+
+tasks.register('lyricsReducedMotionTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.music.render.LyricsReducedMotionTests'
+    enableAssertions = true
+}
+check.dependsOn lyricsReducedMotionTest
+
+tasks.register('cosmeticsTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.cosmetics.CosmeticsTest'
+    enableAssertions = true
+}
+check.dependsOn cosmeticsTest
+tasks.register('hdrSettingsTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.felle.visuals.hdr.HdrSettingsTests'
+    enableAssertions = true
+}
+check.dependsOn hdrSettingsTest
+
+// Cosmetics Lab (development only, never bundled): ./gradlew runCosmeticsLabClient keeps a live studio view of your
+// player's cosmetics driven by run-cosmetics/lab/commands.txt; ./gradlew cosmeticsHotswap pushes Java edits into it
+// over JDWP and queues a resource reload for shader edits. Commands are listed in CosmeticsLabClient.
+sourceSets {
+    cosmeticsLab {
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.main.runtimeClasspath
+    }
+    labTools {}
+}
+configurations {
+    cosmeticsLabImplementation.extendsFrom implementation
+    cosmeticsLabRuntimeOnly.extendsFrom runtimeOnly
+}
+loom {
+    mods {
+        fellesvisuals_cosmetics_lab { sourceSet sourceSets.cosmeticsLab }
+    }
+    runs {
+        cosmeticsLabClient {
+            client()
+            source sourceSets.cosmeticsLab
+            runDir providers.gradleProperty('visualReview').isPresent() ? 'build/visual-review' : 'run-cosmetics'
+            vmArg '-Dfellesvisuals.cosmeticsLab=true'
+            if (!providers.gradleProperty('visualReview').isPresent()) vmArg '-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:5025'
+            programArg '--width=1280'
+            programArg '--height=960'
+        }
+    }
+}
+tasks.register('cosmeticsHotswap', JavaExec) {
+    group = 'cosmetics lab'
+    description = 'Compiles and pushes changed classes and resources into the running Cosmetics Lab.'
+    dependsOn 'classes', 'cosmeticsLabClasses', 'labToolsClasses'
+    classpath = sourceSets.labTools.runtimeClasspath
+    mainClass = 'dev.felle.visuals.labtools.HotSwap'
+    args '127.0.0.1', '5025', sourceSets.main.output.resourcesDir.absolutePath, file('run-cosmetics/lab').absolutePath,
+        sourceSets.main.java.destinationDirectory.get().asFile.absolutePath,
+        sourceSets.cosmeticsLab.java.destinationDirectory.get().asFile.absolutePath
+}
+
+// Use smaller animations for the Discord attachment while keeping the main release intact.
+tasks.register('discordJar', Zip) {
+    archiveExtension = 'jar'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    archiveClassifier = 'discord'
+    from(zipTree(tasks.named('jar').flatMap { it.archiveFile })) {
+        exclude { entry -> file("src/discord/resources/${entry.path}").isFile() }
+    }
+    from 'src/discord/resources'
+    doLast {
+        if (archiveFile.get().asFile.length() >= 20_000_000L)
+            throw new GradleException('Discord JAR exceeds the 20 MB attachment budget')
+    }
+}
+
+tasks.named('assemble') { dependsOn 'discordJar' }

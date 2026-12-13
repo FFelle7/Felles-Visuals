@@ -1,0 +1,27 @@
+.gradle/
+build/
+run/
+run-music/
+run-sky/
+run-cinema/
+run-weather/
+run-cosmetics/
+run-items/
+.idea/
+*.iml
+
+# Local sessions, captures, dependencies and cosmetic sync credentials
+/run-*/
+/output/
+/logs/
+/cape-backup/
+/libs/
+/*.png
+/src/main/resources/fellesvisuals-sync.properties
+# Retired cape originals excluded by processResources
+/src/main/resources/assets/fellesvisuals/capes/Solar Eclipse.gif
+/src/main/resources/assets/fellesvisuals/capes/Abyssal Jellyfish.gif
+/src/main/resources/assets/fellesvisuals/capes/Swedish Flag.gif
+/src/main/resources/assets/fellesvisuals/capes/Pocket Pond.gif
+/src/main/resources/assets/fellesvisuals/capes/Meteor Dino.gif
+/src/main/resources/assets/fellesvisuals/capes/Wide Eyed Kitten.gif

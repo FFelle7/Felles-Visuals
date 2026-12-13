@@ -1,0 +1,215 @@
+package dev.felle.visuals.music.config;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+
+/**
+ * Persisted music visualizer settings ({@code config/fellesvisuals-music.json}). Independent of
+ * Minecraft so it can be tested headless. Mutated on the client thread only; readers on other threads
+ * use {@link #copy()} snapshots.
+ */
+public final class MusicVisualizerConfig {
+    private static final Logger LOGGER = Logger.getLogger("FellesVisuals");
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+
+    /** Curated text/accent pairs; any other hex pair from the file shows as "Custom". */
+    public record ColorTheme(String label, int text, int accent) {}
+    public static final List<ColorTheme> THEMES = List.of(
+            new ColorTheme("Aurora", 0xFFFFFF, 0x70D8DC),
+            new ColorTheme("Neon", 0xF6FFFE, 0xFF4FD8),
+            new ColorTheme("Sunset", 0xFFE9D6, 0xFF8A5B),
+            new ColorTheme("Mint", 0xF0FFF7, 0x5CF2A6),
+            new ColorTheme("Gold", 0xFFF6DD, 0xFFC94D),
+            new ColorTheme("Mono", 0xFFFFFF, 0xB8C4D6));
+
+    public boolean enabled = false;
+    public MusicSourcePreference source = MusicSourcePreference.AUTOMATIC;
+    public boolean showLyrics = true;
+    /** Draws lyrics in the world. Off keeps lyric lookup and the HUD caption without any world text. */
+    public boolean worldLyrics = true;
+    /** Ambient keeps world lyrics small, faint and high; Cinematic uses the full 3D stage. */
+    public LyricsMode lyricsMode = LyricsMode.CINEMATIC;
+    /** Lettering reacts subtly to the music, judged from lyric density. */
+    public boolean lyricsReactive = true;
+    /** Places lyrics farther away when their initial placement points into open sky. */
+    public boolean preferSkyLyrics = true;
+    /** Lyrics only ever appear high in the sky, whatever the view direction (falls back where there is no sky). */
+    public boolean lyricsSkyOnly = false;
+    public boolean showHud = true;
+    public boolean showAlbumArt = true;
+    public HudCorner hudCorner = HudCorner.TOP_CENTER;
+    /** Fades the music HUD out while the world lyrics show the active line. */
+    public boolean hudAutoHide = false;
+    public LyricsAnimationStyle animationStyle = LyricsAnimationStyle.KINETIC;
+    public LyricsFontStyle fontStyle = LyricsFontStyle.SCRIPT;
+    /** Words build up one by one as they are sung, or the whole row appears at once. */
+    public LyricsReveal lyricsReveal = LyricsReveal.WORD_BY_WORD;
+    public boolean glow = true;
+    public boolean showNextLine = true;
+    public String textColor = "#FFFFFF";
+    public String accentColor = "#70D8DC";
+    public float textScale = 1f;
+    public float opacity = 1f;
+    public float animationSpeed = 1f;
+    public float animationIntensity = 1f;
+    /** -1 bottom of view .. 1 top of view. */
+    public float verticalPosition = 0.15f;
+    /** Added to lyric timestamps; positive shows lyrics later. */
+    public int timingOffsetMs = 0;
+
+    /** Static words that only fade. */
+    public boolean reduceMotion = false;
+
+    public int textRgb() { return parseColor(textColor, 0xFFFFFF); }
+    public int accentRgb() { return parseColor(accentColor, 0x70D8DC); }
+
+    public String themeLabel() {
+        for (ColorTheme theme : THEMES) if (theme.text == textRgb() && theme.accent == accentRgb()) return theme.label;
+        return "Custom";
+    }
+
+    public void nextTheme() {
+        int current = -1;
+        for (int i = 0; i < THEMES.size(); i++) if (THEMES.get(i).text == textRgb() && THEMES.get(i).accent == accentRgb()) current = i;
+        ColorTheme theme = THEMES.get((current + 1) % THEMES.size());
+        textColor = hex(theme.text);
+        accentColor = hex(theme.accent);
+    }
+
+    public void normalize() {
+        if (source == null) source = MusicSourcePreference.AUTOMATIC;
+        if (hudCorner == null) hudCorner = HudCorner.TOP_CENTER;
+        if (lyricsMode == null) lyricsMode = LyricsMode.CINEMATIC;
+        if (animationStyle == null) animationStyle = LyricsAnimationStyle.KINETIC;
+        if (fontStyle == null) fontStyle = LyricsFontStyle.SCRIPT;
+        if (lyricsReveal == null) lyricsReveal = LyricsReveal.WORD_BY_WORD;
+        textColor = hex(textRgb());
+        accentColor = hex(accentRgb());
+        textScale = bound(textScale, 0.5f, 2f, 1f);
+        opacity = bound(opacity, 0.2f, 1f, 1f);
+        animationSpeed = bound(animationSpeed, 0.25f, 2.5f, 1f);
+        animationIntensity = bound(animationIntensity, 0f, 2f, 1f);
+        verticalPosition = bound(verticalPosition, -0.9f, 0.9f, 0.15f);
+        timingOffsetMs = Math.clamp(timingOffsetMs, -5000, 5000);
+    }
+
+    public MusicVisualizerConfig copy() {
+        MusicVisualizerConfig copy = new MusicVisualizerConfig();
+        copy.copyFrom(this);
+        return copy;
+    }
+
+    public void copyFrom(MusicVisualizerConfig other) {
+        enabled = other.enabled; source = other.source; showLyrics = other.showLyrics; showHud = other.showHud;
+        preferSkyLyrics = other.preferSkyLyrics;
+        lyricsSkyOnly = other.lyricsSkyOnly;
+        worldLyrics = other.worldLyrics; lyricsMode = other.lyricsMode; lyricsReactive = other.lyricsReactive;
+        hudAutoHide = other.hudAutoHide;
+        showAlbumArt = other.showAlbumArt; hudCorner = other.hudCorner; animationStyle = other.animationStyle;
+        fontStyle = other.fontStyle; lyricsReveal = other.lyricsReveal; glow = other.glow; showNextLine = other.showNextLine; textColor = other.textColor;
+        accentColor = other.accentColor; textScale = other.textScale; opacity = other.opacity;
+        animationSpeed = other.animationSpeed; animationIntensity = other.animationIntensity;
+        verticalPosition = other.verticalPosition; timingOffsetMs = other.timingOffsetMs;
+        reduceMotion = other.reduceMotion;
+    }
+
+    static int parseColor(String value, int fallback) {
+        if (value == null) return fallback;
+        String hex = value.strip();
+        if (hex.startsWith("#")) hex = hex.substring(1);
+        if (!hex.matches("[0-9a-fA-F]{6}")) return fallback;
+        return Integer.parseInt(hex, 16);
+    }
+
+    static String hex(int rgb) { return String.format(Locale.ROOT, "#%06X", rgb & 0xFFFFFF); }
+
+    private static float bound(float value, float min, float max, float fallback) {
+        float normalized = Float.isFinite(value) ? Math.clamp(value, min, max) : fallback;
+        if (!Float.isFinite(value) || normalized != value)
+            LOGGER.warning("Out-of-range FellesVisuals music setting; recovered to " + normalized);
+        return normalized;
+    }
+
+    public static MusicVisualizerConfig load(Path file) {
+        MusicVisualizerConfig result = new MusicVisualizerConfig();
+        if (!Files.exists(file)) return result;
+        try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            JsonElement root = JsonParser.parseReader(reader);
+            if (!root.isJsonObject()) throw new IllegalArgumentException("Expected a settings object");
+            JsonObject json = root.getAsJsonObject();
+            read(json, "enabled", value -> result.enabled = bool(value));
+            read(json, "source", value -> result.source = MusicSourcePreference.valueOf(value.getAsString()));
+            read(json, "showLyrics", value -> result.showLyrics = bool(value));
+            read(json, "preferSkyLyrics", value -> result.preferSkyLyrics = bool(value));
+            read(json, "lyricsSkyOnly", value -> result.lyricsSkyOnly = bool(value));
+            read(json, "worldLyrics", value -> result.worldLyrics = bool(value));
+            read(json, "lyricsMode", value -> result.lyricsMode = LyricsMode.valueOf(value.getAsString()));
+            read(json, "lyricsReactive", value -> result.lyricsReactive = bool(value));
+            read(json, "hudAutoHide", value -> result.hudAutoHide = bool(value));
+            read(json, "showHud", value -> result.showHud = bool(value));
+            read(json, "showAlbumArt", value -> result.showAlbumArt = bool(value));
+            read(json, "hudCorner", value -> result.hudCorner = HudCorner.valueOf(value.getAsString()));
+            read(json, "animationStyle", value -> result.animationStyle = LyricsAnimationStyle.valueOf(value.getAsString()));
+            read(json, "fontStyle", value -> result.fontStyle = LyricsFontStyle.valueOf(value.getAsString()));
+            read(json, "lyricsReveal", value -> result.lyricsReveal = LyricsReveal.valueOf(value.getAsString()));
+            read(json, "glow", value -> result.glow = bool(value));
+            read(json, "showNextLine", value -> result.showNextLine = bool(value));
+            read(json, "textColor", value -> result.textColor = value.getAsString());
+            read(json, "accentColor", value -> result.accentColor = value.getAsString());
+            read(json, "textScale", value -> result.textScale = value.getAsFloat());
+            read(json, "opacity", value -> result.opacity = value.getAsFloat());
+            read(json, "animationSpeed", value -> result.animationSpeed = value.getAsFloat());
+            read(json, "animationIntensity", value -> result.animationIntensity = value.getAsFloat());
+            read(json, "verticalPosition", value -> result.verticalPosition = value.getAsFloat());
+            read(json, "timingOffsetMs", value -> result.timingOffsetMs = value.getAsInt());
+            // Older configs kept reduced motion under the removed True Cinema settings.
+            read(json, "cinemaReduceMotion", value -> result.reduceMotion = bool(value));
+            read(json, "reduceMotion", value -> result.reduceMotion = bool(value));
+            result.normalize();
+        } catch (IOException | RuntimeException error) {
+            LOGGER.log(Level.WARNING, "Could not read FellesVisuals music settings; using defaults: " + file, error);
+            return new MusicVisualizerConfig();
+        }
+        return result;
+    }
+
+    private static boolean bool(JsonElement value) {
+        if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isBoolean()) throw new IllegalArgumentException("Expected boolean");
+        return value.getAsBoolean();
+    }
+
+    private static void read(JsonObject json, String key, Consumer<JsonElement> setter) {
+        if (!json.has(key)) return;
+        try { setter.accept(json.get(key)); }
+        catch (RuntimeException error) { LOGGER.warning("Invalid FellesVisuals music setting '" + key + "'; using default"); }
+    }
+
+    public void save(Path file) {
+        normalize();
+        Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
+        try {
+            Path parent = file.toAbsolutePath().getParent();
+            if (parent != null) Files.createDirectories(parent);
+            Files.writeString(temporary, GSON.toJson(this) + System.lineSeparator(), StandardCharsets.UTF_8);
+            try { Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
+            catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException error) {
+            LOGGER.log(Level.WARNING, "Could not save FellesVisuals music settings: " + file, error);
+        }
+    }
+}

@@ -1,0 +1,74 @@
+package dev.felle.visuals.cosmetics;
+
+import dev.felle.visuals.SkySettings;
+import dev.felle.visuals.cosmetics.hat.HatSettings;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.List;
+
+/** Library retirement must remove both selectable entries and old equipped state without deleting imports. */
+public final class CosmeticCatalogTests {
+    public static void main(String[] args) throws Exception {
+        Path dir = Files.createTempDirectory(Path.of("build"), "cosmetic-catalog-");
+        try {
+            for (String file : List.of("Solar Eclipse.gif", "Abyssal Jellyfish.gif", "Swedish Flag.gif", "Pocket Pond.gif", "Meteor Dino.gif", "Wide Eyed Kitten.gif", "Crimson Comet.png", "Redshift.png",
+                    "Lara Croft.gif", "Nevermore.gif", "Pale Eclipse.gif", "Runic Veil.gif", "Verdant Oath.gif")) {
+                check(CosmeticCatalog.retiredCapeFile(file), "Retired builtin: " + file);
+                check(!CosmeticCatalog.bundledCapes().contains(file), "Retired entry not bundled: " + file);
+                Files.writeString(dir.resolve(file), "old cached cape");
+                SkySettings s = new SkySettings(); s.capeEnabled = true; s.capeName = file; s.normalize();
+                check(!s.capeEnabled && s.capeName.isEmpty(), "Retired file no longer worn: " + file);
+            }
+            Files.writeString(dir.resolve("Solar Eclipse (custom).gif"), "explicit import");
+            List<String> listed = new CapeLibrary(dir).capes("", false);
+            check(listed.equals(List.of("Solar Eclipse (custom).gif")), "Old builtins stay hidden while explicit custom imports survive");
+            check(Files.exists(dir.resolve("Solar Eclipse.gif")), "Retirement does not destroy imported/cached files");
+            check(!CosmeticCatalog.retiredCapeFile("Solar Eclipse (custom).gif"), "Custom replacement is independent");
+            for (String theme : List.of("PORTAL_LIQUID", "PORTAL_VORTEX", "PORTAL_RIFT", "PORTAL_STARFIELD", "BLEEDING_HEART", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL")) {
+                SkySettings s = new SkySettings(); s.capeEnabled = true; s.capeTheme = theme; s.capeThemeChoice = theme; s.normalize();
+                check(!s.capeEnabled && s.capeTheme.isEmpty() && s.capeThemeChoice.equals("FIRE"), "Retired portal disabled: " + theme);
+            }
+            for (String theme : List.of("ECLIPSE")) {
+                SkySettings s = new SkySettings(); s.capeEnabled = true; s.capeTheme = theme; s.capeName = "Solar Eclipse.gif"; s.normalize();
+                check(s.capeEnabled && s.capeTheme.equals(theme) && s.capeName.isEmpty(), "Unrelated active theme preserved: " + theme);
+            }
+            SkySettings wing = new SkySettings(); wing.wingsEnabled = true; wing.wingsPattern = "SERAPH"; wing.normalize();
+            check(!wing.wingsEnabled && wing.wingsPattern.equals("SOLID"), "Retired Seraph wings disabled");
+            check(!CosmeticCatalog.selectableWing("SERAPH") && CosmeticCatalog.selectableWing("BLEEDING_HEART"), "Wing selection excludes only retired style");
+            check(!CosmeticCatalog.selectableWing("THORNROSE") && !CosmeticCatalog.selectableHeadband("THORNROSE")
+                && CosmeticCatalog.selectableHeadband("NIGHTSHADE"), "Thornrose wings and headband are retired");
+            for (String name : List.of("ROSE_QUARTZ", "THE_ABYSS", "GHOST_ORCHID", "NIGHTSHADE")) {
+                SkySettings s = new SkySettings(); s.wingsPattern = name; s.bandanaPattern = name; s.capeTheme = name; s.capeThemeChoice = name;
+                s.normalize();
+                check(name.equals(s.wingsPattern) && name.equals(s.bandanaPattern) && name.equals(s.capeTheme) && name.equals(s.capeThemeChoice), "Set survives settings normalization: " + name);
+            }
+            SkySettings rose = new SkySettings(); rose.wingsEnabled = rose.bandanaEnabled = rose.capeEnabled = true;
+            rose.wingsPattern = rose.bandanaPattern = rose.capeTheme = rose.capeThemeChoice = "THORNROSE"; rose.normalize();
+            check(!rose.wingsEnabled && !rose.bandanaEnabled && rose.capeEnabled && rose.capeTheme.equals("THORNROSE"), "Thornrose keeps only its cape");
+            for (String file : List.of("Black Velvet.png", "Duskwatch.png", "Gilded Oath.png", "Mire Rune.png", "Soul Sand Moon.png",
+            "Verdant Plain.png", "Dune Lantern.gif", "Fallen King.gif", "Glowberry Vine.gif", "Midnight Petal.gif",
+            "Night Harbour.gif", "Sakura Gate.gif",
+            "Wisp Ring.gif"))
+                check(CosmeticCatalog.bundledCapes().contains(file), "Builtin available: " + file);
+            check(CosmeticCatalog.setCapeFile("BLACK_VELVET").equals("Black Velvet.png") && CosmeticCatalog.setCapeFile("FIRE") == null,
+                "Black Velvet set wears the Black Velvet image cape");
+            check(!CosmeticStyle.BLACK_VELVET.hasThemedCape() && CosmeticStyle.FIRE.hasThemedCape(), "No themed Black Velvet cape");
+            SkySettings velvet = new SkySettings(); velvet.capeTheme = "BLACK_VELVET"; velvet.normalize();
+            check(velvet.capeTheme.isEmpty(), "A themed Black Velvet cape is never kept");
+            Path hatsFile = dir.resolve("hats.json");
+            for (String id : List.of("builtin:crown", "builtin:halo", "builtin:seraph_halo")) {
+                Files.writeString(hatsFile, "{\"enabled\":true,\"selected\":\"" + id + "\"}");
+                HatSettings h = HatSettings.load(hatsFile);
+                check(!h.enabled && h.selected.equals(HatSettings.STRAW) && !HatSettings.builtIn(id), "Retired hat migration: " + id);
+            }
+            Files.writeString(hatsFile, "{\"enabled\":true,\"selected\":\"custom:halo/halo.obj\"}");
+            HatSettings custom = HatSettings.load(hatsFile);
+            check(custom.enabled && custom.selected.equals("custom:halo/halo.obj"), "Imported hats are never retired by similar name");
+            System.out.println("Cosmetic catalogs: selected sets, builtin additions and safe retirement migration passed");
+        } finally {
+            try (var paths = Files.walk(dir)) { for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(p); }
+        }
+    }
+    private static void check(boolean ok, String message) { if (!ok) throw new AssertionError(message); }
+}
