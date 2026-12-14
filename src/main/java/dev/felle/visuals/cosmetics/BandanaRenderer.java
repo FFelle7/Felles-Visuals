@@ -70,15 +70,15 @@ public final class BandanaRenderer {
             tailOutline(out, head, 1, t, 0.010f, 0.034f, 0.29f, 0.046f);
             return;
         }
-        if (style == CosmeticStyle.GALAXY) {
-            tailOutline(out, head, 0, t, -0.008f, -0.026f, 0.22f, 0.044f);
-            tailOutline(out, head, 1, t, 0.008f, 0.028f, 0.205f, 0.042f);
+        if (style == CosmeticStyle.GALAXY || style == CosmeticStyle.BLACK_VELVET) {
+            tailOutline(out, head, 0, t, -0.008f, -0.026f, 0.22f, 0.042f);
+            tailOutline(out, head, 1, t, 0.008f, 0.028f, 0.205f, 0.040f);
             return;
         }
-        float length = style == CosmeticStyle.PRISMATIC ? 0.2f : 0.24f;
-        float width = style == CosmeticStyle.STORM ? 0.058f : 0.05f;
-        tailOutline(out, head, 0, t, -0.012f, -0.03f, length, width);
-        tailOutline(out, head, 1, t, 0.012f, 0.036f, length * 0.87f, width * 0.92f);
+        float length = style == CosmeticStyle.PRISMATIC ? 0.215f : 0.235f;
+        float width = 0.045f;
+        tailOutline(out, head, 0, t, -0.010f, -0.028f, length, width);
+        tailOutline(out, head, 1, t, 0.010f, 0.032f, length * 0.89f, width * 0.94f);
     }
 
     private static void tailOutline(AuraSilhouette out, org.joml.Matrix4f head, int index, float t, float rootX, float endX, float length, float width) {
@@ -94,17 +94,22 @@ public final class BandanaRenderer {
         CosmeticStyle style = CosmeticStyle.of(settings.bandanaPattern);
         int tint = style.surfaceTint(settings.bandanaColor), glow = style.glow(settings.bandanaColor);
         float t = FxWriter.seconds();
-        collector.submitCustomGeometry(pose, CosmeticPipelines.SURFACE, (p, out) -> {
-            SurfaceWriter writer = new SurfaceWriter(p, out, light);
-            band(writer.material(style, SurfaceWriter.BAND, tint));
-            ornament(writer, style, tint);
-            if (style == CosmeticStyle.PRISMATIC) cornerCrystals(writer.material(style, SurfaceWriter.GEM, tint));
-            writer.material(style, SurfaceWriter.TAIL, tint);
-            tails(writer, style, t);
-        });
+        pose.pushPose();
+        if (!state.headEquipment.isEmpty()) pose.scale(0.92f, 0.92f, 0.92f);
+        try {
+            collector.submitCustomGeometry(pose, CosmeticPipelines.SURFACE, (p, out) -> {
+                SurfaceWriter writer = new SurfaceWriter(p, out, light);
+                band(writer.material(style, SurfaceWriter.BAND, tint));
+                ornament(writer, style, tint);
+                writer.material(style, SurfaceWriter.TAIL, tint);
+                tails(writer, style, t);
+            });
         if (style != CosmeticStyle.SOLID) {
             boolean aura = settings.bandanaAura;
             collector.submitCustomGeometry(pose, CosmeticPipelines.FX, (p, out) -> BandanaEffects.emit(new FxWriter(p, out), style, glow, t, aura));
+        }
+        } finally {
+            pose.popPose();
         }
     }
 
@@ -115,43 +120,26 @@ public final class BandanaRenderer {
             hangingTail(writer, 1, t, 0.010f, 0.034f, 0.29f, 0.046f, false);
             return;
         }
-        if (style == CosmeticStyle.GALAXY) {
-            hangingTail(writer, 0, t, -0.008f, -0.026f, 0.22f, 0.046f, false);
-            hangingTail(writer, 1, t, 0.008f, 0.028f, 0.205f, 0.044f, false);
+        if (style == CosmeticStyle.GALAXY || style == CosmeticStyle.BLACK_VELVET) {
+            hangingTail(writer, 0, t, -0.008f, -0.026f, 0.22f, style == CosmeticStyle.BLACK_VELVET ? 0.042f : 0.046f, false);
+            hangingTail(writer, 1, t, 0.008f, 0.028f, 0.205f, style == CosmeticStyle.BLACK_VELVET ? 0.040f : 0.044f, false);
             return;
         }
         boolean shards = style == CosmeticStyle.PRISMATIC;
-        float length = shards ? 0.2f : 0.24f, width = style == CosmeticStyle.STORM ? 0.058f : 0.05f;
-        hangingTail(writer, 0, t, -0.012f, -0.03f, length, width, shards);
-        hangingTail(writer, 1, t, 0.012f, 0.036f, length * 0.87f, width * 0.92f, shards);
-    }
-
-    /** Prismatic: a small crystal point growing out of each back corner of the band. */
-    private static void cornerCrystals(SurfaceWriter writer) {
-        float x = OUTER - CHAMFER, size = 0.014f;
-        for (int sx : new int[] {-1, 1}) {
-            for (float edgeY : new float[] {TOP, BOTTOM}) {
-                float up = edgeY == TOP ? -1f : 1f, y = edgeY + bend(x);
-                float[] base = Vec.of(sx * x, y, OUTER);
-                float[] apex = Vec.of(sx * (x + 0.026f), y + up * 0.032f, OUTER + 0.018f);
-                float[][] square = {Vec.of(base[0] - size, y, OUTER), Vec.of(base[0], y - size, OUTER),
-                    Vec.of(base[0] + size, y, OUTER), Vec.of(base[0], y + size, OUTER)};
-                for (int i = 0; i < 4; i++) {
-                    writer.triangle(apex, square[i], square[(i + 1) % 4], new float[] {0.5f, 0.5f, 0f, 0f, 1f, 0f}, 0.25f + 0.2f * i);
-                }
-            }
-        }
+        float length = shards ? 0.215f : 0.235f, width = 0.045f;
+        hangingTail(writer, 0, t, -0.010f, -0.028f, length, width, shards);
+        hangingTail(writer, 1, t, 0.010f, 0.032f, length * 0.89f, width * 0.94f, shards);
     }
 
     /** A point on the centre line of a hanging tail, for effects that follow the cloth. */
     static float[] tailPoint(CosmeticStyle style, int index, float u, float t) {
-        if (style == CosmeticStyle.GALAXY) {
+        if (style == CosmeticStyle.GALAXY || style == CosmeticStyle.BLACK_VELVET) {
             float length = index == 0 ? 0.22f : 0.205f;
             float rootX = index == 0 ? -0.008f : 0.008f, endX = index == 0 ? -0.026f : 0.028f;
             return tailCentre(index, u, t, rootX, endX, length);
         }
-        float length = (style == CosmeticStyle.PRISMATIC ? 0.2f : 0.24f) * (index == 0 ? 1f : 0.87f);
-        float rootX = index == 0 ? -0.012f : 0.012f, endX = index == 0 ? -0.03f : 0.036f;
+        float length = (style == CosmeticStyle.PRISMATIC ? 0.215f : 0.235f) * (index == 0 ? 1f : 0.89f);
+        float rootX = index == 0 ? -0.010f : 0.010f, endX = index == 0 ? -0.028f : 0.032f;
         return tailCentre(index, u, t, rootX, endX, length);
     }
 
@@ -217,20 +205,74 @@ public final class BandanaRenderer {
     }
 
     private static void ornament(SurfaceWriter writer, CosmeticStyle style, int tint) {
-        // Thornrose and Black Velvet tie the band with a rose: the blossom's two cards, cut into rose petals by the shader.
-        if (style == CosmeticStyle.THORNROSE || style == CosmeticStyle.BLACK_VELVET) blossom(writer.material(style, SurfaceWriter.GEM, tint));
-        else if (style == CosmeticStyle.ECLIPSE || style == CosmeticStyle.THE_ABYSS) medallion(writer.material(style, SurfaceWriter.GEM, tint));
-        else if (style == CosmeticStyle.DIVINE_GOLD || style == CosmeticStyle.CELESTIAL_DIAMOND || style == CosmeticStyle.SPECTRAL_SILVER
-                || style == CosmeticStyle.BLOODMOON || style == CosmeticStyle.DARKNESS || style == CosmeticStyle.PRISMATIC || style == CosmeticStyle.FIRE
-                || style == CosmeticStyle.STORM || style == CosmeticStyle.AURORA || style == CosmeticStyle.NEON || (style.id >= 15 && style.id <= 22)) {
+        // Black Velvet wears a compact couture rose cameo nestled cleanly inside the band's height.
+        if (style == CosmeticStyle.BLACK_VELVET) velvetCameo(writer.material(style, SurfaceWriter.GEM, tint));
+        else if (style == CosmeticStyle.THORNROSE) blossom(writer.material(style, SurfaceWriter.GEM, tint));
+        else if (style == CosmeticStyle.ECLIPSE || style == CosmeticStyle.THE_ABYSS || style == CosmeticStyle.DARKNESS)
+            medallion(writer.material(style, SurfaceWriter.GEM, tint));
+        else if (style == CosmeticStyle.FIRE || style == CosmeticStyle.STORM || style == CosmeticStyle.DIVINE_GOLD
+                || style == CosmeticStyle.CELESTIAL_DIAMOND || style == CosmeticStyle.SPECTRAL_SILVER
+                || style == CosmeticStyle.ROSE_QUARTZ) {
+            SurfaceWriter gemWriter = writer.material(style, SurfaceWriter.GEM, tint);
+            tailoredGem(gemWriter);
+            sleekFrame(gemWriter);
+        } else if (style == CosmeticStyle.PRISMATIC) {
+            SurfaceWriter gemWriter = writer.material(style, SurfaceWriter.GEM, tint);
+            tailoredGem(gemWriter);
+            starPoints(gemWriter);
+        } else if (style == CosmeticStyle.BLOODMOON || style == CosmeticStyle.AURORA || style == CosmeticStyle.NEON
+                || (style.id >= 15 && style.id <= 22)) {
             gem(writer.material(style, SurfaceWriter.GEM, tint));
-            if (style == CosmeticStyle.PRISMATIC) starPoints(writer);
-            if (style == CosmeticStyle.STORM || style == CosmeticStyle.NEON || style == CosmeticStyle.BLOODMOON) frame(writer);
-        }
-        else if (style == CosmeticStyle.SAKURA) blossom(writer.material(style, SurfaceWriter.GEM, tint));
+            if (style == CosmeticStyle.NEON || style == CosmeticStyle.BLOODMOON) frame(writer);
+        } else if (style == CosmeticStyle.SAKURA) blossom(writer.material(style, SurfaceWriter.GEM, tint));
         // Galaxy keeps its band's spiral uncovered and ties its ribbon in a rosette just below it.
         else if (style == CosmeticStyle.GALAXY) rosette(writer.material(style, SurfaceWriter.TAIL, tint));
         else knot(writer.material(style, SurfaceWriter.BAND, tint));
+    }
+
+    /** A sleeker cut rhombus jewel sized to sit cleanly inside the headband's height. */
+    private static void tailoredGem(SurfaceWriter writer) {
+        float z = OUTER + 0.008f;
+        float[][] crown = rhombus(0.032f, 0.043f, z), bezel = rhombus(0.042f, 0.055f, z - 0.006f);
+        float[] apex = Vec.of(0f, KNOT_Y, z + 0.018f);
+        float[] facets = {0.95f, 0.55f, 0.22f, 0.72f};
+        for (int i = 0; i < 4; i++) {
+            int j = (i + 1) % 4;
+            writer.triangle(apex, crown[i], crown[j], new float[] {0.5f, 0.5f, 0f, 0f, 1f, 0f}, facets[i]);
+            writer.quad(crown[i], bezel[i], bezel[j], crown[j], new float[] {0, 0, 0, 1, 1, 1, 1, 0}, 0.35f + 0.15f * i);
+        }
+    }
+
+    /** A tailored metallic bezel hugging {@link #tailoredGem}; uv.x = 1 marks metal in the shader. */
+    private static void sleekFrame(SurfaceWriter writer) {
+        float z = OUTER + 0.005f;
+        float[][] inner = rhombus(0.042f, 0.055f, z), outer = rhombus(0.051f, 0.065f, z - 0.004f);
+        float[] uv = {1f, 0f, 1f, 0f, 1f, 0f, 1f, 0f};
+        for (int i = 0; i < 4; i++) {
+            int j = (i + 1) % 4;
+            writer.quad(inner[i], outer[i], outer[j], inner[j], uv, 0.6f);
+        }
+    }
+
+    /** Black Velvet: a refined low-profile circular velvet cameo inlaid with a jewel-sized antique-gold rose. */
+    private static void velvetCameo(SurfaceWriter writer) {
+        int sides = 24;
+        float radius = 0.047f, z = OUTER + 0.007f;
+        float[] centre = Vec.of(0f, KNOT_Y, z + 0.003f);
+        for (int i = 0; i < sides; i++) {
+            double a0 = i * Math.PI * 2 / sides, a1 = (i + 1) * Math.PI * 2 / sides;
+            float[] p0 = Vec.of(radius * (float) Math.cos(a0), KNOT_Y + radius * (float) Math.sin(a0), z);
+            float[] p1 = Vec.of(radius * (float) Math.cos(a1), KNOT_Y + radius * (float) Math.sin(a1), z);
+            // facet = 0.15 marks the circular cameo plaque; uv is -1..1 across the disc.
+            writer.triangle(centre, p0, p1,
+                new float[] {0f, 0f, (float) Math.cos(a0), (float) Math.sin(a0), (float) Math.cos(a1), (float) Math.sin(a1)}, 0.15f);
+            float[] b0 = Vec.of(p0[0], p0[1], OUTER), b1 = Vec.of(p1[0], p1[1], OUTER);
+            writer.quad(p0, b0, b1, p1, new float[] {1, 0, 1, 0, 1, 0, 1, 0}, 0.15f);
+        }
+        // Subtle raised antique-gold rose relief seated cleanly inside the cameo ring (facet = 0.85).
+        float half = 0.036f, rz = z + 0.0045f;
+        writer.quad(Vec.of(-half, KNOT_Y - half, rz), Vec.of(half, KNOT_Y - half, rz), Vec.of(half, KNOT_Y + half, rz), Vec.of(-half, KNOT_Y + half, rz),
+            new float[] {-1, -1, 1, -1, 1, 1, -1, 1}, 0.85f);
     }
 
     /** A cut rhombus stone: four crown facets around the apex inside a sloped bezel. */
@@ -284,16 +326,16 @@ public final class BandanaRenderer {
         }
     }
 
-    /** Prismatic: long crystal points out of the gem's four tips, turning it into a four-point star. */
+    /** Prismatic: slender jewel-like star points extending cleanly from the four tips of the central prism. */
     private static void starPoints(SurfaceWriter writer) {
         float z = OUTER + 0.008f;
-        float[][] directions = {{0f, -1f, 0.045f}, {1f, 0f, 0.04f}, {0f, 1f, 0.065f}, {-1f, 0f, 0.04f}};
+        float[][] directions = {{0f, -1f, 0.026f}, {1f, 0f, 0.032f}, {0f, 1f, 0.034f}, {-1f, 0f, 0.032f}};
         for (int i = 0; i < directions.length; i++) {
             float dx = directions[i][0], dy = directions[i][1], reach = directions[i][2];
-            float[] tip = Vec.of(dx * (0.052f + reach), KNOT_Y + dy * (0.068f + reach), z + 0.006f);
-            float[] left = Vec.of(dx * 0.044f - dy * 0.012f, KNOT_Y + dy * 0.058f + dx * 0.012f, z);
-            float[] right = Vec.of(dx * 0.044f + dy * 0.012f, KNOT_Y + dy * 0.058f - dx * 0.012f, z);
-            float[] ridge = Vec.of(dx * 0.05f, KNOT_Y + dy * 0.064f, z + 0.012f);
+            float[] tip = Vec.of(dx * (0.042f + reach), KNOT_Y + dy * (0.054f + reach), z + 0.005f);
+            float[] left = Vec.of(dx * 0.036f - dy * 0.007f, KNOT_Y + dy * 0.046f + dx * 0.007f, z);
+            float[] right = Vec.of(dx * 0.036f + dy * 0.007f, KNOT_Y + dy * 0.046f - dx * 0.007f, z);
+            float[] ridge = Vec.of(dx * 0.040f, KNOT_Y + dy * 0.051f, z + 0.010f);
             writer.triangle(tip, left, ridge, new float[] {0.5f, 0.5f, 0f, 0f, 1f, 0f}, 0.9f);
             writer.triangle(tip, ridge, right, new float[] {0.5f, 0.5f, 0f, 0f, 1f, 0f}, 0.4f);
         }

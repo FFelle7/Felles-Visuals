@@ -28,27 +28,33 @@ public final class WingsRenderer {
 
     /** @param backZ the back surface (skin or chest armour), relative to the wing origin */
     public static void submit(PoseStack pose, SubmitNodeCollector collector, int light, float backZ, SkySettings settings) {
-        CosmeticStyle style = CosmeticStyle.of(settings.wingsPattern);
-        if (style == CosmeticStyle.SERAPH) {
-            SeraphWings.submit(pose, collector, light, settings.wingsAura);
-            return;
-        }
-        int tint = style.surfaceTint(settings.wingsColor), glow = style.glow(settings.wingsColor);
-        float seconds = FxWriter.seconds();
-        WingSkeleton wing = WingSkeleton.at(seconds, WingSkeleton.Shape.of(style));
-        collector.submitCustomGeometry(pose, CosmeticPipelines.SURFACE, (p, out) -> {
-            SurfaceWriter writer = new SurfaceWriter(p, out, light);
-            for (int side : SIDES) {
-                writer.material(style, SurfaceWriter.MEMBRANE, tint);
-                for (int panel = 0; panel < 3; panel++) membrane(writer, wing, panel, side);
-                writer.material(style, SurfaceWriter.BONE, tint);
-                bones(writer, wing, side, style);
+        pose.pushPose();
+        pose.scale(0.82f, 0.82f, 0.82f);
+        try {
+            CosmeticStyle style = CosmeticStyle.of(settings.wingsPattern);
+            if (style == CosmeticStyle.SERAPH) {
+                SeraphWings.submit(pose, collector, light, settings.wingsAura);
+                return;
             }
-        });
-        // Every style, solid included, gets its outline smoothed in the effects pass.
-        boolean aura = settings.wingsAura;
-        collector.submitCustomGeometry(pose, CosmeticPipelines.FX,
-            (p, out) -> WingEffects.emit(new FxWriter(p, out), style, glow, tint, wing, seconds, backZ, aura));
+            int tint = style.surfaceTint(settings.wingsColor), glow = style.glow(settings.wingsColor);
+            float seconds = FxWriter.seconds();
+            WingSkeleton wing = WingSkeleton.at(seconds, WingSkeleton.Shape.of(style));
+            collector.submitCustomGeometry(pose, CosmeticPipelines.SURFACE, (p, out) -> {
+                SurfaceWriter writer = new SurfaceWriter(p, out, light);
+                for (int side : SIDES) {
+                    writer.material(style, SurfaceWriter.MEMBRANE, tint);
+                    for (int panel = 0; panel < 3; panel++) membrane(writer, wing, panel, side);
+                    writer.material(style, SurfaceWriter.BONE, tint);
+                    bones(writer, wing, side, style);
+                }
+            });
+            // Every style, solid included, gets its outline smoothed in the effects pass.
+            boolean aura = settings.wingsAura;
+            collector.submitCustomGeometry(pose, CosmeticPipelines.FX,
+                (p, out) -> WingEffects.emit(new FxWriter(p, out), style, glow, tint, wing, seconds, backZ, aura));
+        } finally {
+            pose.popPose();
+        }
     }
 
     /** The upper silhouette of the leading finger, where its hard polygon edge meets the sky. */
@@ -136,6 +142,36 @@ public final class WingsRenderer {
             knuckle(writer, wing, side, wrist, 0.028f);
             return;
         }
+        if (isSculpted(style)) {
+            // Sleek, jewel-crafted ribs with delicate scallop framing instead of bulky default bat bars.
+            boolean fierce = style == CosmeticStyle.FIRE || style == CosmeticStyle.STORM || style == CosmeticStyle.DARKNESS;
+            boolean delicate = style == CosmeticStyle.ROSE_QUARTZ || style == CosmeticStyle.PRISMATIC;
+            float rootW = delicate ? 0.024f : 0.029f;
+            float armW = delicate ? 0.028f : 0.032f;
+            float leadW = delicate ? 0.024f : 0.029f;
+            float fingerW = delicate ? 0.021f : 0.025f;
+            float rimW = delicate ? 0.0042f : 0.0052f;
+            float tipExtend = fierce ? 1.055f : 1.035f;
+            bone(writer, wing, side, t -> Vec.lerp(wing.point(ROOT), hub, t), rootW, rootW * 0.92f, rootW * 0.78f, rootW * 0.72f, 2);
+            bone(writer, wing, side, t -> Vec.lerp(hub, wrist, t), armW, armW * 0.86f, armW * 0.76f, armW * 0.68f, 4);
+            bone(writer, wing, side, t -> wing.leadingEdge(t * tipExtend), leadW, 0.0025f, leadW * 0.76f, 0.0025f, 20);
+            if (!delicate && wing.shape.claw) {
+                float clawW = fierce ? 0.017f : 0.013f;
+                bone(writer, wing, side, t -> Vec.lerp(wrist, wing.point(CLAW), t), clawW, 0.0018f, clawW * 0.78f, 0.0018f, 4);
+            }
+            for (int finger : new int[] {F1, F2, F3}) {
+                float[] tip = wing.point(finger);
+                float[] beyond = Vec.addScaled(tip, Vec.normalize(Vec.sub(tip, hub)), fierce ? 0.032f : 0.022f);
+                bone(writer, wing, side, t -> Vec.lerp(hub, beyond, t), fingerW, 0.0022f, fingerW * 0.74f, 0.0022f, 10);
+            }
+            for (int scallop = 0; scallop < 3; scallop++) {
+                int edge = scallop;
+                bone(writer, wing, side, t -> wing.scallop(edge, t), rimW, rimW, rimW * 0.75f, rimW * 0.75f, 14);
+            }
+            knuckle(writer, wing, side, hub, delicate ? 0.030f : 0.036f);
+            knuckle(writer, wing, side, wrist, delicate ? 0.023f : 0.028f);
+            return;
+        }
         bone(writer, wing, side, t -> Vec.lerp(wing.point(ROOT), hub, t), 0.038f, 0.036f, 0.032f, 0.028f, 2);
         bone(writer, wing, side, t -> Vec.lerp(hub, wrist, t), 0.044f, 0.038f, 0.034f, 0.03f, 3);
         // The outer finger runs a little past the membrane into a hooked claw.
@@ -153,7 +189,7 @@ public final class WingsRenderer {
                 float[] root = wing.leadingEdge(along), point = Vec.addScaled(wing.leadingEdge(along + 0.085f), Vec.of(0f, -1f, 0f), length);
                 bone(writer, wing, side, t -> Vec.lerp(root, point, t), 0.012f, 0.0012f, 0.009f, 0.0012f, 3);
             }
-        } else if (style == CosmeticStyle.THORNROSE || style == CosmeticStyle.ROSE_QUARTZ || style == CosmeticStyle.TIDEPOOL) {
+        } else if (style == CosmeticStyle.THORNROSE || style == CosmeticStyle.TIDEPOOL) {
             // Thorns along the leading finger, raked back toward the tip. Model y grows downward, so up is negative.
             for (int thorn = 0; thorn < 5; thorn++) {
                 float along = 0.24f + 0.165f * thorn, length = (0.11f - 0.012f * thorn) * 0.66f;
@@ -163,6 +199,13 @@ public final class WingsRenderer {
         }
         knuckle(writer, wing, side, hub, 0.055f);
         knuckle(writer, wing, side, wrist, 0.04f);
+    }
+
+    static boolean isSculpted(CosmeticStyle style) {
+        return switch (style) {
+            case FIRE, STORM, DIVINE_GOLD, PRISMATIC, CELESTIAL_DIAMOND, SPECTRAL_SILVER, DARKNESS, ROSE_QUARTZ -> true;
+            default -> false;
+        };
     }
 
     /**

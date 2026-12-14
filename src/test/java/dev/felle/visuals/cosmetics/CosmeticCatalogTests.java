@@ -53,11 +53,16 @@ public final class CosmeticCatalogTests {
             "Moonlit Road.png"))
                 check(CosmeticCatalog.bundledCapes().contains(file), "Builtin available: " + file);
             SkySettings imperfect = new SkySettings();
-            check(CosmeticCatalog.imperfectSet("STORM") && CosmeticCatalog.concealedSet(imperfect, "STORM")
-                && CosmeticCatalog.concealedWing(imperfect, "STORM"), "Storm is hidden until Enable Imperfection is on");
+            for (String graduated : List.of("FIRE", "STORM", "DIVINE_GOLD", "PRISMATIC", "CELESTIAL_DIAMOND",
+                    "SPECTRAL_SILVER", "DARKNESS", "ROSE_QUARTZ")) {
+                check(!CosmeticCatalog.imperfectSet(graduated) && !CosmeticCatalog.concealedSet(imperfect, graduated)
+                    && !CosmeticCatalog.concealedWing(imperfect, graduated), graduated + " is promoted out of Enable Imperfection");
+            }
+            check(CosmeticCatalog.concealedWing(imperfect, "BLEEDING_HEART")
+                && CosmeticCatalog.concealedCapeFile(imperfect, "Gilded Oath.png"), "Remaining imperfect items stay hidden by default");
             imperfect.enableImperfection = true;
-            check(!CosmeticCatalog.concealedSet(imperfect, "STORM") && !CosmeticCatalog.concealedWing(imperfect, "STORM"),
-                "Storm returns when Enable Imperfection is enabled");
+            check(!CosmeticCatalog.concealedWing(imperfect, "BLEEDING_HEART")
+                && !CosmeticCatalog.concealedCapeFile(imperfect, "Gilded Oath.png"), "Imperfect items appear when Enable Imperfection is enabled");
             check(CosmeticCatalog.setCapeFile("BLACK_VELVET").equals("Black Velvet.png") && CosmeticCatalog.setCapeFile("FIRE") == null,
                 "Black Velvet set wears the Black Velvet image cape");
             check(!CosmeticStyle.BLACK_VELVET.hasThemedCape() && CosmeticStyle.FIRE.hasThemedCape(), "No themed Black Velvet cape");

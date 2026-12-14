@@ -140,7 +140,8 @@ check.dependsOn skyShaderCompileTest
     graphicsTierTest: 'dev.felle.visuals.GraphicsTierTests',
     blizzardTest: 'dev.felle.visuals.weather.BlizzardTests',
     ffmpegInstallerTest: 'dev.felle.visuals.menu.FfmpegInstallerTests',
-    menuVolumeTest: 'dev.felle.visuals.menu.MenuVolumeTests'
+    menuVolumeTest: 'dev.felle.visuals.menu.MenuVolumeTests',
+    soundEqTest: 'dev.felle.visuals.audio.SoundEqTests'
 ].each { taskName, entryPoint ->
     tasks.register(taskName, JavaExec) {
         dependsOn testClasses

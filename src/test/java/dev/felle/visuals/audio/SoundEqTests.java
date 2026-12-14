@@ -1,0 +1,64 @@
+package dev.felle.visuals.audio;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/** Math, preset, clamping, and JSON persistence checks for the Sound Equalizer module. */
+public final class SoundEqTests {
+    public static void main(String[] args) throws Exception {
+        // Math checks
+        assert SoundEqMath.clampDb(99f) == SoundEqMath.MAX_DB : "max clamp";
+        assert SoundEqMath.clampDb(-99f) == SoundEqMath.MIN_DB : "min clamp";
+        assert SoundEqMath.clampDb(Float.NaN) == 0f : "NaN clamp";
+        assert Math.abs(SoundEqMath.dbToLinear(0f) - 1f) < 1e-5f : "0 dB is unity";
+        assert Math.abs(SoundEqMath.dbToLinear(6.0206f) - 2f) < 1e-3f : "+6 dB is ~2x";
+
+        SoundEqConfig flat = new SoundEqConfig();
+        flat.reset();
+        assert SoundEqMath.isFlat(flat) : "Reset preset is flat";
+        assert !SoundEqMath.stageActive(SoundEqMath.effectiveGains(flat), 0) : "Stage 0 skipped when flat";
+        assert !SoundEqMath.stageActive(SoundEqMath.effectiveGains(flat), 1) : "Stage 1 skipped when flat";
+
+        // Bass boost macro distributes across sub-bass (0.75) and bass (0.50) and clamps at +18 dB per band.
+        flat.bassBoost = 12f;
+        float[] boosted = SoundEqMath.effectiveGains(flat);
+        assert Math.abs(boosted[0] - 9f) < 1e-4f : "Sub-bass gets 75% of bass boost";
+        assert Math.abs(boosted[1] - 6f) < 1e-4f : "Bass gets 50% of bass boost";
+        assert !SoundEqMath.isFlat(flat) : "Bass boost makes EQ active";
+
+        // Presets exist and sanitize cleanly.
+        assert SoundEqConfig.PRESETS.containsKey("Bass Boost") && SoundEqConfig.PRESETS.containsKey("Super Bass");
+        SoundEqConfig cfg = new SoundEqConfig();
+        cfg.applyPreset("Super Bass");
+        assert cfg.preset.equals("Super Bass") && cfg.gains[0] == 14f && cfg.preamp == -8f;
+
+        // Sanitize recovers malformed ranges and short arrays.
+        cfg.bassBoost = 50f;
+        cfg.trebleBoost = -40f;
+        cfg.preamp = 10f;
+        cfg.gains = new float[] {99f, Float.NaN};
+        cfg.sanitize();
+        assert cfg.bassBoost == 24f && cfg.trebleBoost == -12f && cfg.preamp == 0f;
+        assert cfg.gains.length == SoundEqMath.BAND_COUNT && cfg.gains[0] == 18f && cfg.gains[1] == 0f;
+
+        // Save and load round-trip.
+        Path file = Files.createTempFile(Path.of("build"), "sound-eq-", ".json");
+        try {
+            cfg.enabled = true;
+            cfg.limiter = false;
+            cfg.applyPreset("V-Shape");
+            cfg.bassBoost = 6f;
+            cfg.save(file);
+            SoundEqConfig loaded = SoundEqConfig.load(file);
+            assert loaded.enabled && !loaded.limiter && loaded.preset.equals("V-Shape") && loaded.bassBoost == 6f;
+            assert loaded.gains[0] == 6f && loaded.gains[6] == 5f;
+
+            Files.writeString(file, "{bad json");
+            SoundEqConfig fallback = SoundEqConfig.load(file);
+            assert !fallback.enabled && fallback.gains.length == SoundEqMath.BAND_COUNT;
+        } finally {
+            Files.deleteIfExists(file);
+        }
+        System.out.println("Sound Equalizer: math, presets, clamping and persistence passed");
+    }
+}

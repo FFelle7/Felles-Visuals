@@ -26,12 +26,25 @@ final class BandanaEffects {
                 }
                 return;
             }
+            if (style == CosmeticStyle.BLACK_VELVET) {
+                // Minimal haute-couture finish: no glow washout over the cameo rose, just a tiny antique-gold glint.
+                if (aura) {
+                    float gleam = twinkle(t * 0.55f, 7);
+                    fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.020f), 0.015f, 1.25f, STAR, 7, 0xE6BE68, gleam * 0.52f);
+                }
+                return;
+            }
+            if (style == CosmeticStyle.ROSE_QUARTZ) {
+                fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.024f), 0.042f, 1f, GLOW, 0, 0xF5B8CA, 0.14f);
+                if (aura) {
+                    float gleam = twinkle(t * 0.62f, 7);
+                    fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.028f), 0.022f, 1.35f, SHARD, 7, 0xFFF0F4, gleam * 0.72f);
+                    bandSparkles(fx, t, 0xF9C6D6, 2);
+                }
+                return;
+            }
             // The faceted gem is part of the solid mesh. Keep its light small enough to retain its shape.
             fx.sprite(ornament, 0.036f, 1f, GLOW, 0, colour, 0.075f);
-            if (aura && (style == CosmeticStyle.ROSE_QUARTZ || style == CosmeticStyle.BLACK_VELVET)) {
-                float gleam = twinkle(t * 0.58f, 7);
-                fx.sprite(ornament, 0.023f, 1.35f, style == CosmeticStyle.ROSE_QUARTZ ? SHARD : STAR, 7, colour, gleam*0.68f);
-            }
             if (aura && style == CosmeticStyle.TIDEPOOL) {
                 for (int i = 0; i < 2; i++) {
                     float life = (t*(0.32f+i*0.04f)+i*0.52f)%1f;
@@ -52,26 +65,33 @@ final class BandanaEffects {
         }
         switch (style) {
             case DIVINE_GOLD -> {
-                fx.sprite(ornament, 0.08f, 1.2f, GLOW, 0, 0xFFC24A, 0.28f);
+                fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.024f), 0.052f, 1.15f, GLOW, 0, 0xFFC24A, 0.20f);
                 if (aura) {
-                    fx.sprite(ornament, 0.04f, 1.3f, STAR, 0, 0xFFF0C8, 0.45f + 0.55f * twinkle(t, 1));
+                    fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.028f), 0.026f, 1.3f, STAR, 0, 0xFFF2CC, 0.35f + 0.58f * twinkle(t, 1));
                     bandSparkles(fx, t, 0xFFE2A0, 3);
                 }
             }
-            case CELESTIAL_DIAMOND, SPECTRAL_SILVER, BLOODMOON, DARKNESS -> {
-                int color = switch (style) {
-                    case CELESTIAL_DIAMOND -> 0x9DDBFF;
-                    case SPECTRAL_SILVER -> 0xE6E8FF;
-                    case BLOODMOON -> 0xCC1224;
-                    default -> 0x888994;
-                };
-                float intensity = style == CosmeticStyle.DARKNESS ? 0.30f : style == CosmeticStyle.BLOODMOON ? 0.22f : 0.28f;
-                fx.sprite(ornament, style == CosmeticStyle.BLOODMOON ? 0.056f : 0.08f, 1.2f, GLOW, 0, color, intensity);
-                if (aura && style == CosmeticStyle.DARKNESS)
-                    trims(fx, 0xC5C7D1, 0.42f);
-                if (aura && style != CosmeticStyle.DARKNESS && style != CosmeticStyle.BLOODMOON) {
-                    fx.sprite(ornament, 0.04f, 1.3f, STAR, 0, color, 0.45f + 0.55f * twinkle(t, 1));
+            case CELESTIAL_DIAMOND, SPECTRAL_SILVER -> {
+                int color = style == CosmeticStyle.CELESTIAL_DIAMOND ? 0x8ED4FF : 0xDCE2FA;
+                fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.024f), 0.050f, 1.15f, GLOW, 0, color, 0.18f);
+                if (aura) {
+                    fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.028f), 0.026f, 1.35f,
+                        style == CosmeticStyle.CELESTIAL_DIAMOND ? SHARD : STAR, 0, 0xFFFFFF, 0.35f + 0.58f * twinkle(t, 1));
                     bandSparkles(fx, t, color, 3);
+                }
+            }
+            case BLOODMOON -> fx.sprite(ornament, 0.056f, 1.2f, GLOW, 0, 0xCC1224, 0.22f);
+            case DARKNESS -> {
+                // Crisp event-horizon halo tucked behind the circular singularity disc — no cloudy white smudge.
+                fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.018f), 0.044f, 1f, GLOW, 0, 0x8B94C8, 0.14f);
+                if (aura) {
+                    for (int i = 0; i < 3; i++) {
+                        float life = (t * (0.18f + i * 0.04f) + i * 0.33f) % 1f;
+                        float side = i % 2 == 0 ? 1f : -1f;
+                        float x = side * (0.16f - 0.12f * life);
+                        float y = KNOT_Y + (hash(i, 2, 19) - 0.5f) * 0.055f + BandanaRenderer.bend(x);
+                        fx.sprite(Vec.of(x, y, OUTER + 0.014f), 0.008f, 1f, EMBER, i, 0xC6D0FF, 0.65f * (float) Math.sin(Math.PI * life));
+                    }
                 }
             }
             case ECLIPSE -> {
@@ -80,18 +100,24 @@ final class BandanaEffects {
                 if (aura) bandSparkles(fx, t, 0xD2DCF2, 3);
             }
             case PRISMATIC -> {
-                fx.sprite(ornament, 0.11f, 1.2f, GLOW, 0, WingEffects.rainbow(t * 0.1f), 0.34f);
-                trims(fx, -1, 0.42f);
+                fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.026f), 0.054f, 1.15f, GLOW, 0, WingEffects.rainbow(t * 0.09f), 0.22f);
                 if (aura) {
-                    fx.sprite(ornament, 0.05f, 1.5f, STAR, 0, 0xFFFFFF, 0.55f + 0.45f * twinkle(t, 2));
-                    for (int i = 0; i < 4; i++) {
-                        fx.sprite(bandPoint(i * 0.27f + 0.1f, -0.06f), 0.018f, 1.2f, STAR, i, WingEffects.rainbow(i * 0.25f + t * 0.07f), twinkle(t, i + 4));
+                    fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.030f), 0.032f, 1.4f, STAR, 0, 0xFFFFFF, 0.42f + 0.55f * twinkle(t, 2));
+                    for (int i = 0; i < 3; i++) {
+                        fx.sprite(bandPoint(i * 0.34f + 0.16f, (i % 2 == 0 ? -0.04f : 0.03f)), 0.014f, 1.25f,
+                            i == 1 ? SHARD : STAR, i, WingEffects.rainbow(i * 0.30f + t * 0.07f), 0.15f + 0.75f * twinkle(t, i + 4));
                     }
                 }
             }
-            case FIRE -> { if (aura) fire(fx, glow, t); }
+            case FIRE -> {
+                fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.024f), 0.048f, 1.15f, GLOW, 0, glow, 0.20f);
+                if (aura) fire(fx, glow, t);
+            }
             case GALAXY -> { if (aura) galaxy(fx, glow, t); }
-            case STORM -> { if (aura) storm(fx, glow, t); }
+            case STORM -> {
+                fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.024f), 0.046f, 1.15f, GLOW, 0, glow, 0.20f);
+                if (aura) storm(fx, glow, t);
+            }
             case AURORA -> {
                 fx.sprite(ornament, 0.09f, 1.2f, GLOW, 0, 0x4CFFB0, 0.3f);
                 if (aura) aurora(fx, t);
@@ -120,27 +146,29 @@ final class BandanaEffects {
     }
 
     private static void fire(FxWriter fx, int color, float t) {
-        // Even spacing around the rounded square keeps the fire the same scale on a face and at a corner.
+        // Low, sleek licking ember crown hugging the top edge of the band, plus fine rising cinders.
         int segments = 40;
         float[][] base = new float[segments+1][], top = new float[segments+1][];
         for (int i = 0; i <= segments; i++) {
             float a = (float)(2 * Math.PI * (i % segments) / segments);
             float cx = (float)Math.cos(a), cz = (float)Math.sin(a);
-            float reach = (OUTER + 0.005f) / Math.max(Math.abs(cx), Math.abs(cz));
+            float reach = (OUTER + 0.004f) / Math.max(Math.abs(cx), Math.abs(cz));
             float x = cx * reach, z = cz * reach;
             float corner = Math.max(0f, Math.min(Math.abs(x), Math.abs(z)) - (OUTER - CHAMFER));
             x -= Math.copySign(corner * 0.3f, x); z -= Math.copySign(corner * 0.3f, z);
-            float y = TOP + bend(x) + 0.009f;
-            float height = 0.115f + 0.053f * (0.5f + 0.5f * cz) + 0.019f * (float)Math.sin(3f*a - 1.8f*t);
+            float y = TOP + bend(x) + 0.008f;
+            float cornerSoft = 1f - 0.35f * Math.min(1f, Math.abs(cx) * Math.abs(cz) * 2.2f);
+            float height = (0.044f + 0.028f * (0.5f + 0.5f * cz) + 0.012f * (float)Math.sin(3f*a - 1.9f*t)) * cornerSoft;
             base[i] = Vec.of(x, y, z);
-            top[i] = Vec.of(x * 1.05f, y - height, z * 1.05f + 0.018f);
+            top[i] = Vec.of(x * 1.025f, y - height, z * 1.025f + 0.010f);
         }
-        fx.ribbon(base, top, FLAME, 0, color, 0.88f);
-        for (int i = 0; i < 4; i++) {
-            float life = (t * (0.65f + hash(i, 4, 33) * 0.18f) + hash(i, 1, 33)) % 1f;
-            float[] root = bandPoint(hash(i, 2, 34), -0.085f);
-            fx.sprite(Vec.of(root[0] * (1f + 0.12f * life), root[1] - 0.24f * life, root[2] + 0.04f * life),
-                0.0065f, 1.55f, CINDER, i, color, (float)Math.sin(Math.PI * life) * 0.72f);
+        fx.ribbon(base, top, FLAME, 0, color, 0.78f);
+        int hot = WingEffects.mix(color, 0xFFF0C4, 0.42f);
+        for (int i = 0; i < 5; i++) {
+            float life = (t * (0.58f + hash(i, 4, 33) * 0.20f) + hash(i, 1, 33)) % 1f;
+            float[] root = bandPoint(hash(i, 2, 34), -0.065f);
+            fx.sprite(Vec.of(root[0] * (1f + 0.08f * life), root[1] - 0.18f * life, root[2] + 0.03f * life),
+                0.006f, 1.55f, CINDER, i, i % 2 == 0 ? hot : color, (float)Math.sin(Math.PI * life) * 0.76f);
         }
     }
     /** A low curtain of northern lights standing on the band round the back of the head. */
@@ -181,18 +209,20 @@ final class BandanaEffects {
     }
 
     private static void storm(FxWriter fx, int color, float t) {
-        // Two arcs live at a time, each holding its shape for a short beat before striking elsewhere.
+        // Crisp razor-thin voltage micro-arcs dancing tightly along the dark storm cloth.
+        int core = WingEffects.mix(color, 0xFFFFFF, 0.78f);
         for (int slot = 0; slot < 3; slot++) {
-            float clock = t * 3.2f + slot * 0.37f;
+            float clock = t * 2.8f + slot * 0.37f;
             int beat = (int) Math.floor(clock);
-            float life = clock - beat, flash = (float) Math.exp(-life * 3.5f);
-            if (hash(beat, slot, 45) < 0.3f) continue;
-            float f = hash(beat, slot, 46);
+            float life = clock - beat, flash = (float) Math.exp(-life * 3.8f);
+            if (hash(beat, slot, 45) < 0.34f) continue;
+            float f = 0.08f + 0.68f * hash(beat, slot, 46);
             float[][] arc = new float[7][];
-            for (int k = 0; k < arc.length; k++) arc[k] = bandPoint(f + k * 0.028f, (hash(beat, slot * 8 + k, 47) - 0.5f) * 0.1f);
-            fx.polyline(arc, 0.024f, BACK, BOLT, slot, color, flash);
+            for (int k = 0; k < arc.length; k++) arc[k] = bandPoint(f + k * 0.026f, (hash(beat, slot * 8 + k, 47) - 0.5f) * 0.068f);
+            fx.polyline(arc, 0.014f, BACK, BOLT, slot, color, flash * 0.85f);
+            fx.polyline(arc, 0.004f, BACK, LINE, slot, core, flash);
         }
-        fx.sprite(Vec.of(0f, KNOT_Y, OUTER + 0.08f), 0.24f, 0.6f, GLOW, 0, color, 0.07f);
+        bandSparkles(fx, t, core, 2);
     }
 
     /** Glowing lines along the band's top and bottom edges; rgb < 0 cycles the holographic palette. */

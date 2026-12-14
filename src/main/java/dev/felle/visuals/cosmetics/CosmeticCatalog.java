@@ -36,8 +36,7 @@ public final class CosmeticCatalog {
     private static final java.util.Map<String, String> SET_IMAGE_CAPES = java.util.Map.of("BLACK_VELVET", "Black Velvet.png");
 
     // Hidden until "Enable Imperfection" is on (Settings, Cosmetics). A full set means its tile, wings, headband and cape.
-    private static final Set<String> IMPERFECT_SETS = Set.of("FIRE", "STORM", "PRISMATIC", "DARKNESS", "ROSE_QUARTZ", "DIVINE_GOLD",
-            "SPECTRAL_SILVER", "CELESTIAL_DIAMOND");
+    private static final Set<String> IMPERFECT_SETS = Set.of();
     private static final Set<String> IMPERFECT_WINGS = Set.of("BLEEDING_HEART");
     private static final Set<String> IMPERFECT_HATS = Set.of("builtin:straw", "builtin:horns_silver", "builtin:horns_gold");
     private static final Set<String> IMPERFECT_CAPES = Set.of("Gilded Oath.png", "Verdant Plain.png");

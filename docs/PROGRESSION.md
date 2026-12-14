@@ -54,6 +54,14 @@ Looking at the cosmetics again later, parts of them felt busy or bolted on. Gala
 
 ![Bandana close-ups showing old vs new Eclipse alongside Bloodmoon and The Abyss](gallery/cosmetics-bandanas.png)
 
-Galaxy got a wider wing arch without the thumb claw and darker spiral contrast; Eclipse got a new dark-cloth bandana; Bloodmoon traded its vertical drips for an eclipsed red moon and shorter barbs; Abyss kept its cape and picked up a matching cyan lower glow and round clasp. Storm moved behind **Enable Imperfection**, and five bundled capes (`Duskwatch`, `Fallen King`, `Dune Lantern`, `Soul Sand Moon`, `Wisp Ring`) were removed. Details are in the [cosmetics notes](SELECTED-COSMETICS.md).
+Galaxy got a wider wing arch without the thumb claw and darker spiral contrast; Eclipse got a new dark-cloth bandana; Bloodmoon traded its vertical drips for an eclipsed red moon and shorter barbs; Abyss kept its cape and picked up a matching cyan lower glow and round clasp. Five bundled capes (`Duskwatch`, `Fallen King`, `Dune Lantern`, `Soul Sand Moon`, `Wisp Ring`) were removed.
+
+## Bringing the hidden sets back
+
+![Reworked Fire, Storm, Divine Gold, Prismatic, Celestial Diamond, Spectral Silver, Darkness and Rose Quartz sets](gallery/cosmetics-promoted-sets.png)
+
+After that pass, the eight sets still sitting behind **Enable Imperfection** — Fire, Storm, Divine Gold, Prismatic, Celestial Diamond, Spectral Silver, Darkness, and Rose Quartz — were rebuilt to the same bar and moved back into the main cosmetics menu, alongside a tighter cameo-and-leaves bandana for Black Velvet. Details and before/after shots are in the [cosmetics notes](SELECTED-COSMETICS.md).
+
+A lightweight **Sound Equalizer** page also joined the hub (ported from FellesAudio over OpenAL Soft EFX), keeping presets, bass boost, treble, preamp, and limiter front and center while tucking the 10-band sliders behind a toggle.
 
 [Back to the project](../README.md)

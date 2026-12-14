@@ -44,7 +44,7 @@ final class HubPages {
         pages.add(weather());
         // Color Correction and HDR Tuning are not listed (see RetiredModules).
         pages.addAll(List.of(StretchPage.create(),
-                StudioPages.motion(hub), pvp(hub), StudioPages.ui(hub), StudioPages.hud(hub), cosmetics(hub), music()));
+                StudioPages.motion(hub), pvp(hub), StudioPages.ui(hub), StudioPages.hud(hub), cosmetics(hub), music(), SoundEqPage.create()));
         return List.copyOf(pages);
     }
 

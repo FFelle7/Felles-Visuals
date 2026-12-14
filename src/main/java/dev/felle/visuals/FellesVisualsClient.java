@@ -82,6 +82,7 @@ public final class FellesVisualsClient implements ClientModInitializer {
                 "key.fellesvisuals.stretch", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), keyCategory));
         ClientTickEvents.END_CLIENT_TICK.register(dev.felle.visuals.lighting.SunShadows::tick);
         ClientTickEvents.END_CLIENT_TICK.register(dev.felle.visuals.weather.WeatherController::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(client -> dev.felle.visuals.audio.SoundEqEngine.tick());
         dev.felle.visuals.menu.MenuHooks.register();
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((level, chunk) ->
                 dev.felle.visuals.lighting.ColorLightField.queueChunk(level, chunk.getPos().x(), chunk.getPos().z()));

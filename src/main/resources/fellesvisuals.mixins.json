@@ -63,7 +63,10 @@
     "WeatherBiomeChangeMixin",
     "CreativeLabelMixin",
     "ChatShareLinkMixin",
-    "ChatShareClickMixin"
+    "ChatShareClickMixin",
+    "AudioLibraryMixin",
+    "AudioChannelMixin",
+    "AudioSoundEngineMixin"
   ],
   "injectors": {
     "defaultRequire": 1

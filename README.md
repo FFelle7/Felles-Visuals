@@ -41,7 +41,7 @@ Use JDK 25. Put these two compile dependencies in a local `libs/` directory. The
 .\gradlew.bat runClient
 ```
 
-On macOS or Linux use `./gradlew`. To play outside the development client, install Fabric Loader 0.20.1 and Fabric API 0.165.0+26.3, then put `build/libs/FellesVisuals-0.13.0.jar` in the instance’s `mods` directory. Press **K** or run `/fellesvisuals`. Start with **Custom Ground**, then open **Clouds & Weather**. Cosmetic sync stays off without a separate backend configuration.
+On macOS or Linux use `./gradlew`. To play outside the development client, install Fabric Loader 0.20.1 and Fabric API 0.165.0+26.3, then put `build/libs/FellesVisuals-0.13.0.jar` in the instance’s `mods` directory. Press **K** or run `/fellesvisuals`. Start with **Custom Ground**, then open **Clouds & Weather**, **Cosmetics**, or **Sound Equalizer** (live OpenAL Soft bass boost, presets, and optional 10-band EQ). Cosmetic sync stays off without a separate backend configuration.
 
 The build runs the behavioral checks and parses the sky shaders. A passing shader test still leaves driver behavior and the final picture to check in game.
 
