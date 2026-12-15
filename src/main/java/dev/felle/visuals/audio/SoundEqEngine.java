@@ -47,15 +47,15 @@ public final class SoundEqEngine {
         static Plan build(SoundEqConfig config) {
             if (!config.enabled || FELLES_AUDIO_LOADED) return DISABLED;
             float[] g = SoundEqMath.effectiveGains(config);
-            EqStage a = stage(g, 0);
-            EqStage b = stage(g, 1);
+            EqStage a = stage(g, 0, config);
+            EqStage b = stage(g, 1, config);
             boolean anyEq = a != null || b != null || Math.abs(config.preamp) >= SoundEqMath.FLAT_EPSILON_DB;
             if (!anyEq) return DISABLED;
             return new Plan(true, a, b, SoundEqMath.dbToLinear(Math.min(0f, config.preamp)), config.limiter);
         }
 
-        private static EqStage stage(float[] gains, int stageIndex) {
-            if (!SoundEqMath.stageActive(gains, stageIndex)) return null;
+        private static EqStage stage(float[] gains, int stageIndex, SoundEqConfig config) {
+            if (!SoundEqMath.needsStage(gains, stageIndex, config.preamp, config.limiter)) return null;
             float[] gain = new float[4], freq = new float[4], width = new float[4];
             for (int i = 0; i < SoundEqMath.BAND_COUNT; i++) {
                 SoundEqMath.Band band = SoundEqMath.BANDS[i];
@@ -246,9 +246,11 @@ public final class SoundEqEngine {
 
     public static void routeNew(int source) {
         if (FELLES_AUDIO_LOADED || source == 0) return;
-        SOURCES.add(source);
         synchronized (LOCK) {
-            if (efx) applyRoute(source);
+            if (!efx) return;
+            // Track live channels for a later enable, leaving their filters alone while bypassed.
+            SOURCES.add(source);
+            if (headSlot != 0) applyRoute(source);
         }
     }
 
@@ -259,7 +261,7 @@ public final class SoundEqEngine {
     // ------------------------------------------------------------------ EFX graph
 
     private static void applyLocked(Plan plan) {
-        if (!efx) return;
+        if (!efx || !plan.enabled() && headSlot == 0) return;
         AL10.alGetError();
         Set<Stage> used = Collections.newSetFromMap(new IdentityHashMap<>());
         List<Stage> chain = new ArrayList<>();

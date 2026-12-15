@@ -82,7 +82,7 @@ public final class CosmeticPipelines {
     public static void prepareAssets(net.minecraft.client.Minecraft client) {
         client.getTextureManager().getTexture(SELECTED_SETS);
         AuraPoseTexture.prepare();
-        CapeTiles.prepareBundled();
+        // Cape tiles load lazily on first Cape Library / worn-cape access to avoid decoding 59 capes at startup.
     }
 
     private CosmeticPipelines() {}

@@ -39,7 +39,7 @@ abstract class WeatherEffectRendererMixin {
 
     @Unique private boolean fellesvisuals$cullBehind;
     @Unique private double fellesvisuals$camX, fellesvisuals$camZ;
-    @Unique private float fellesvisuals$fwdX, fellesvisuals$fwdZ, fellesvisuals$behindCutoff;
+    @Unique private float fellesvisuals$fwdX, fellesvisuals$fwdZ, fellesvisuals$pitch, fellesvisuals$behindCutoff;
     @Unique private int fellesvisuals$snowRadius, fellesvisuals$rainRadius;
 
     @Inject(method = "extractRenderState", at = @At("HEAD"))
@@ -55,13 +55,9 @@ abstract class WeatherEffectRendererMixin {
             var cam = mc.gameRenderer.mainCamera();
             if (cam != null && Math.abs(cam.xRot()) < 55f) {
                 float yawRad = (float) Math.toRadians(cam.yRot());
-                float fx = -Mth.sin(yawRad);
-                float fz = Mth.cos(yawRad);
-                float slant = 0.9f; // conservative upper bound covering both rain and snow wind slant
-                float windIntoBack = (WeatherController.windX() * slant * fx + WeatherController.windZ() * slant * fz) * 24f;
-                this.fellesvisuals$fwdX = fx;
-                this.fellesvisuals$fwdZ = fz;
-                this.fellesvisuals$behindCutoff = -4.5f - Math.max(0f, windIntoBack);
+                this.fellesvisuals$fwdX = -Mth.sin(yawRad);
+                this.fellesvisuals$fwdZ = Mth.cos(yawRad);
+                this.fellesvisuals$pitch = cam.xRot();
                 this.fellesvisuals$cullBehind = true;
             }
         }
@@ -123,7 +119,12 @@ abstract class WeatherEffectRendererMixin {
         fellesvisuals$snowRadius = (Integer) vanilla;
         fellesvisuals$rainRadius = settings.premiumPrecipitation && !settings.weather.snowy()
                 ? Math.round(settings.rainDistance) : fellesvisuals$snowRadius;
-        return Math.max(fellesvisuals$rainRadius, fellesvisuals$snowRadius);
+        int radius = Math.max(fellesvisuals$rainRadius, fellesvisuals$snowRadius);
+        if (fellesvisuals$cullBehind) {
+            float windForward = WeatherController.windX() * fellesvisuals$fwdX + WeatherController.windZ() * fellesvisuals$fwdZ;
+            fellesvisuals$behindCutoff = PrecipitationBuilder.behindCutoff(radius, fellesvisuals$pitch, windForward, settings);
+        }
+        return radius;
     }
 
     @WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE",

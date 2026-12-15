@@ -77,10 +77,10 @@ public final class HudRuntime {
     }
 
     private static boolean replaced(HudProfile.Type type) {
-        if (hidden) return false;
+        if (hidden || !HudData.INSTANCE.live(Minecraft.getInstance().level)) return false;
         for (HudWidgetView view : views()) {
             HudProfile.Widget widget = view.widget;
-            if (widget.type == type && widget.visible && widget.replaceVanilla && !view.broken
+            if (widget.type == type && widget.visible && widget.replaceVanilla && !view.empty && !view.broken
                     && shows(widget.rule, HudData.INSTANCE)) return true;
         }
         return false;
@@ -161,17 +161,34 @@ public final class HudRuntime {
         return VIEWS;
     }
 
-    public static void tick(Minecraft client) {
-        if (profile().widgets.isEmpty()) return;
-        boolean editing = client.gui.screen() instanceof HudEditorScreen;
-        if ((!enabled() || client.player == null) && !editing) return;
+    private static HudData syncedData(Minecraft client) {
         HudData data = HudData.INSTANCE;
+        if (data.syncLevel(client.level)) VIEWS.clear();
+        return data;
+    }
+
+    /** A screen can draw before the next client tick, including with an empty HUD. */
+    public static void preparePreview(Minecraft client) {
+        HudData data = syncedData(client);
+        if (client.player == null || !data.live(client.level)) data.tick(client);
+    }
+
+    public static void tick(Minecraft client) {
+        HudData data = syncedData(client);
+        boolean editing = client.gui.screen() instanceof HudEditorScreen;
+        if (profile().widgets.isEmpty() || !editing && (!enabled() || hidden || client.player == null
+                || client.gui.hud.isHidden() || client.debugEntries.isOverlayVisible())) {
+            // Preview templates can exist even when no gameplay widget needs refreshing.
+            if (editing || client.gui.screen() instanceof HudStyleScreen) data.tick(client);
+            else data.suspend();
+            return;
+        }
         data.tick(client);
         for (HudWidgetView view : views()) refresh(client, data, view, editing);
     }
 
     static void refresh(Minecraft client, HudData data, HudWidgetView view, boolean editing) {
-        if (!view.widget.visible || view.broken) return;
+        if (!view.widget.visible || view.broken || !editing && !shows(view.widget.rule, data)) return;
         try {
             view.refresh(client, data, editing, profile().look(view.widget));
         } catch (RuntimeException error) {
@@ -182,7 +199,7 @@ public final class HudRuntime {
     public static void extract(GuiGraphicsExtractor g) {
         if (hidden || !enabled()) return;
         Minecraft client = Minecraft.getInstance();
-        if (client.player == null || client.gui.hud.isHidden() || client.gui.screen() instanceof HudEditorScreen
+        if (client.player == null || !HudData.INSTANCE.live(client.level) || client.gui.hud.isHidden() || client.gui.screen() instanceof HudEditorScreen
                 // Only the F3 screen itself: showDebugScreen() is also true while any debug entry is "always on" (F3+B hitboxes).
                 || client.debugEntries.isOverlayVisible()) return;
         HudData data = HudData.INSTANCE;

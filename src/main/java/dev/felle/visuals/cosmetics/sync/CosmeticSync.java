@@ -7,6 +7,8 @@ import com.google.gson.JsonObject;
 import dev.felle.visuals.FellesVisualsClient;
 import dev.felle.visuals.SkySettings;
 import dev.felle.visuals.cosmetics.CapeManager;
+import dev.felle.visuals.cosmetics.CosmeticCatalog;
+import dev.felle.visuals.cosmetics.CosmeticStyle;
 import dev.felle.visuals.cosmetics.hat.HatSettings;
 import dev.felle.visuals.cosmetics.hat.HatTransform;
 import dev.felle.visuals.cosmetics.hat.Hats;
@@ -16,6 +18,7 @@ import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -31,7 +34,7 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 
 /**
- * Lets players who all have this mod see each other's cosmetics. Your loadout (the cosmetic part of your settings,
+ * Lets players with the same authenticated sync provider see each other's cosmetics. Your loadout (the cosmetic part of your settings,
  * your hat, and a custom cape image by hash) is uploaded within half a second of a change. Every second and a half
  * the players around you are asked only when they last changed (a few bytes each), and a loadout is downloaded
  * again only when that time moved. Everything runs off the client thread; results are applied on it.
@@ -40,8 +43,6 @@ public final class CosmeticSync {
     private static final Logger LOGGER = Logger.getLogger("FellesVisuals");
     private static final Gson GSON = new Gson();
     private static final int VERSION = 1;
-    /** Settings fields that describe what you wear (the rest of your settings stay yours). */
-    private static final List<String> WORN_PREFIXES = List.of("cape", "wings", "bandana", "aura", "hide", "cosmetic", "cloth", "enableImperfection");
     private static final Set<String> CAPE_EXTENSIONS = Set.of(".png", ".gif", ".jpg", ".jpeg", ".bmp");
     private static final long MAX_FILE_BYTES = 8L * 1024 * 1024;
     private static final long ERROR_BACKOFF_MS = 30_000;
@@ -76,6 +77,7 @@ public final class CosmeticSync {
     private static final Set<Path> MARKED = ConcurrentHashMap.newKeySet();
     private static String lastSent, sending;
     private static boolean polling;
+    private static int refreshCursor;
     private static long backoffUntil;
     private static int ticks;
     private static Path hashedFile;
@@ -83,6 +85,11 @@ public final class CosmeticSync {
     private static String hashedValue;
 
     private CosmeticSync() {}
+
+    public static void onDisconnect() {
+        byEntity = Map.of();
+        if (BY_PLAYER.size() > 128) BY_PLAYER.clear();
+    }
 
     /** The synced loadout drawn on this state, or null (you, previews, players without the mod). */
     public static Remote forState(AvatarRenderState state) {
@@ -106,46 +113,66 @@ public final class CosmeticSync {
     public static void tick(Minecraft mc) {
         if (!loaded) {
             loaded = true;
-            client = SyncClient.get();
             pruneDownloads();
         }
-        if (client == null) return;
-        if (mc.level == null || mc.player == null) {
-            if (!BY_PLAYER.isEmpty()) BY_PLAYER.clear();
+        SyncClient current = SyncClient.get();
+        if (client != current) {
+            client = current;
+            BY_PLAYER.clear();
+            DOWNLOADING.clear();
             byEntity = Map.of();
-            lastSent = null;
+            lastSent = sending = null;
+            polling = false;
+            backoffUntil = 0;
+            refreshCursor = 0;
+        }
+        if (client == null) return;
+        ticks++;
+        if (mc.level.players().size() == 1 && mc.level.players().getFirst() == mc.player) {
+            byEntity = Map.of();
+            if (ticks % UPLOAD_CHECK_TICKS == 0 && sending == null && System.currentTimeMillis() >= backoffUntil) upload(client);
             return;
         }
-        ticks++;
         UUID self = mc.player.getUUID();
         Map<Integer, Remote> visible = new java.util.HashMap<>();
-        List<UUID> around = new ArrayList<>();
-        boolean newcomer = false;
+        boolean canPoll = !polling && System.currentTimeMillis() >= backoffUntil;
+        List<UUID> unseen = canPoll ? new ArrayList<>() : null;
         for (AbstractClientPlayer player : mc.level.players()) {
             UUID id = player.getUUID();
             if (id.equals(self)) continue;
             Entry entry = BY_PLAYER.get(id);
             if (entry != null && entry.remote != null) visible.put(player.getId(), entry.remote);
-            if (entry == null) newcomer = true;
-            if (around.size() < BATCH) around.add(id);
+            if (canPoll && entry == null && unseen.size() < BATCH) unseen.add(id);
         }
         byEntity = visible;
         if (System.currentTimeMillis() < backoffUntil) return;
-        if (ticks % UPLOAD_CHECK_TICKS == 0 && sending == null) upload(self);
-        // Someone who just came into view is asked about at once; everyone else on the regular beat.
-        if (!polling && !around.isEmpty() && (newcomer || ticks % POLL_TICKS == 0)) poll(around);
+        if (ticks % UPLOAD_CHECK_TICKS == 0 && sending == null) upload(client);
+        if (!canPoll) return;
+        if (!unseen.isEmpty()) {
+            poll(unseen);
+        } else if (ticks % POLL_TICKS == 0) {
+            // Rotate the starting index so the first fifty cannot starve the rest of a crowd.
+            var players = mc.level.players();
+            List<UUID> refresh = new ArrayList<>();
+            for (int i = 0; i < players.size() && refresh.size() < BATCH; i++) {
+                refreshCursor %= players.size();
+                UUID id = players.get(refreshCursor++).getUUID();
+                if (!id.equals(self)) refresh.add(id);
+            }
+            if (!refresh.isEmpty()) poll(refresh);
+        }
     }
 
     // ---- your loadout ----
 
-    private static void upload(UUID self) {
+    private static void upload(SyncClient session) {
         JsonObject data;
         Path capeFile;
         try {
             capeFile = customCape();
             data = ownLoadout(capeFile);
         } catch (RuntimeException | IOException error) {
-            LOGGER.log(Level.WARNING, "Cosmetics sync: could not build your loadout", error);
+            LOGGER.warning("Cosmetics sync: could not build your loadout");
             backoffUntil = System.currentTimeMillis() + ERROR_BACKOFF_MS;
             return;
         }
@@ -154,10 +181,11 @@ public final class CosmeticSync {
         sending = text;
         JsonObject cape = data.has("cape") ? data.getAsJsonObject("cape") : null;
         var step = cape == null ? java.util.concurrent.CompletableFuture.<Void>completedFuture(null)
-            : storeFile(cape.get("hash").getAsString(), capeFile);
-        step.thenCompose(done -> client.putLoadout(self, data)).whenComplete((ok, error) -> Minecraft.getInstance().execute(() -> {
+            : storeFile(session, cape.get("hash").getAsString(), capeFile);
+        step.thenCompose(done -> session.putLoadout(data)).whenComplete((ok, error) -> Minecraft.getInstance().execute(() -> {
+            if (session != client || !session.isActive()) return;
             if (error == null) lastSent = text;
-            else failed("upload your loadout", error);
+            else failed("upload your loadout");
             sending = null;
         }));
     }
@@ -165,11 +193,7 @@ public final class CosmeticSync {
     /** The cosmetic part of your settings, your hat, and your custom cape by hash. */
     private static JsonObject ownLoadout(Path capeFile) throws IOException {
         SkySettings own = FellesVisualsClient.settings();
-        JsonObject all = GSON.toJsonTree(own).getAsJsonObject(), worn = new JsonObject();
-        for (var field : all.entrySet())
-            if (WORN_PREFIXES.stream().anyMatch(field.getKey()::startsWith)) worn.add(field.getKey(), field.getValue());
-        JsonObject data = new JsonObject();
-        data.addProperty("v", VERSION);
+        JsonObject data = wornLoadout(own, Hats.settings(), capeFile != null);
         if (capeFile != null) {
             String name = capeFile.getFileName().toString();
             JsonObject cape = new JsonObject();
@@ -177,49 +201,118 @@ public final class CosmeticSync {
             cape.addProperty("ext", name.substring(name.lastIndexOf('.')).toLowerCase(Locale.ROOT));
             cape.addProperty("pixelation", CapeManager.pixelation(FellesVisualsClient.settings().capeName));
             data.add("cape", cape);
-            worn.addProperty("capeName", "");
         }
+        return data;
+    }
+
+    /** Only selected visible cosmetics, never paths, imported identifiers or saved color/transform maps. */
+    static JsonObject wornLoadout(SkySettings own, HatSettings hats, boolean customCape) {
+        JsonObject data = new JsonObject(), worn = new JsonObject();
+        data.addProperty("v", VERSION);
         data.add("settings", worn);
-        HatSettings hats = Hats.settings();
-        JsonObject hat = new JsonObject();
-        // Imported hat models stay on your own screen: only the built-in hats are synced.
-        hat.addProperty("enabled", hats.enabled && HatSettings.builtIn(hats.selected));
-        hat.addProperty("selected", hats.selected);
-        hat.addProperty("hideUnderHelmet", hats.hideUnderHelmet);
-        hat.addProperty("color", hats.color(hats.selected));
-        hat.add("transform", GSON.toJsonTree(hats.transform(hats.selected)));
-        data.add("hat", hat);
+        worn.addProperty("enableImperfection", own.enableImperfection);
+        if (own.wingsEnabled && !own.hideWings && CosmeticCatalog.selectableWing(own.wingsPattern)
+                && !CosmeticCatalog.concealedWing(own, own.wingsPattern)) {
+            worn.addProperty("wingsEnabled", true);
+            worn.addProperty("wingsPattern", own.wingsPattern);
+            worn.addProperty("wingsColor", own.wingsColor);
+            worn.addProperty("wingsAura", own.wingsAura);
+        }
+        if (own.bandanaEnabled && !own.hideHeadbands && CosmeticCatalog.selectableHeadband(own.bandanaPattern)
+                && !CosmeticCatalog.concealedSet(own, own.bandanaPattern)) {
+            worn.addProperty("bandanaEnabled", true);
+            worn.addProperty("bandanaPattern", own.bandanaPattern);
+            worn.addProperty("bandanaColor", own.bandanaColor);
+            worn.addProperty("bandanaAura", own.bandanaAura);
+        }
+        if (own.auraEnabled && !own.hideAuras) {
+            worn.addProperty("auraEnabled", true);
+            worn.addProperty("auraColor", own.auraColor);
+            worn.addProperty("auraColor2", own.auraColor2);
+            worn.addProperty("auraSize", own.auraSize);
+            worn.addProperty("auraIntensity", own.auraIntensity);
+            worn.addProperty("auraFlames", own.auraFlames);
+            worn.addProperty("auraLightning", own.auraLightning);
+            worn.addProperty("auraPulse", own.auraPulse);
+            worn.addProperty("auraEmbers", own.auraEmbers);
+            worn.addProperty("auraOrbit", own.auraOrbit);
+            worn.addProperty("auraGround", own.auraGround);
+        }
+        if (own.capeEnabled && !own.hideCapes && !CosmeticCatalog.concealedCape(own)) {
+            if (CosmeticStyle.exists(own.capeTheme) && CosmeticStyle.of(own.capeTheme).hasThemedCape()) {
+                worn.addProperty("capeTheme", own.capeTheme);
+                worn.addProperty("capeColor", own.capeColor);
+            } else if (own.capeTheme.isEmpty() && (CosmeticCatalog.bundledCapes().contains(own.capeName)
+                    || CosmeticCatalog.mojangCapes().contains(own.capeName))) {
+                worn.addProperty("capeName", own.capeName);
+            }
+            if (customCape || worn.has("capeTheme") || worn.has("capeName")) {
+                worn.addProperty("capeEnabled", true);
+                worn.addProperty("capeElytra", own.capeElytra);
+                worn.addProperty("capeAnimate", own.capeAnimate);
+                worn.addProperty("clothCape", own.clothCape);
+                worn.addProperty("clothSway", own.clothSway);
+                worn.addProperty("clothWeight", own.clothWeight);
+                worn.addProperty("clothStiffness", own.clothStiffness);
+                worn.addProperty("clothDamping", own.clothDamping);
+                worn.addProperty("clothTurnResponse", own.clothTurnResponse);
+                worn.addProperty("clothMovementResponse", own.clothMovementResponse);
+                worn.addProperty("clothWindResponse", own.clothWindResponse);
+            }
+        }
+        if (hats.enabled && !own.hideHats && HatSettings.builtIn(hats.selected) && !CosmeticCatalog.concealedHat(own, hats.selected)) {
+            JsonObject hat = new JsonObject();
+            hat.addProperty("enabled", true);
+            hat.addProperty("selected", hats.selected);
+            hat.addProperty("hideUnderHelmet", hats.hideUnderHelmet);
+            hat.addProperty("color", hats.color(hats.selected));
+            hat.add("transform", GSON.toJsonTree(hats.transform(hats.selected)));
+            data.add("hat", hat);
+        }
         return data;
     }
 
     /** Your selected cape image when it is one of your own files (bundled capes every copy already has). */
     private static Path customCape() throws IOException {
         SkySettings own = FellesVisualsClient.settings();
-        if (!own.capeEnabled || !own.capeTheme.isEmpty() || own.capeName.isEmpty() || CapeManager.isIncluded(own.capeName)) return null;
+        if (!own.capeEnabled || own.hideCapes || !own.capeTheme.isEmpty() || own.capeName.isEmpty()
+                || CosmeticCatalog.concealedCape(own) || CosmeticCatalog.retiredCapeFile(own.capeName)
+                || CapeManager.isIncluded(own.capeName) || own.capeName.matches(".*[/:\\\\].*")) return null;
         Path file = CapeManager.file(own.capeName);
         String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
         int dot = name.lastIndexOf('.');
-        if (dot < 0 || !CAPE_EXTENSIONS.contains(name.substring(dot)) || !Files.isRegularFile(file) || Files.size(file) > MAX_FILE_BYTES) return null;
+        if (dot < 0 || !CAPE_EXTENSIONS.contains(name.substring(dot)) || !Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                || Files.size(file) > MAX_FILE_BYTES) return null;
         return file;
     }
 
     /** Uploads the file unless the server has it; asked on every change, since the server drops unused files. */
-    private static java.util.concurrent.CompletableFuture<Void> storeFile(String hash, Path file) {
-        return client.hasFile(hash).thenCompose(present -> {
+    private static java.util.concurrent.CompletableFuture<Void> storeFile(SyncClient session, String hash, Path file) {
+        return session.hasFile(hash).thenCompose(present -> {
             if (present) return java.util.concurrent.CompletableFuture.<Void>completedFuture(null);
             try {
-                return client.putFile(hash, "cape", Files.readAllBytes(file));
+                byte[] bytes = readCape(file);
+                if (!sha256(bytes).equals(hash)) throw new IOException("Selected cape changed");
+                return session.putFile(hash, "cape", bytes);
             } catch (IOException error) {
                 throw new java.io.UncheckedIOException(error);
             }
         });
     }
 
+    private static byte[] readCape(Path file) throws IOException {
+        try (var stream = Files.newInputStream(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            byte[] bytes = stream.readNBytes((int) MAX_FILE_BYTES + 1);
+            if (bytes.length > MAX_FILE_BYTES) throw new IOException("Selected cape too large");
+            return bytes;
+        }
+    }
+
     /** SHA-256 of a file, remembered while the file is unchanged. */
     private static String hash(Path file) throws IOException {
         long size = Files.size(file), modified = Files.getLastModifiedTime(file).toMillis();
         if (file.equals(hashedFile) && size == hashedSize && modified == hashedModified) return hashedValue;
-        String value = sha256(Files.readAllBytes(file));
+        String value = sha256(readCape(file));
         hashedFile = file; hashedSize = size; hashedModified = modified; hashedValue = value;
         return value;
     }
@@ -234,48 +327,77 @@ public final class CosmeticSync {
 
     // ---- other players ----
 
+    record SyncRow(UUID id, String stamp, JsonObject data) {}
+    private record PollResult(Set<UUID> present, Set<UUID> changed, JsonArray rows, boolean complete) {}
+
+    static SyncRow readRow(JsonElement row, Collection<UUID> allowed, boolean withData) {
+        if (row == null || !row.isJsonObject()) return null;
+        JsonObject object = row.getAsJsonObject();
+        JsonElement id = object.get("uuid"), stamp = object.get("updated_at");
+        if (id == null || !id.isJsonPrimitive() || !id.getAsJsonPrimitive().isString()
+            || stamp == null || !stamp.isJsonPrimitive() || !stamp.getAsJsonPrimitive().isString()
+            || stamp.getAsString().isBlank()) return null;
+        UUID player;
+        try { player = UUID.fromString(id.getAsString()); }
+        catch (IllegalArgumentException invalid) { return null; }
+        if (!player.toString().equalsIgnoreCase(id.getAsString()) || !allowed.contains(player)) return null;
+        if (!withData) return new SyncRow(player, stamp.getAsString(), null);
+        JsonElement payload = object.get("data");
+        if (payload == null || !payload.isJsonObject()) return null;
+        JsonObject data = payload.getAsJsonObject();
+        if (!data.has("settings") || !data.get("settings").isJsonObject()
+            || data.has("hat") && !data.get("hat").isJsonObject()
+            || data.has("cape") && !data.get("cape").isJsonObject()) return null;
+        return new SyncRow(player, stamp.getAsString(), data);
+    }
+
     /** Asks when each player last changed, then downloads only the loadouts that changed. */
     private static void poll(List<UUID> players) {
+        SyncClient session = client;
         polling = true;
         List<UUID> asked = List.copyOf(players);
         // Marked as seen now, so a newcomer is not asked about again while this poll is out.
         for (UUID id : asked) BY_PLAYER.computeIfAbsent(id, key -> new Entry());
-        client.getStamps(asked).thenCompose(stamps -> {
-            List<UUID> changed = new ArrayList<>();
+        session.getStamps(asked).thenCompose(stamps -> {
+            Set<UUID> changed = new HashSet<>();
             Set<UUID> present = new HashSet<>();
+            boolean complete = true;
             for (JsonElement row : stamps) {
-                JsonObject object = row.getAsJsonObject();
-                UUID id = UUID.fromString(object.get("uuid").getAsString());
-                present.add(id);
-                Entry entry = BY_PLAYER.get(id);
-                String stamp = object.get("updated_at").getAsString();
-                if (entry == null || !stamp.equals(entry.stamp)) changed.add(id);
+                SyncRow stamp = readRow(row, asked, false);
+                if (stamp == null) { complete = false; continue; }
+                if (!present.add(stamp.id)) continue;
+                Entry entry = BY_PLAYER.get(stamp.id);
+                if (entry == null || !stamp.stamp.equals(entry.stamp)) changed.add(stamp.id);
             }
-            var rows = changed.isEmpty() ? java.util.concurrent.CompletableFuture.completedFuture(new JsonArray()) : client.getLoadouts(changed);
-            return rows.thenApply(loaded -> new Object[] {present, loaded});
+            boolean canRemoveMissing = complete;
+            var rows = changed.isEmpty() ? java.util.concurrent.CompletableFuture.completedFuture(new JsonArray()) : session.getLoadouts(Set.copyOf(changed));
+            return rows.thenApply(loaded -> new PollResult(present, changed, loaded, canRemoveMissing));
         }).whenComplete((result, error) -> Minecraft.getInstance().execute(() -> {
+            if (session != client || !session.isActive()) return;
             polling = false;
-            if (error != null) {
-                failed("fetch loadouts", error);
+            if (error != null || result.rows == null) {
+                failed("fetch loadouts");
                 return;
             }
-            @SuppressWarnings("unchecked") Set<UUID> present = (Set<UUID>) result[0];
-            for (JsonElement row : (JsonArray) result[1]) {
+            for (JsonElement row : result.rows) {
                 try {
-                    JsonObject object = row.getAsJsonObject();
-                    UUID id = UUID.fromString(object.get("uuid").getAsString());
-                    JsonObject data = object.getAsJsonObject("data");
-                    Entry entry = BY_PLAYER.computeIfAbsent(id, key -> new Entry());
-                    entry.stamp = object.get("updated_at").getAsString();
-                    entry.data = data;
-                    entry.remote = remote(data);
+                    SyncRow loaded = readRow(row, result.changed, true);
+                    if (loaded == null) continue;
+                    Remote parsed = remote(loaded.data);
+                    Entry entry = BY_PLAYER.get(loaded.id);
+                    if (entry == null) continue;
+                    entry.remote = parsed;
+                    entry.data = loaded.data;
+                    entry.stamp = loaded.stamp;
+                    result.changed.remove(loaded.id);
                 } catch (RuntimeException bad) {
-                    LOGGER.log(Level.FINE, "Cosmetics sync: skipped an unreadable loadout", bad);
+                    LOGGER.fine("Cosmetics sync: skipped an unreadable loadout");
                 }
             }
             // Players without the mod (or who took their loadout away) wear nothing synced.
+            if (!result.complete) return;
             for (UUID id : asked) {
-                if (present.contains(id)) continue;
+                if (result.present.contains(id)) continue;
                 Entry entry = BY_PLAYER.get(id);
                 if (entry != null) { entry.stamp = null; entry.data = null; entry.remote = null; }
             }
@@ -350,21 +472,30 @@ public final class CosmeticSync {
 
     private static void download(String hash, String ext) {
         if (!DOWNLOADING.add(hash)) return;
-        client.getFile(hash).thenAccept(bytes -> {
+        SyncClient session = client;
+        session.getFile(hash).thenAccept(bytes -> {
             if (bytes == null || bytes.length > MAX_FILE_BYTES || !sha256(bytes).equals(hash)) throw new IllegalStateException("cape " + hash + " missing or damaged");
             try {
                 Path target = CapeManager.folder().resolve(REMOTE_FOLDER).resolve(hash + ext);
                 Files.createDirectories(target.getParent());
-                Path partial = target.resolveSibling(hash + ext + ".part");
-                Files.write(partial, bytes);
-                Files.move(partial, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                Path partial = Files.createTempFile(target.getParent(), hash, ".part");
+                try {
+                    Files.write(partial, bytes);
+                    // Serialize only publication with session rotation, never the download or file write.
+                    synchronized (SyncClient.class) {
+                        if (session.isActive()) Files.move(partial, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    }
+                } finally {
+                    Files.deleteIfExists(partial);
+                }
             } catch (IOException error) {
                 throw new java.io.UncheckedIOException(error);
             }
         }).whenComplete((ok, error) -> Minecraft.getInstance().execute(() -> {
+            if (session != client || !session.isActive()) return;
             DOWNLOADING.remove(hash);
             if (error != null) {
-                failed("download a cape", error);
+                failed("download a cape");
                 // Download the loadout again on the next poll, which tries the cape again.
                 for (Entry entry : BY_PLAYER.values()) if (entry.data != null && entry.data.toString().contains(hash)) entry.stamp = null;
                 return;
@@ -376,9 +507,8 @@ public final class CosmeticSync {
         }));
     }
 
-    private static void failed(String what, Throwable error) {
-        Throwable cause = error instanceof java.util.concurrent.CompletionException && error.getCause() != null ? error.getCause() : error;
-        LOGGER.log(Level.WARNING, "Cosmetics sync: could not " + what + ": " + cause);
+    private static void failed(String what) {
+        LOGGER.warning("Cosmetics sync: could not " + what);
         backoffUntil = System.currentTimeMillis() + ERROR_BACKOFF_MS;
     }
 }

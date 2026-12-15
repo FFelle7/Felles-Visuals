@@ -19,6 +19,16 @@ public final class SoundEqTests {
         assert !SoundEqMath.stageActive(SoundEqMath.effectiveGains(flat), 0) : "Stage 0 skipped when flat";
         assert !SoundEqMath.stageActive(SoundEqMath.effectiveGains(flat), 1) : "Stage 1 skipped when flat";
 
+        float[] neutral = SoundEqMath.effectiveGains(flat);
+        assert !SoundEqMath.needsStage(neutral, 0, 0f, false) : "flat bypass";
+        assert !SoundEqMath.needsStage(neutral, 0, -0.01f, false) : "tiny cuts stay in the flat tolerance";
+        assert SoundEqMath.needsStage(neutral, 0, -6f, false) : "preamp-only attenuation needs a slot";
+        assert !SoundEqMath.needsStage(neutral, 1, -6f, false) : "one neutral slot suffices";
+        assert !SoundEqMath.needsStage(neutral, 0, -6f, true) : "the limiter can carry the attenuation";
+        neutral[1] = 3f;
+        assert !SoundEqMath.needsStage(neutral, 0, -6f, false) : "stage B already carries the preamp";
+        assert SoundEqMath.needsStage(neutral, 1, -6f, false) : "stage B retained";
+
         // Bass boost macro distributes across sub-bass (0.75) and bass (0.50) and clamps at +18 dB per band.
         flat.bassBoost = 12f;
         float[] boosted = SoundEqMath.effectiveGains(flat);

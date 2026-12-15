@@ -2,12 +2,10 @@ package dev.felle.visuals.uilab;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import dev.felle.visuals.SettingsFiles;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -129,6 +127,11 @@ public final class UiSettings {
         xpThickness = bound(xpThickness, 0.6f, 3f, 1f);
         if (surface == null) surface = Surface.GLASS;
         vanillaTint &= 0xFFFFFF;
+        // Migrating an old look serializes these fields into its first template.
+        opacity = bound(opacity, 0.3f, 1f, 0.75f);
+        roundness = bound(roundness, 2f, 10f, 6f);
+        containerOpacity = bound(containerOpacity, 0f, 1f, 1f);
+        containerSlots = bound(containerSlots, 0f, 3f, 1f);
         if (templates != null && templates.size() == 4 && !templates.contains(null)) {
             // The first four-template version: Midnight becomes Dark, Frost becomes Light, Clear stays, Ocean goes.
             var old = templates;
@@ -160,10 +163,6 @@ public final class UiSettings {
             templates.set(DARK, look());
             activeTemplate = DARK;
         }
-        opacity = bound(opacity, 0.3f, 1f, 0.75f);
-        roundness = bound(roundness, 2f, 10f, 6f);
-        containerOpacity = bound(containerOpacity, 0f, 1f, 1f);
-        containerSlots = bound(containerSlots, 0f, 3f, 1f);
     }
 
     private static float bound(float v, float min, float max, float fallback) { return Float.isFinite(v) ? Math.clamp(v, min, max) : fallback; }
@@ -348,16 +347,18 @@ public final class UiSettings {
     }
 
     public static UiSettings load(Path file) {
-        if (!Files.exists(file)) return fresh();
         try {
-            var json = com.google.gson.JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
-            UiSettings settings = GSON.fromJson(json, UiSettings.class);
-            if (settings != null && !json.has("hotbarLift") && settings.floatingHotbar) settings.hotbarLift = 5f;
-            if (settings == null) throw new JsonParseException("empty");
+            UiSettings settings = SettingsFiles.read(file, text -> {
+                var json = JsonParser.parseString(text).getAsJsonObject();
+                var decoded = GSON.fromJson(json, UiSettings.class);
+                if (!json.has("hotbarLift") && decoded.floatingHotbar) decoded.hotbarLift = 5f;
+                return decoded;
+            });
+            if (settings == null) return fresh();
             settings.normalize();
             return settings;
         } catch (IOException | RuntimeException error) {
-            LOGGER.log(Level.WARNING, "Could not read interface settings; using defaults: " + file, error);
+            LOGGER.warning("Could not read interface settings (" + error.getClass().getSimpleName() + "). Using defaults.");
             return fresh();
         }
     }
@@ -365,12 +366,8 @@ public final class UiSettings {
     public void save(Path file) {
         normalize();
         templates.set(activeTemplate, look());
-        Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
         try {
-            Path parent = file.toAbsolutePath().getParent();
-            if (parent != null) Files.createDirectories(parent);
-            Files.writeString(temporary, GSON.toJson(this) + System.lineSeparator(), StandardCharsets.UTF_8);
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+            SettingsFiles.write(file, GSON.toJson(this) + System.lineSeparator());
         } catch (IOException error) {
             LOGGER.log(Level.WARNING, "Could not save interface settings: " + file, error);
         }

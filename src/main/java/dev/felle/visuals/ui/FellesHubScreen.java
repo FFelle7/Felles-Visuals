@@ -28,9 +28,13 @@ import net.minecraft.network.chat.Component;
 public final class FellesHubScreen extends Screen {
     private enum Tab {
         MODULES("Modules", Glass.ICON_GRID), COSMETICS("Cosmetics", Glass.ICON_CAPE), SETTINGS("Settings", Glass.ICON_GEAR);
-        final String label;
+        final String label, prompt;
         final net.minecraft.resources.Identifier icon;
-        Tab(String label, net.minecraft.resources.Identifier icon) { this.label = label; this.icon = icon; }
+        Tab(String label, net.minecraft.resources.Identifier icon) {
+            this.label = label;
+            this.icon = icon;
+            this.prompt = "Search " + label.toLowerCase(Locale.ROOT) + "...";
+        }
     }
 
     static final int BRAND = 0x7FA8FF;
@@ -42,6 +46,11 @@ public final class FellesHubScreen extends Screen {
     private static String query = "";
     private final Map<Tab, String> tabQueries = new java.util.EnumMap<>(Tab.class);
     private boolean switchingSearch;
+    // Labels and descriptions stay fixed for this screen. Switch values and row visibility stay live.
+    private String matchedQuery;
+    private List<Integer> matchedPages;
+    private List<SettingHit> matchedSettings;
+    private int nextSearchPage = 1;
     private CosmeticsLibrary.Filter cosmeticsFilter = CosmeticsLibrary.Filter.CAPES;
     private CosmeticsLibrary.CapeSource capeSource = CosmeticsLibrary.CapeSource.ALL;
 
@@ -55,22 +64,24 @@ public final class FellesHubScreen extends Screen {
     private HubCategory category = HubCategory.ALL;
     private String requestedPage;
     private EditBox search;
-    private boolean swallowSlash;
+    private boolean swallowSlash, layoutReady, draggingScroll;
+    private float scrollGrab;
     private float open, viewFade = 1, scroll, scrollTarget, contentHeight, closeHover;
     private float tabX = Float.NaN, tabW;
     private final float[] tabHover = new float[Tab.values().length];
     private long lastFrame;
     private GlassControl dragging;
+    private int dragButton;
     private Hit playerPreviewBounds;
     private boolean draggingPlayerPreview;
-    private double playerPreviewLastX;
+    private double playerPreviewLastX, playerPreviewLastY;
     private ModuleCards cards;
     private final CosmeticsLibrary cosmeticsLibrary = new CosmeticsLibrary();
     private final List<Hit> hits = new ArrayList<>();
     private final List<Header> headers = new ArrayList<>();
     private final List<GlassControl> visibleControls = new ArrayList<>();
     private final List<GlassControl> pinnedControls = new ArrayList<>();
-    private List<Row> clothShortcuts = List.of();
+    private List<Row> clothShortcuts;
     private String hint = "";
     /** A row search jumped to: scrolled into view on the next frame, then highlighted for {@link #flash} seconds. */
     private Row pendingRow, flashRow;
@@ -95,17 +106,13 @@ public final class FellesHubScreen extends Screen {
     public static FellesHubScreen open(Screen parent) { return new FellesHubScreen(parent, null); }
 
     @Override protected void init() {
+        releaseDrag();
+        layoutReady = false;
+        lastFrame = 0;
         if (pages == null) {
             pages = HubPages.build(this);
-            settingsPage = SettingsPage.create();
             cards = new ModuleCards(pages.size());
             cosmeticsIndex = indexOf("cosmetics");
-            if (cosmeticsIndex >= 0) clothShortcuts = pages.get(cosmeticsIndex).sections().stream()
-                    .filter(section -> section.title().equals("Cloth")).flatMap(section -> section.rows().stream())
-                    .filter(row -> switch (row.label()) {
-                        case "Cloth cloak", "Fabric weight", "Stiffness", "Wind response" -> true;
-                        default -> false;
-                    }).toList();
             restore(requestedPage);
             requestedPage = null;
         }
@@ -152,12 +159,13 @@ public final class FellesHubScreen extends Screen {
 
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
         long now = System.nanoTime();
-        float dt = lastFrame == 0 ? 0 : Math.min(0.1f, (now - lastFrame) / 1e9f);
+        float dt = lastFrame == 0 ? 0 : Math.min(0.25f, (now - lastFrame) / 1e9f);
         lastFrame = now;
         open = HubLook.get().openingFade ? Glass.approach(open, 1f, dt, 12f) : 1f;
         viewFade = 1f;
         scroll = Glass.approach(scroll, scrollTarget, dt, 18f);
-        layout();
+        if (Math.abs(scroll - scrollTarget) < .05f) scroll = scrollTarget;
+        layout(dt);
         int accent = accent();
         hits.clear();
         pinnedControls.clear();
@@ -174,22 +182,29 @@ public final class FellesHubScreen extends Screen {
                 else drawGrid(view, mouseX, mouseY);
             }
             case COSMETICS -> drawCosmetics(base, mouseX, mouseY, dt);
-            case SETTINGS -> drawDetail(base, settingsPage, false, mouseX, mouseY, dt);
+            case SETTINGS -> drawDetail(base, settingsPage(), false, mouseX, mouseY, dt);
         }
+        layoutReady = true;
+        if (getFocused() instanceof EditBox box && !box.visible) setFocused(null);
         if (hint.isEmpty()) hint = cards.hint;
         drawHintBar(base);
         super.extractRenderState(g, mouseX, mouseY, a);
+    }
+
+    private HubPage settingsPage() {
+        if (settingsPage == null) settingsPage = SettingsPage.create();
+        return settingsPage;
     }
 
     private int accent() {
         return HubLook.get().accent(switch (tab) {
             case MODULES -> detail >= 0 ? pages.get(detail).accent() : BRAND;
             case COSMETICS -> cosmeticsIndex >= 0 ? pages.get(cosmeticsIndex).accent() : BRAND;
-            case SETTINGS -> settingsPage.accent();
+            case SETTINGS -> settingsPage().accent();
         });
     }
 
-    private void layout() {
+    private void layout(float dt) {
         float scale = HubLook.get().windowScale;
         float targetWidth = Math.clamp(width * .78f, 550, HubLook.BASE_WIDTH);
         float targetHeight = Math.clamp(height * .82f, 330, HubLook.BASE_HEIGHT);
@@ -285,9 +300,15 @@ public final class FellesHubScreen extends Screen {
         Glass.image(ui.g(), Glass.ICON_SEARCH, x + 7, y + 5, 8, 8, ui.c(UiContext.TEXT_DIM));
         search.setX(Math.round(x + 20));
         search.setY(Math.round(y + 5));
-        search.setWidth(Math.round(w - 24));
+        int fieldWidth = Math.max(1, Math.round(w - 24));
+        if (search.getWidth() != fieldWidth) search.setWidth(fieldWidth);
+        // The text itself still uses vanilla cursor placement. Icon and padding also focus it.
+        hits.add(new Hit(x, y, w, 18, () -> {
+            setFocused(search);
+            search.setFocused(true);
+        }));
         if (search.getValue().isEmpty() && !search.isFocused()) {
-            ui.text(ui.fit("Search " + tab.label.toLowerCase(Locale.ROOT) + "...", w - 24),
+            ui.text(font.width(tab.prompt) <= w - 24 ? tab.prompt : ui.fit("Search", w - 24),
                     x + 20, y + 5, UiContext.TEXT_DIM);
         }
         if (hitTest(ui.mouseX(), ui.mouseY(), x, y, w, 18))
@@ -315,12 +336,38 @@ public final class FellesHubScreen extends Screen {
 
     /** Module page indices in {@code group} whose name or settings match {@code text}. */
     private List<Integer> modules(HubCategory group, String text) {
+        // Show card matches on the first frame of a new query. Wait for a stable query before
+        // preparing settings, then append secondary matches without reordering the first cards.
+        if (!text.isEmpty() && text.equals(matchedQuery)
+                && (nextSearchPage >= pages.size() || !prepareSearch())) return new ArrayList<>(matchedPages);
+        boolean includeSettings = !text.isEmpty() && nextSearchPage >= pages.size();
         List<Integer> out = new ArrayList<>();
+        List<Integer> bySetting = includeSettings ? new ArrayList<>() : List.of();
         for (int i = 1; i < pages.size(); i++) {
             HubPage page = pages.get(i);
-            if (listed(i) && group.contains(page) && HubCategory.matches(page, text)) out.add(i);
+            if (!listed(i) || !group.contains(page)) continue;
+            if (HubCategory.matchesCard(page, text)) out.add(i);
+            else if (includeSettings && HubCategory.matchesSetting(page, text)) bySetting.add(i);
+        }
+        if (!text.isEmpty()) {
+            out.addAll(bySetting);
+            matchedQuery = text;
+            matchedPages = List.copyOf(out);
+            matchedSettings = includeSettings ? settingMatches(text) : List.of();
         }
         return out;
+    }
+
+    /** Prepare unopened pages in short batches only while a settings search is active. */
+    private boolean prepareSearch() {
+        long start = System.nanoTime();
+        while (nextSearchPage < pages.size()) {
+            int index = nextSearchPage++;
+            if (!listed(index) || pages.get(index).sectionsReady()) continue;
+            pages.get(index).prepareSections();
+            if (System.nanoTime() - start >= 1_000_000L) break;
+        }
+        return nextSearchPage >= pages.size();
     }
 
     /** Cosmetics has a tab of its own, so it is not also listed as a module. */
@@ -336,7 +383,8 @@ public final class FellesHubScreen extends Screen {
             int motion = shown.indexOf(indexOf("motion"));
             if (stretch >= 0 && motion >= 0) java.util.Collections.swap(shown, stretch, motion);
         }
-        List<SettingHit> settings = q.isEmpty() ? List.of() : settingMatches(q);
+        List<SettingHit> settings = q.isEmpty() ? List.of() : matchedSettings.stream()
+                .filter(SettingHit::visible).limit(40).toList();
         if (q.isEmpty()) viewTop = drawCategories(ui);
         else {
             ui.text(ui.fit(shown.size() + " modules / " + settings.size() + " settings", cw), cx, bodyTop + 4, UiContext.TEXT_DIM);
@@ -351,14 +399,22 @@ public final class FellesHubScreen extends Screen {
         if (!shown.isEmpty()) y += cards.draw(inner, pages, shown, cx, y, cw, viewTop, viewBottom) + 14;
         if (!settings.isEmpty()) y = drawSettingHits(inner, settings, y, mouseX, mouseY);
         contentHeight = y - start + 6;
-        if (shown.isEmpty() && settings.isEmpty()) ui.centered("Nothing matches \"" + q + "\"", cx + cw / 2, viewTop + 40, UiContext.TEXT_FAINT);
+        if (!q.isEmpty() && nextSearchPage < pages.size()) {
+            if (shown.isEmpty()) ui.centered("Searching settings…", cx + cw / 2, viewTop + 40, UiContext.TEXT_FAINT);
+            else if (hint.isEmpty()) hint = "Searching settings…";
+        } else if (shown.isEmpty() && settings.isEmpty()) {
+            String empty = q.isEmpty() ? "No modules match these filters" : "Nothing matches \"" + q + "\"";
+            ui.centered(ui.fit(empty, cw), cx + cw / 2, viewTop + 40, UiContext.TEXT_FAINT);
+        }
         ui.g().disableScissor();
         clampScroll();
         scrollFades(ui);
     }
 
     /** One setting found by search: which module, which group, which row. */
-    private record SettingHit(int page, Section section, Row row) {}
+    private record SettingHit(int page, Section section, Row row) {
+        boolean visible() { return section.enabled().getAsBoolean() && row.visible().getAsBoolean(); }
+    }
 
     /** Settings whose name (first) or description (after) contains {@code q}. */
     private List<SettingHit> settingMatches(String q) {
@@ -374,7 +430,7 @@ public final class FellesHubScreen extends Screen {
             }
         }
         byName.addAll(byHint);
-        return byName.size() > 40 ? byName.subList(0, 40) : byName;
+        return byName;
     }
 
     /** The "Settings" part of search results; a click opens the module at that setting. */
@@ -399,7 +455,8 @@ public final class FellesHubScreen extends Screen {
             Glass.image(ui.g(), page.icon(), cx + 10, ry + 4, 14, 14, ui.c(0xFF000000 | page.accent()));
             String path = page.title() + "  ›  " + hit.section().title();
             float pathW = Math.min(font.width(path), cw * 0.45f);
-            ui.text(ui.fit(hit.row().label(), cw - pathW - 60), cx + 32, ry + 7, UiContext.TEXT);
+            String label = hit.row().label().isBlank() ? hit.row().hint() : hit.row().label();
+            ui.text(ui.fit(label, cw - pathW - 60), cx + 32, ry + 7, UiContext.TEXT);
             ui.text(ui.fit(path, pathW), cx + cw - 26 - pathW, ry + 7, UiContext.TEXT_FAINT);
             Glass.image(ui.g(), Glass.ICON_RIGHT, cx + cw - 18, ry + 6, 9, 9, ui.c(over ? UiContext.TEXT : UiContext.TEXT_FAINT));
             float top = Math.max(ry, viewTop), bottom = Math.min(ry + rowH, viewBottom);
@@ -468,20 +525,9 @@ public final class FellesHubScreen extends Screen {
         float badgeW = font.width(caption) + 12;
         Glass.rect(base.g(), px + (pw - badgeW) / 2, bodyTop + 6, badgeW, 16, 5, base.c(0x530C121A));
         base.centered(caption, px + pw / 2, bodyTop + 10, UiContext.TEXT);
-        playerPreviewBounds = new Hit(px + 4, bodyTop + 23, pw - 8, Math.max(0, controlsY - bodyTop - 25), () -> {});
+        playerPreviewBounds = new Hit(px + 4, bodyTop + 23, pw - 8, Math.max(0, controlsY + 22 - bodyTop - 25), () -> {});
         if (playerPreviewBounds.h() >= 26)
-            cosmeticsLibrary.drawWornPreview(base, px + 4, bodyTop + 23, px + pw - 4, controlsY - 2);
-        float buttonW = (pw - 22) / 3;
-        boolean compact = buttonW < font.width("Freeze player") + 6;
-        cosmeticsButton(base, compact ? (look.spinPreviews ? "Freeze" : "Spin") : (look.spinPreviews ? "Freeze player" : "Spin player"),
-                px + 6, controlsY, buttonW, () -> { look.setSpinPreviews(!look.spinPreviews); HubLook.save(); });
-        cosmeticsButton(base, compact ? "Reset" : "Reset angle", px + 11 + buttonW, controlsY, buttonW,
-                () -> { look.resetPreviewAngle(); HubLook.save(); });
-        cosmeticsButton(base, compact ? "Flip" : "Flip view", px + 16 + buttonW * 2, controlsY, buttonW, () -> {
-            look.setSpinPreviews(false);
-            look.previewYaw = (look.previewYaw + 180f) % 360f;
-            HubLook.save();
-        });
+            cosmeticsLibrary.drawWornPreview(base, px + 4, bodyTop + 23, px + pw - 4, controlsY + 20);
         float rowY = controlsY + 24;
         Glass.rect(base.g(), px + 6, rowY - 3, pw - 12, 1f / Glass.scale(), 0, base.c(0x30FFFFFF));
         base.text(base.fit("Tiles per row: " + look.cosmeticsPerRow, pw - 52), px + 7, rowY + 5, UiContext.TEXT_DIM);
@@ -492,7 +538,7 @@ public final class FellesHubScreen extends Screen {
             look.cosmeticsPerRow = Math.min(8, look.cosmeticsPerRow + 1); HubLook.save();
         });
         if (playerPreviewBounds.contains(mouseX, mouseY))
-            hint = look.spinPreviews ? "Freeze the preview to rotate the player by dragging." : "Drag to rotate the player.";
+            hint = "Hold and drag in any direction to rotate the player.";
         if (hitTest(mouseX, mouseY, px, bodyTop + 5, pw, 18)) hint = equipped;
         viewTop = bodyTop;
         if (cosmeticsFilter == CosmeticsLibrary.Filter.CAPES) {
@@ -509,6 +555,14 @@ public final class FellesHubScreen extends Screen {
             viewTop += 21;
         }
         viewBottom = bodyBottom;
+        if (clothShortcuts == null) {
+            clothShortcuts = cosmeticsIndex < 0 ? List.of() : pages.get(cosmeticsIndex).sections().stream()
+                    .filter(section -> section.title().equals("Cloth")).flatMap(section -> section.rows().stream())
+                    .filter(row -> switch (row.label()) {
+                        case "Cloth cloak", "Fabric weight", "Stiffness", "Wind response" -> true;
+                        default -> false;
+                    }).toList();
+        }
         boolean showCloth = cosmeticsFilter == CosmeticsLibrary.Filter.CAPES && !FellesVisualsClient.settings().hideCapes
                 && !clothShortcuts.isEmpty() && cw >= 300 && viewBottom - viewTop >= 150 && search.getValue().isBlank();
         if (showCloth) viewBottom -= 47;
@@ -621,10 +675,11 @@ public final class FellesHubScreen extends Screen {
             if (fullWidth) java.util.Arrays.fill(columnY, y + cardH + 10);
             else columnY[column] = y + cardH + 10;
             y += 8;
-            boolean headerOver = inView && mouseX >= left && mouseX < left + width && mouseY >= y - 2 && mouseY < y + 11;
-            ui.text((folded ? "+  " : "-  ") + section.title().toUpperCase(Locale.ROOT), left + 4, y, headerOver ? UiContext.TEXT_DIM : UiContext.TEXT_FAINT);
+            boolean headerOver = inView && mouseX >= left && mouseX < left + width && mouseY >= y - 3 && mouseY < y + 11;
+            String heading = (folded ? "+  " : "-  ") + section.title().toUpperCase(Locale.ROOT);
+            ui.text(ui.fit(heading, width - (section.toggle() == null ? 8 : 40)), left + 4, y, headerOver ? UiContext.TEXT_DIM : UiContext.TEXT_FAINT);
             if (section.toggle() != null) section.toggle().at(left + width - 32, y - 3, 26, 14).render(ui);
-            headers.add(new Header(section, left, y - 2, width));
+            headers.add(new Header(section, left, y - 3, width));
             if (headerOver && section.toggle() != null && section.toggle().contains(mouseX, mouseY)) hint = "Turn " + section.title().toLowerCase(Locale.ROOT) + " on or off.";
             else if (headerOver) hint = folded ? "Click to show these settings." : "Click to fold these settings away.";
             if (folded) continue;
@@ -638,6 +693,9 @@ public final class FellesHubScreen extends Screen {
                     scroll = scrollTarget = Math.max(0, ry - (viewTop - scroll) - 40);
                     pendingRow = null;
                 }
+                // Long pages such as key bindings have hundreds of rows. Only paint and register
+                // controls inside the scissor, but still measure every row for jumps and scrolling.
+                if (ry + rh <= viewTop || ry >= viewBottom) continue;
                 if (row == flashRow && flash > 0) {
                     flash -= dt;
                     float pulse = Math.min(1, flash) * (0.6f + 0.4f * (float) Math.sin(flash * 9));
@@ -673,12 +731,44 @@ public final class FellesHubScreen extends Screen {
     }
 
     private void clampScroll() {
-        float max = Math.max(0, contentHeight - (viewBottom - viewTop));
+        float max = maxScroll();
         scrollTarget = Math.clamp(scrollTarget, 0, max);
         scroll = Math.clamp(scroll, 0, max);
+        if (max == 0) draggingScroll = false;
+    }
+
+    private float maxScroll() {
+        return Math.max(0, contentHeight - (viewBottom - viewTop));
+    }
+
+    private float thumbHeight() {
+        float span = viewBottom - viewTop;
+        return Math.max(12, span * span / contentHeight);
+    }
+
+    private boolean overScrollbar(double x, double y) {
+        return maxScroll() > 0 && viewBottom - viewTop > 12
+                && hitTest(x, y, cx + cw, viewTop, 8, viewBottom - viewTop);
+    }
+
+    private float thumbTop() {
+        return viewTop + scroll / maxScroll() * (viewBottom - viewTop - thumbHeight());
+    }
+
+    private void dragScrollbar(double mouseY) {
+        float travel = viewBottom - viewTop - thumbHeight();
+        if (travel > 0) {
+            float fraction = Math.clamp(((float) mouseY - viewTop - scrollGrab) / travel, 0f, 1f);
+            scroll = scrollTarget = fraction * maxScroll();
+        }
     }
 
     private void scrollFades(UiContext ui) {
+        if (maxScroll() > 0 && viewBottom - viewTop > 12) {
+            boolean hover = draggingScroll || overScrollbar(ui.mouseX(), ui.mouseY());
+            Glass.rect(ui.g(), cx + cw + 3, viewTop, 3, viewBottom - viewTop, 1, ui.c(0x15FFFFFF));
+            Glass.rect(ui.g(), cx + cw + 3, thumbTop(), 3, thumbHeight(), 1, ui.c(hover ? 0xC0FFFFFF : 0x70FFFFFF));
+        }
         if (scroll > 1) ui.g().fillGradient(Math.round(cx - 6), Math.round(viewTop), Math.round(cx + cw + 6), Math.round(viewTop + 10), ui.c(0x400A0C14), 0);
         if (contentHeight - scroll > viewBottom - viewTop + 1)
             ui.g().fillGradient(Math.round(cx - 6), Math.round(viewBottom - 10), Math.round(cx + cw + 6), Math.round(viewBottom), 0, ui.c(0x400A0C14));
@@ -745,7 +835,7 @@ public final class FellesHubScreen extends Screen {
         if (switchingSearch) return;
         if (tab != Tab.MODULES) {
             tabQueries.put(tab, value);
-            scroll = scrollTarget = 0;
+            resetResults();
             return;
         }
         if (value.equals(query)) return;
@@ -756,10 +846,17 @@ public final class FellesHubScreen extends Screen {
             detail = -1;
             changedView();
         }
+        resetResults();
+    }
+
+    private void resetResults() {
+        layoutReady = false;
         scroll = scrollTarget = 0;
     }
 
     private void changedView() {
+        releaseDrag();
+        layoutReady = false;
         viewFade = 0;
         pendingRow = null;
         scroll = scrollTarget = SCROLL.getOrDefault(viewKey(), 0f);
@@ -780,6 +877,12 @@ public final class FellesHubScreen extends Screen {
     // ------------------------------------------------------------------ input
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (!layoutReady) return false;
+        if (draggingScroll || draggingPlayerPreview || dragging != null) {
+            if (event.button() != dragButton) return false;
+            releaseDrag(); // The previous release may have happened outside the window.
+        }
+        dragButton = event.button();
         double mx = event.x(), my = event.y();
         if (search.visible && search.isMouseOver(mx, my)) return super.mouseClicked(event, doubleClick);
         if (search.isFocused()) {
@@ -788,13 +891,21 @@ public final class FellesHubScreen extends Screen {
         }
         if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) return cosmeticsPress(mx, my, true);
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return super.mouseClicked(event, doubleClick);
+        if (overScrollbar(mx, my)) {
+            float offset = (float) my - thumbTop();
+            scrollGrab = offset >= 0 && offset < thumbHeight() ? offset : thumbHeight() / 2;
+            draggingScroll = true;
+            dragScrollbar(my);
+            return true;
+        }
         for (Hit hit : hits) {
             if (hit.contains(mx, my)) { hit.action().run(); return true; }
         }
-        if (tab == Tab.COSMETICS && playerPreviewBounds != null && playerPreviewBounds.contains(mx, my)
-                && !HubLook.get().spinPreviews) {
+        if (tab == Tab.COSMETICS && playerPreviewBounds != null && playerPreviewBounds.contains(mx, my)) {
+            HubLook.get().beginGrab();
             draggingPlayerPreview = true;
             playerPreviewLastX = mx;
+            playerPreviewLastY = my;
             return true;
         }
         if (my < viewTop || my >= viewBottom) return pressControl(pinnedControls, mx, my) || headerMaster(mx, my);
@@ -809,7 +920,7 @@ public final class FellesHubScreen extends Screen {
         if (current == null) return false;
         if (cosmeticsPress(mx, my, false)) return true;
         for (Header header : headers) {
-            if (mx < header.x() || mx >= header.x() + header.w() || my < header.y() || my >= header.y() + 13) continue;
+            if (mx < header.x() || mx >= header.x() + header.w() || my < header.y() || my >= header.y() + 14) continue;
             Section section = header.section();
             if (section.toggle() != null && section.toggle().contains(mx, my)) return section.toggle().mouseClicked(mx, my);
             HubUiState.toggle(current.id(), section.title());
@@ -821,7 +932,8 @@ public final class FellesHubScreen extends Screen {
     private boolean pressControl(List<GlassControl> controls, double mx, double my) {
         for (GlassControl control : controls) {
             if (control.contains(mx, my) && control.mouseClicked(mx, my)) {
-                dragging = control;
+                if (layoutReady) dragging = control;
+                else control.mouseReleased();
                 return true;
             }
         }
@@ -839,15 +951,19 @@ public final class FellesHubScreen extends Screen {
         return switch (tab) {
             case MODULES -> detail >= 0 ? pages.get(detail) : null;
             case COSMETICS -> cosmeticsIndex >= 0 ? pages.get(cosmeticsIndex) : null;
-            case SETTINGS -> settingsPage;
+            case SETTINGS -> settingsPage();
         };
     }
 
     @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (event.button() != dragButton) return false;
+        if (draggingScroll) { dragScrollbar(event.y()); return true; }
         if (draggingPlayerPreview) {
             HubLook look = HubLook.get();
-            look.previewYaw = (float) ((look.previewYaw + (event.x() - playerPreviewLastX) * 1.6) % 360 + 360) % 360;
+            look.previewYaw = (float) ((look.previewYaw - (event.x() - playerPreviewLastX) * 1.4) % 360 + 360) % 360;
+            look.previewPitch = Math.clamp(look.previewPitch + (float) ((event.y() - playerPreviewLastY) * 1.0), -60f, 60f);
             playerPreviewLastX = event.x();
+            playerPreviewLastY = event.y();
             return true;
         }
         if (dragging != null) { dragging.mouseDragged(event.x(), event.y()); return true; }
@@ -855,14 +971,20 @@ public final class FellesHubScreen extends Screen {
     }
 
     @Override public boolean mouseReleased(MouseButtonEvent event) {
-        if (draggingPlayerPreview) { draggingPlayerPreview = false; HubLook.save(); return true; }
+        return (event.button() == dragButton && releaseDrag()) || super.mouseReleased(event);
+    }
+
+    private boolean releaseDrag() {
+        if (draggingScroll) { draggingScroll = false; return true; }
+        if (draggingPlayerPreview) { draggingPlayerPreview = false; HubLook.get().endGrab(); HubLook.save(); return true; }
         if (dragging != null) { dragging.mouseReleased(); dragging = null; return true; }
-        return super.mouseReleased(event);
+        return false;
     }
 
     @Override public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
-        if (x >= cx - 6 && x < cx + cw + 6 && y >= viewTop && y < viewBottom) {
-            scrollTarget = Math.clamp(scrollTarget - (float) scrollY * 30, 0, Math.max(0, contentHeight - (viewBottom - viewTop)));
+        if (draggingScroll || draggingPlayerPreview || dragging != null) return true;
+        if (layoutReady && scrollY != 0 && x >= cx - 6 && x < cx + cw + 8 && y >= viewTop && y < viewBottom) {
+            scrollTarget = Math.clamp(scrollTarget - (float) scrollY * 30, 0, maxScroll());
             return true;
         }
         return super.mouseScrolled(x, y, scrollX, scrollY);
@@ -928,6 +1050,10 @@ public final class FellesHubScreen extends Screen {
      * module page i + 1) or "master" from the last frame; used by the in-game smoke test.
      */
     public double[] pointFor(String element) {
+        if (element.equals("scrollbar")) {
+            if (maxScroll() <= 0 || viewBottom - viewTop <= 12) return new double[] {0, 0};
+            return new double[] {cx + cw + 4, thumbTop() + thumbHeight() / 2};
+        }
         if (element.equals("master")) {
             GlassControl master = detailPage() != null ? detailPage().master() : null;
             return master == null ? new double[] {0, 0} : new double[] {master.x + master.w / 2, master.y + master.h / 2};
@@ -958,7 +1084,7 @@ public final class FellesHubScreen extends Screen {
         minecraft.gui.setScreen(parent);
     }
 
-    @Override public void removed() { remember(); save(); CosmeticsLibrary.release(); }
+    @Override public void removed() { remember(); releaseDrag(); layoutReady = false; save(); CosmeticsLibrary.release(); }
 
     @Override public boolean isPauseScreen() { return false; }
 

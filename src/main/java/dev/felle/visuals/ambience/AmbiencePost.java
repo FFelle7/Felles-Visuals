@@ -15,6 +15,7 @@ import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import dev.felle.visuals.motion.MotionBlur;
 import java.nio.ByteBuffer;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
@@ -69,6 +70,13 @@ public final class AmbiencePost {
         public float liftR, liftG, liftB, mist, mistR = 1, mistG = 1, mistB = 1;
         /** 0: heat haze weighted to the ground near you; 1: only a thin band of distant pixels at the horizon. */
         public float heatBand;
+
+        /** Clear just the tick-owned effects. Motion is populated separately at render time. */
+        public void clearGrade() {
+            tintR = tintG = tintB = saturation = contrast = mistR = mistG = mistB = 1f;
+            heat = heatBand = vignette = strength = glow = wobble = bloom = 0f;
+            liftR = liftG = liftB = mist = 0f;
+        }
     }
 
     public static final Look TARGET = new Look();
@@ -79,7 +87,6 @@ public final class AmbiencePost {
     private static GpuTextureView view, bloomViewA, bloomViewB, historyViewA, historyViewB;
     private static boolean historyValid;
     private static int width, height, bloomWidth, bloomHeight;
-    private static boolean failed;
     private static long lastNanos;
     private static final org.joml.Matrix4f currViewProj = new org.joml.Matrix4f();
     private static final org.joml.Matrix4f invCurrViewProj = new org.joml.Matrix4f();
@@ -94,6 +101,21 @@ public final class AmbiencePost {
     }
 
     private AmbiencePost() {}
+
+    static void resetLevelLook() {
+        TARGET.clearGrade();
+        current.clearGrade();
+    }
+
+    /** There may be no next world frame after disconnect. Drop both level references here. */
+    public static void reset() {
+        if (lastNanos != 0) MotionBlur.reset();
+        lastNanos = 0;
+        prevCamLevel = null;
+        hasPrevViewProj = reprojectValid = false;
+        release();
+        if (uniforms != null) { uniforms.close(); uniforms = null; }
+    }
 
     public static void render() {
         render(null);
@@ -118,9 +140,22 @@ public final class AmbiencePost {
         current.mist += (TARGET.mist - current.mist) * k;
         current.mistR += (TARGET.mistR - current.mistR) * k; current.mistG += (TARGET.mistG - current.mistG) * k; current.mistB += (TARGET.mistB - current.mistB) * k;
         current.heatBand += (TARGET.heatBand - current.heatBand) * k;
-        updateView();
-        dev.felle.visuals.motion.MotionBlur.update(current, dt);
-        updateReprojection(context);
+        var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+        // A resize can happen while motion is idle. No later draw may need the old buffers.
+        if (texture != null && (width != target.width || height != target.height)) release();
+        if (target.width < 1 || target.height < 1) {
+            reset();
+            return;
+        }
+        MotionBlur.update(current, dt);
+        boolean inLevel = Minecraft.getInstance().level != null;
+        // Hold history across still frames, but not after switching to Streak or disabling blur.
+        if (historyA != null && (!inLevel || !MotionBlur.usesHistory(MotionBlur.CONFIG))) releaseHistory();
+        if (inLevel && MotionBlur.usesReprojection(MotionBlur.CONFIG)) updateReprojection(context);
+        else {
+            hasPrevViewProj = reprojectValid = false;
+            prevCamLevel = null;
+        }
         if (current.temporalMix <= 0.00001f) historyValid = false;
         var hdr = dev.felle.visuals.hdr.HdrSettings.CONFIG;
         boolean hdrActive = hdr.enabled && Minecraft.getInstance().level != null;
@@ -128,40 +163,39 @@ public final class AmbiencePost {
         boolean motionActive = current.temporalMix >= 0.00001f || Math.abs(current.motionX) >= 0.00001f
             || Math.abs(current.motionY) >= 0.00001f || current.motionRadial >= 0.00001f
             || (reprojectValid && current.depthShutterScale > 0.0001f);
-        if (failed || (current.strength < 0.005f && current.heat < 0.0002f && current.wobble < 0.00005f && !bloom && !hdrActive && !motionActive)) return;
-        var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
-        if (target.width < 1 || target.height < 1) return;
+        if (!bloom && bloomA != null) releaseBloom();
+        if (current.strength < 0.005f && current.heat < 0.0002f && current.wobble < 0.00005f && !bloom && !hdrActive && !motionActive) {
+            if ((!inLevel || !MotionBlur.CONFIG.enabled) && texture != null) release();
+            return;
+        }
+        updateView();
         GpuTextureView depthView = target.getDepthTextureView();
         if (depthView == null) reprojectValid = false;
         try {
             CompiledRenderPipeline pipeline = RenderSystem.getCompiledPipeline(PIPELINE);
             prepare(target.width, target.height);
+            if (bloom) ensureBloom();
             if (uniforms == null) uniforms = new DynamicGpuDataStorageMapped<>("FellesVisuals ambience post", 256, GpuBuffer.USAGE_UNIFORM, 8);
-            float time = (now % 1_000_000_000_000L) / 1e9f;
+            float time = (float) dev.felle.visuals.WorldEffectClock.seconds(now);
             var encoder = RenderSystem.getDevice().createCommandEncoder();
-            GpuTextureView boundDepth = depthView != null ? depthView : bloomViewA;
-            draw(encoder, pipeline, 0, target.getColorTextureView(), bloomViewA, boundDepth, view, COPY, width, height, time, 1f);
+            draw(encoder, pipeline, 0, target.getColorTextureView(), bloomViewA, depthView, view, COPY, width, height, time, 1f);
             GpuTextureView compositeInput = view;
             if (current.temporalMix > 0.00001f) {
                 ensureHistory(width, height);
                 // An exponential shutter uses actual elapsed seconds, not a fixed per-frame blend.
-                draw(encoder, RenderSystem.getCompiledPipeline(HISTORY_PIPELINE), 7, view, historyValid ? historyViewA : view, boundDepth, historyViewB, 5, width, height, time, 1f);
+                draw(encoder, RenderSystem.getCompiledPipeline(HISTORY_PIPELINE), 7, view, historyValid ? historyViewA : view, depthView, historyViewB, 5, width, height, time, 1f);
                 GpuTexture t = historyA; historyA = historyB; historyB = t;
                 GpuTextureView v = historyViewA; historyViewA = historyViewB; historyViewB = v;
                 historyValid = true;
                 compositeInput = historyViewA;
             } else historyValid = false;
             if (bloom) {
-                draw(encoder, pipeline, 1, view, bloomViewB, boundDepth, bloomViewA, BRIGHT, bloomWidth, bloomHeight, time, 1f);
+                draw(encoder, pipeline, 1, view, bloomViewB, depthView, bloomViewA, BRIGHT, bloomWidth, bloomHeight, time, 1f);
                 // One slightly wider blur keeps a soft halo while avoiding two additional GPU passes.
-                draw(encoder, pipeline, 2, bloomViewA, view, boundDepth, bloomViewB, BLUR_X, bloomWidth, bloomHeight, time, 1.8f);
-                draw(encoder, pipeline, 3, bloomViewB, view, boundDepth, bloomViewA, BLUR_Y, bloomWidth, bloomHeight, time, 1.8f);
+                draw(encoder, pipeline, 2, bloomViewA, view, depthView, bloomViewB, BLUR_X, bloomWidth, bloomHeight, time, 1.8f);
+                draw(encoder, pipeline, 3, bloomViewB, view, depthView, bloomViewA, BLUR_Y, bloomWidth, bloomHeight, time, 1.8f);
             }
-            draw(encoder, pipeline, 6, compositeInput, bloomViewA, boundDepth, target.getColorTextureView(), COMPOSITE, width, height, time, bloom ? 1f : 0f);
-        } catch (RuntimeException error) {
-            failed = true;
-            release();
-            org.slf4j.LoggerFactory.getLogger("FellesVisuals").error("Ambience post effects disabled after an error", error);
+            draw(encoder, pipeline, 6, compositeInput, bloomViewA, depthView, target.getColorTextureView(), COMPOSITE, width, height, time, bloom ? 1f : 0f);
         } finally {
             if (uniforms != null) uniforms.endFrame();
         }
@@ -172,11 +206,10 @@ public final class AmbiencePost {
 
     private static void updateView() {
         var client = Minecraft.getInstance();
-        var player = client.player;
-        if (player == null) return;
+        var camera = client.gameRenderer.mainCamera();
         viewScale = 2f * (float) Math.tan(Math.toRadians(client.options.fov().get()) * 0.5);
-        horizonY = Math.clamp(0.5f + (float) Math.tan(Math.toRadians(Math.clamp(player.getXRot(), -89f, 89f))) / viewScale, -2f, 3f);
-        heading = (float) Math.toRadians(player.getYRot());
+        horizonY = Math.clamp(0.5f + (float) Math.tan(Math.toRadians(Math.clamp(camera.xRot(), -89f, 89f))) / viewScale, -2f, 3f);
+        heading = (float) Math.toRadians(camera.yRot());
     }
 
     private static void updateReprojection(net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext context) {
@@ -199,9 +232,9 @@ public final class AmbiencePost {
             || Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 8.0;
         if (!jumped && current.depthShutterScale > 0.0001f) {
             invCurrViewProj.set(currViewProj).invert();
-            if (Float.isFinite(invCurrViewProj.m00()) && Float.isFinite(invCurrViewProj.m33())) {
+            if (invCurrViewProj.isFinite()) {
                 reprojectMat.set(prevViewProj).translate((float) dx, (float) dy, (float) dz).mul(invCurrViewProj);
-                reprojectValid = true;
+                reprojectValid = reprojectMat.isFinite();
             }
         }
         prevViewProj.set(currViewProj);
@@ -220,8 +253,9 @@ public final class AmbiencePost {
         try (var pass = encoder.createRenderPass(() -> "FellesVisuals ambience post", output, Optional.empty())) {
             pass.setPipeline(pipeline);
             pass.setUniform("Scene", input, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-            pass.setUniform("BloomTex", bloomInput, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-            pass.setUniform("SceneDepth", depthInput, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+            // Inactive samplers still need a valid binding. The source never aliases the render attachment.
+            pass.setUniform("BloomTex", bloomInput != null ? bloomInput : input, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+            pass.setUniform("SceneDepth", depthInput != null ? depthInput : input, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
             pass.setUniform("AmbienceData", buffer);
             pass.draw(3, 1, 0, 0);
         }
@@ -236,11 +270,16 @@ public final class AmbiencePost {
         int usage = GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING;
         texture = device.createTexture("FellesVisuals ambience scene", usage, GpuFormat.RGBA8_UNORM, w, h, 1, 1);
         view = device.createTextureView(texture);
+    }
+
+    private static void ensureBloom() {
+        if (bloomA != null) return;
+        var device = RenderSystem.getDevice();
+        int usage = GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING;
         bloomA = device.createTexture("FellesVisuals bloom A", usage, GpuFormat.RGBA8_UNORM, bloomWidth, bloomHeight, 1, 1);
         bloomViewA = device.createTextureView(bloomA);
         bloomB = device.createTexture("FellesVisuals bloom B", usage, GpuFormat.RGBA8_UNORM, bloomWidth, bloomHeight, 1, 1);
         bloomViewB = device.createTextureView(bloomB);
-        historyValid = false;
     }
 
     private static void ensureHistory(int w, int h) {
@@ -254,14 +293,22 @@ public final class AmbiencePost {
         historyValid = false;
     }
 
-    private static void release() {
+    private static void releaseHistory() {
         historyValid = false;
         if (historyViewA != null) { historyViewA.close(); historyViewA = null; }
         if (historyViewB != null) { historyViewB.close(); historyViewB = null; }
         if (historyA != null) { historyA.close(); historyA = null; }
         if (historyB != null) { historyB.close(); historyB = null; }
+    }
+
+    private static void release() {
+        releaseHistory();
+        releaseBloom();
         if (view != null) { view.close(); view = null; }
         if (texture != null) { texture.close(); texture = null; }
+    }
+
+    private static void releaseBloom() {
         if (bloomViewA != null) { bloomViewA.close(); bloomViewA = null; }
         if (bloomA != null) { bloomA.close(); bloomA = null; }
         if (bloomViewB != null) { bloomViewB.close(); bloomViewB = null; }

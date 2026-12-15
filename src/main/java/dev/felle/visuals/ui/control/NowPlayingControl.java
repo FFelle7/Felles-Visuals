@@ -16,6 +16,11 @@ public final class NowPlayingControl extends GlassControl {
         Glass.gradient(ui.g(), x, y + 5, 48, 48, 8, ui.c(0x80472D6C), ui.c(0x80324D70));
         Glass.image(ui.g(), Glass.ICON_MUSIC, x + 12, y + 17, 24, 24, ui.c(accent));
         float left = x + 58, width = w - 58;
+        if (!MusicVisualizerClient.config().enabled) {
+            ui.text(ui.fit("Track detection is off", width), left, y + 13, UiContext.TEXT);
+            ui.text(ui.fit("Use the switch above to start.", width), left, y + 27, UiContext.TEXT_DIM);
+            return;
+        }
         if (!playback.hasTrack()) {
             ui.text(ui.fit("No track detected", width), left, y + 13, UiContext.TEXT);
             ui.text(ui.fit(playback.sourceStatus(), width), left, y + 27, UiContext.TEXT_DIM);

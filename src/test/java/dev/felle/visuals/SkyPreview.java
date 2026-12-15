@@ -23,6 +23,7 @@ import org.lwjgl.stb.STBImageWrite;
 public final class SkyPreview {
     private static final Path SHADERS = Path.of("src/main/resources/assets/fellesvisuals/shaders/core");
     private static final int WIDTH = 1280, HEIGHT = 720;
+    private static final int SKY_FLOATS = 16 + 13 * 4;
 
     /** {@code rain}/{@code flash}: storm inputs; {@code boltAzimuth} in degrees around the vertical axis. */
     private record Shot(String name, int style, float sunAngle, float yaw, float pitch, int detail, int steps, float coverage, float fov,
@@ -149,7 +150,7 @@ public final class SkyPreview {
                 return;
             }
             StringBuilder report = new StringBuilder();
-            if (layers) verifyCirrusTransparency(ubo);
+            if (layers) verifyLayerTransparency(ubo);
             for (Shot shot : shots) {
                 upload(ubo, shot);
                 GL33.glBindBufferBase(GL33.GL_UNIFORM_BUFFER, 0, ubo);
@@ -213,21 +214,25 @@ public final class SkyPreview {
         }
     }
 
-    /** Transparent cirrus gaps must contribute zero light or their outlines become solid bright cutouts. */
-    private static void verifyCirrusTransparency(int ubo) throws Exception {
+    /** Gaps in the premultiplied painted layer must contribute zero light. */
+    private static void verifyLayerTransparency(int ubo) throws Exception {
         String fragment = Files.readString(SHADERS.resolve("premium_sky.fsh")).replace("void main()", "void skyMain()") + """
                 void main() {
-                    int style=screenPosition.x<0.0 ? 12 : 16;
+                    // Azure and Afterglow both cache painted billows. Keep the volumetric layer off.
+                    int style=screenPosition.x<0.0 ? 12 : 13;
+                    gCoverage=0.0;
+                    gStorm=0.0;
+                    vec3 sun=vec3(0.0,1.0,0.0);
                     float yaw=screenPosition.x*2.0*PI, y=0.05+0.65*(screenPosition.y*0.5+0.5);
                     vec3 ray=vec3(vec2(cos(yaw),sin(yaw))*sqrt(1.0-y*y),y).xzy;
-                    vec4 layer=pictureLayer(style,pictureScene(style),ray,0.001,8.0);
+                    vec4 layer=pictureLayer(style,pictureScene(style),ray,sun,-sun,0.001,8.0,1.0,0.0);
                     bool gap=layer.a==0.0;
                     bool leak=gap && any(notEqual(layer.rgb,vec3(0.0)));
                     fragColor=vec4(leak?1.0:0.0,gap?1.0:0.0,layer.a>0.05?1.0:0.0,1.0);
                 }
                 """;
         int program = linkProgram(fragment);
-        upload(ubo, new Shot("cirrus", 12, 0.35f, 0, 30, 1, 48, 0.5f, 70));
+        upload(ubo, new Shot("layer", 12, 0.35f, 0, 30, 1, 48, 0.5f, 70));
         GL33.glBindBufferBase(GL33.GL_UNIFORM_BUFFER, 0, ubo);
         GL33.glUseProgram(program);
         GL33.glDrawArrays(GL33.GL_TRIANGLES, 0, 3);
@@ -238,11 +243,11 @@ public final class SkyPreview {
             int gaps = 0, clouds = 0;
             for (int y = 0; y < HEIGHT; y++) for (int x = side * WIDTH / 2; x < (side + 1) * WIDTH / 2; x++) {
                 int i = (y * WIDTH + x) * 4;
-                if (pixels.get(i) != 0) throw new AssertionError("Clear cirrus gap emitted light");
+                if (pixels.get(i) != 0) throw new AssertionError("Clear painted cloud gap emitted light");
                 if (pixels.get(i+1) != 0) gaps++;
                 if (pixels.get(i+2) != 0) clouds++;
             }
-            if (gaps == 0 || clouds == 0) throw new AssertionError("Cirrus probe missed its clear or cloudy control");
+            if (gaps == 0 || clouds == 0) throw new AssertionError("Painted layer probe missed its clear or cloudy control");
         }
     }
 
@@ -334,9 +339,11 @@ public final class SkyPreview {
                         ray=vec3(uv.x,uv.y+0.8,1.0);
                     }
                     ray=normalize(ray);
-                    fragColor=vec4(stars(ray,ray,120.0,0.5),1.0);
+                    fragColor=vec4(stars(ray,ray,120.0,0.5,starFootprint(ray)),1.0);
                 }
                 """;
+        // --seams also accepts a reference fragment from before star footprints were shared.
+        if (!source.contains("mat3x2 starFootprint(")) source = source.replace(",starFootprint(ray)", "");
         return linkProgram(source);
     }
 
@@ -399,7 +406,7 @@ public final class SkyPreview {
             float base = shot.style == 4 ? SkySettings.NEBULA_BASE_HUE : SkySettings.CAUSTICS_BASE_HUE;
             tint = SkyTint.shaderTint(preset.hueFor(base), preset.saturation, base);
         }
-        FloatBuffer data = BufferUtils.createFloatBuffer(16 + 12 * 4);
+        FloatBuffer data = BufferUtils.createFloatBuffer(SKY_FLOATS);
         float boltTop = 0.2f, boltAzimuth = (float) Math.toRadians(shot.boltAzimuth);
         inverse.get(0, data);
         data.position(16);
@@ -416,7 +423,9 @@ public final class SkyPreview {
                 shot.name.contains("mistsky") ? 1f : 0.35f, 0f, 0f, 0f,
                 0f, 0f, 0f, 0f,
                 1f, 1f, 1f, 0.15f,
-                shot.name.contains("meteor") ? 60f : 0f, 0.25f, 0.5f, 0f});
+                shot.name.contains("meteor") ? 60f : 0f, 0.25f, 0.5f, 0f,
+                0f, 1f, 0f, 0f}); // Deck: dry weather, unit wind heading, no blizzard
+        if (data.hasRemaining()) throw new AssertionError("Incomplete SkyData upload");
         data.flip();
         GL33.glBindBuffer(GL33.GL_UNIFORM_BUFFER, ubo);
         GL33.glBufferData(GL33.GL_UNIFORM_BUFFER, data, GL33.GL_DYNAMIC_DRAW);
@@ -487,6 +496,11 @@ public final class SkyPreview {
         GL33.glAttachShader(program, shader(GL33.GL_FRAGMENT_SHADER, fragment));
         GL33.glLinkProgram(program);
         if (GL33.glGetProgrami(program, GL33.GL_LINK_STATUS) == 0) throw new IllegalStateException(GL33.glGetProgramInfoLog(program));
+        int block = GL33.glGetUniformBlockIndex(program, "SkyData");
+        if (block != GL33.GL_INVALID_INDEX) {
+            int bytes = GL33.glGetActiveUniformBlocki(program, block, GL33.GL_UNIFORM_BLOCK_DATA_SIZE);
+            if (bytes > SKY_FLOATS * Float.BYTES) throw new AssertionError("SkyData requires " + bytes + " bytes");
+        }
         return program;
     }
 

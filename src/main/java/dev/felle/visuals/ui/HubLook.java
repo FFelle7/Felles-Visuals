@@ -40,8 +40,9 @@ public final class HubLook {
     public int cosmeticsPerRow = 4;
     /** The large equipped-player preview turns by itself; off lets you rotate that character by dragging. */
     public boolean spinPreviews = true;
-    /** The yaw the still previews are held at. */
-    public float previewYaw = 200f;
+    /** The yaw and pitch the preview is held at. */
+    public float previewYaw = 200f, previewPitch = 0f;
+    public transient boolean previewGrabbed;
     private transient long spinStartedNanos = Long.MIN_VALUE;
     private transient long tileSpinStartedNanos = Long.MIN_VALUE;
 
@@ -58,9 +59,19 @@ public final class HubLook {
 
     /** Use elapsed double precision time so rotation stays smooth after long system uptimes. */
     float previewYaw(long now) {
-        if (!spinPreviews) return previewYaw;
+        if (!spinPreviews || previewGrabbed) return previewYaw;
         if (spinStartedNanos == Long.MIN_VALUE) spinStartedNanos = now;
         return wrapYaw(previewYaw + (float) (((now - spinStartedNanos) / 1e9 * 12) % 360));
+    }
+
+    public void beginGrab() {
+        previewYaw = previewYaw(System.nanoTime());
+        previewGrabbed = true;
+    }
+
+    public void endGrab() {
+        previewGrabbed = false;
+        spinStartedNanos = System.nanoTime();
     }
 
     public void setSpinPreviews(boolean spin) { setSpinPreviews(spin, System.nanoTime()); }
@@ -104,6 +115,7 @@ public final class HubLook {
         windowScale = bound(windowScale, 0.6f, 1.3f, 1f);
         cosmeticsPerRow = Math.clamp(cosmeticsPerRow, 2, 8);
         previewYaw = Float.isFinite(previewYaw) ? wrapYaw(previewYaw) : 200f;
+        previewPitch = Float.isFinite(previewPitch) ? Math.clamp(previewPitch, -60f, 60f) : 0f;
         if (accentMode == null) accentMode = AccentMode.MODULE;
     }
 

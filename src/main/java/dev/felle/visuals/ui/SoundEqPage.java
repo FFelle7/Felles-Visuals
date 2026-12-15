@@ -23,6 +23,13 @@ final class SoundEqPage {
 
     static HubPage create() {
         SoundEqConfig c = SoundEqEngine.CONFIG;
+        return new HubPage("sound_eq", "Sound Equalizer", "Bass boost and equalizer for game sounds",
+                Glass.ICON_MUSIC, ACCENT,
+                new ToggleControl(() -> c.enabled, v -> { c.enabled = v; SoundEqEngine.save(); }),
+                SoundEqEngine::statusLine, () -> sections(c));
+    }
+
+    private static List<Section> sections(SoundEqConfig c) {
         List<Row> bandRows = new ArrayList<>();
         for (int i = 0; i < SoundEqMath.BAND_COUNT; i++) {
             int band = i;
@@ -33,11 +40,7 @@ final class SoundEqPage {
                             v -> { c.gains[band] = (float) v; c.preset = "Custom"; SoundEqEngine.save(); },
                             SoundEqPage::signedDb)));
         }
-        return new HubPage("sound_eq", "Sound Equalizer", "Bass boost and equalizer for game sounds",
-                Glass.ICON_MUSIC, ACCENT,
-                new ToggleControl(() -> c.enabled, v -> { c.enabled = v; SoundEqEngine.save(); }),
-                SoundEqEngine::statusLine,
-                List.of(
+        return List.of(
                         new Section("Presets",
                                 new Row("", "Pick a starting sound profile. Changes apply live to game audio.",
                                         new PresetCards<>(SoundEqConfig.presetNames(), name -> name, name -> Glass.ICON_MUSIC,
@@ -60,7 +63,7 @@ final class SoundEqPage {
                                         new ToggleControl(() -> c.limiter, v -> { c.limiter = v; SoundEqEngine.save(); })),
                                 new Row("Reset", "Set every band and boost back to flat.",
                                         new ButtonControl("Reset to flat", false, () -> { c.reset(); SoundEqEngine.save(); }))),
-                        new Section("Fine bands", new ToggleControl(() -> showBands, v -> showBands = v), () -> showBands, bandRows)));
+                        new Section("Fine bands", new ToggleControl(() -> showBands, v -> showBands = v), () -> showBands, bandRows));
     }
 
     private static String wholeDb(double v) {

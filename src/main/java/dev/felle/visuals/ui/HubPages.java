@@ -62,7 +62,7 @@ final class HubPages {
                 () -> s.betterShadows ? dev.felle.visuals.lighting.SunShadows.status() : !s.enabled ? "Vanilla sky (custom sky is off)"
                         : s.style.label + " · " + s.quality.label + " · " + PremiumSkyRenderer.effectiveResolutionScale() + "× resolution"
                           + (s.fixedTime && !s.style.nightOnly() ? " · " + clock(s.skyHour) : ""),
-                List.of(
+                () -> List.of(
                         new Section("Sky preview",
                                 new Row("", "Preview day, golden hour and night. Click a preview to set the sky time.",
                                         new dev.felle.visuals.ui.control.SkyPreviewControl(s))),
@@ -123,7 +123,7 @@ final class HubPages {
         SkySettings s = FellesVisualsClient.settings();
         return new HubPage("weather", "Clouds & Weather", "Clouds, rain, snow, wind, puddles and storms", Glass.ICON_WEATHER, WEATHER_ACCENT, null,
                 WeatherController::status,
-                List.of(
+                () -> List.of(
                         new Section("Weather presets",
                                 new Row("", "Choose local weather. World follows the server. Your sky and time of day stay the same.", SceneGallery.weather(s))),
                         onlyIf(Section.switched("Clouds", () -> s.cloudsEnabled, v -> s.cloudsEnabled = v,
@@ -244,7 +244,7 @@ final class HubPages {
                 toggle(() -> s.ironArena, v -> s.ironArena = v),
                 () -> !s.ironArena ? "Ground is off" : s.arenaStyle.label + " | " + (s.arenaAllBlocks ? "every solid floor" : s.arenaBlocks.size() == 1 ? "1 block type" : s.arenaBlocks.size() + " block types")
                         + (dev.felle.visuals.pvp.IronArena.presence() > 0.3f ? " | active here" : ""),
-                List.of(new Section("Material presets",
+                () -> List.of(new Section("Material presets",
                         new Row("", "Select a finish. Reflections follow your sky and the tint you choose.", SceneGallery.ground(s), () -> s.ironArena)),
                         new Section("Material & Colour",
                         new Row("Blocks", "Choose several block types, or every solid floor. Their exposed tops and visible sides change.",
@@ -280,7 +280,7 @@ final class HubPages {
         return new HubPage("cosmetics", "Cosmetics", "One per slot, visible to you", Glass.ICON_CAPE, COSMETICS_ACCENT,
                 null,
                 () -> CosmeticsLibrary.activeName(s),
-                List.of(new Section("Visibility",
+                () -> List.of(new Section("Visibility",
                         new Row("Hide all cosmetics", "Hide on every player, including yourself. Your selections stay equipped.",
                                 toggle(() -> s.viewerHideAllCosmetics, v -> s.viewerHideAllCosmetics = v)),
                         new Row("Hide all capes", "Includes Minecraft capes. Elytra stay visible.",
@@ -393,11 +393,15 @@ final class HubPages {
 
     private static HubPage music() {
         MusicVisualizerConfig c = MusicVisualizerClient.config();
-        int[][] themes = MusicVisualizerConfig.THEMES.stream().map(t -> new int[] {t.text(), t.accent()}).toArray(int[][]::new);
-        return new HubPage("music", "Music & 3D Lyrics", "Detected music with 3D lyrics", Glass.ICON_MUSIC, MUSIC_ACCENT,
+        return new HubPage("music", "Music & 3D Lyrics", "Track details and 3D lyrics", Glass.ICON_MUSIC, MUSIC_ACCENT,
                 music(() -> c.enabled, v -> c.enabled = v),
                 HubPages::nowPlaying,
-                List.of(
+                () -> musicSections(c));
+    }
+
+    private static List<Section> musicSections(MusicVisualizerConfig c) {
+        int[][] themes = MusicVisualizerConfig.THEMES.stream().map(t -> new int[] {t.text(), t.accent()}).toArray(int[][]::new);
+        return List.of(
                         new Section("Now playing & Music HUD",
                                 new Row("", "Playback and track timing reported by the selected media source.",
                                         new dev.felle.visuals.ui.control.NowPlayingControl()),
@@ -474,7 +478,7 @@ final class HubPages {
                                             c.enabled = enabled;
                                             MusicVisualizerClient.applyConfig();
                                             MusicVisualizerClient.repositionLyrics();
-                                        })))));
+                                        }))));
     }
 
     // ------------------------------------------------------------------ helpers
@@ -535,6 +539,7 @@ final class HubPages {
     }
 
     private static String nowPlaying() {
+        if (!MusicVisualizerClient.config().enabled) return "Off";
         PlaybackSnapshot snapshot = MusicVisualizerClient.snapshot();
         if (!snapshot.hasTrack()) return snapshot.sourceStatus();
         String artist = snapshot.track().artist().isEmpty() ? "" : " — " + snapshot.track().artist();

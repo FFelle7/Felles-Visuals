@@ -6,6 +6,7 @@ import java.nio.file.Path;
 /** Dependency-light executable regression tests; run with ./gradlew settingsTest. */
 public final class SkySettingsTest {
     public static void main(String[] args) throws Exception {
+        SettingsFilesTests.main(args);
         Files.createDirectories(Path.of("build"));
         Path directory = Files.createTempDirectory(Path.of("build"), "fellesvisuals-settings-");
         Path file = directory.resolve("settings.json");

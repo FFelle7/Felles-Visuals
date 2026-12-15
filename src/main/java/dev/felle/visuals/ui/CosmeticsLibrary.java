@@ -473,6 +473,7 @@ final class CosmeticsLibrary {
     void drawWornPreview(UiContext ui, float x0, float y0, float x1, float y1) {
         var player = Minecraft.getInstance().player;
         float yaw = previewYaw();
+        float pitch = HubLook.get().previewPitch;
         float padding = Math.min(26, (y1 - y0) * 0.08f);
         float scale = Math.max(1, Math.min((y1 - y0 - 2 * padding) / 2.3f, (x1 - x0) / 2.5f));
         if (player == null) {
@@ -480,7 +481,7 @@ final class CosmeticsLibrary {
             return;
         }
         EntityPreview.draw(ui.g(), player, Math.round(x0), Math.round(y0 + padding), Math.round(x1), Math.round(y1 - padding),
-                scale, yaw, 0f, DeathMotion.VANILLA, null);
+                scale, yaw, pitch, 0f, DeathMotion.VANILLA, null);
     }
 
     /** Turning by itself, or held where the player last dragged it. */

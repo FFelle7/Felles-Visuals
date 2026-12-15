@@ -13,6 +13,8 @@ public final class BlizzardTests {
         blizzardModeLevels();
         customSnowSettingsAreGone();
         weatherDetail();
+        precipitationCull();
+        weatherContext();
         System.out.println("Blizzard tests passed: " + checks + " checks");
     }
 
@@ -65,6 +67,44 @@ public final class BlizzardTests {
         float a = PrecipitationBuilder.band(29_999_994.20, -29_000_000.0);
         float b = PrecipitationBuilder.band(29_999_994.25, -29_000_000.0);
         check(a != b && Math.abs(a - b) < 0.04, "motion retains sub-block precision near border");
+    }
+
+    private static void weatherContext() {
+        Object level = new Object();
+        int rain = WeatherMode.RAIN.ordinal(), snow = WeatherMode.SNOW.ordinal();
+        WeatherColumnCache.ensureContext(level, rain);
+        WeatherColumnCache.putHeight(-7, 9, 94);
+        WeatherColumnCache.putPrecipitation(-7, 9, 123L, net.minecraft.world.level.biome.Biome.Precipitation.RAIN);
+        WeatherColumnCache.ensureContext(level, rain);
+        check(WeatherColumnCache.getHeightOrMiss(-7, 9) == 94, "repeated context keeps valid heights");
+        check(WeatherColumnCache.getPrecipitation(-7, 94, 9, 123L) != null, "same level retains precipitation");
+        WeatherColumnCache.ensureContext(level, snow);
+        check(WeatherColumnCache.getPrecipitation(-7, 94, 9, 123L) == null, "changing weather invalidates rain");
+        WeatherColumnCache.putHeight(-7, 9, 101);
+        WeatherColumnCache.reset();
+        check(WeatherColumnCache.getHeightOrMiss(-7, 9) == Integer.MIN_VALUE, "disconnect drops old roof heights");
+        WeatherColumnCache.ensureContext(level, snow);
+        WeatherColumnCache.putHeight(-7, 9, 88);
+        WeatherColumnCache.ensureContext(new Object(), snow);
+        check(WeatherColumnCache.getHeightOrMiss(-7, 9) == Integer.MIN_VALUE, "a different world starts clean");
+        WeatherColumnCache.reset();
+    }
+
+    private static void precipitationCull() {
+        SkySettings s = new SkySettings();
+        s.premiumPrecipitation = true;
+        s.snowDrift = 1f;
+        // A 40-block column leaning 0.48 blocks per block of fall can cross the camera.
+        float headwind = PrecipitationBuilder.behindCutoff(20, 0, -1, s);
+        check(headwind <= -19.2f, "a headwind keeps visible rain rooted behind us");
+        check(PrecipitationBuilder.behindCutoff(20, 0, 1, s) == -4.5f, "a tailwind leans away");
+        check(PrecipitationBuilder.behindCutoff(8, 0, -1, s) > headwind, "short columns use their own radius");
+        float up = PrecipitationBuilder.behindCutoff(20, -45, 0, s);
+        check(up <= -21 && up == PrecipitationBuilder.behindCutoff(20, 45, 0, s), "pitch exposes both ends");
+        s.premiumPrecipitation = false;
+        check(PrecipitationBuilder.behindCutoff(20, 0, -1, s) <= -6.5f, "drifting snow gets a wind margin");
+        s.snowDrift = 0;
+        check(PrecipitationBuilder.behindCutoff(20, 0, -1, s) == -4.5f, "straight columns ignore wind");
     }
 
     private static void check(boolean ok, String message) {

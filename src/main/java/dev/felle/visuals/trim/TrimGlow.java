@@ -1,5 +1,6 @@
 package dev.felle.visuals.trim;
 
+import dev.felle.visuals.SettingsFiles;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
@@ -78,7 +79,7 @@ public final class TrimGlow {
     private static Config load() {
         try {
             if (Files.exists(path())) {
-                Config loaded = GSON.fromJson(Files.readString(path()), Config.class);
+                Config loaded = SettingsFiles.read(path(), text -> GSON.fromJson(text, Config.class));
                 if (loaded != null) { loaded.normalize(); return loaded; }
             }
         } catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not read trim glow settings", e); }
@@ -87,7 +88,7 @@ public final class TrimGlow {
 
     public static void save() {
         CONFIG.normalize();
-        try { Files.createDirectories(path().getParent()); Files.writeString(path(), GSON.toJson(CONFIG)); }
+        try { Files.createDirectories(path().getParent()); SettingsFiles.write(path(), GSON.toJson(CONFIG)); }
         catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not save trim glow settings", e); }
     }
 

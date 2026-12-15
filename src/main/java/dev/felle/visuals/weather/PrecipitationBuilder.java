@@ -30,13 +30,30 @@ public final class PrecipitationBuilder {
         return r << 16 | g << 8 | b;
     }
 
+    private static float rainSlant(float gust) { return 0.32f + 0.16f * gust; }
+
+    private static float snowSlant(float drift, float squall) { return drift * (0.09f + 0.31f * squall); }
+
+    /**
+     * Cull only columns entirely behind the view. Their tops lean upwind, so a headwind can
+     * bring a column rooted behind the camera into view. Pitch can expose its far end too.
+     * Keep the existing extra room for billboard width, camera bob and small view rotations.
+     */
+    public static float behindCutoff(int radius, float pitch, float windForward, SkySettings settings) {
+        float rainReach = settings.premiumPrecipitation ? rainSlant(1f) * 2f * radius : 0f;
+        float snowReach = snowSlant(settings.snowDrift, 1f) * 5f;
+        float lean = Math.max(0f, -windForward) * Math.max(rainReach, snowReach);
+        float tilt = (radius + 1f) * (float) Math.tan(Math.toRadians(Math.abs(pitch)));
+        return -4.5f - lean - tilt;
+    }
+
     public static void build(VertexConsumer builder, List<WeatherEffectRenderer.ColumnInstance> columns, Vec3 camera,
                              int radius, float intensity, SkySettings s) {
         int n = columns.size();
         if (n == 0) return;
         float windX = WeatherController.windX(), windZ = WeatherController.windZ(), storm = WeatherController.storm();
         // Horizontal travel per block of fall: rain leans, further in gusts.
-        float slant = 0.32f + 0.16f * WeatherController.windGust();
+        float slant = rainSlant(WeatherController.windGust());
         // The top is upwind of the point of contact.
         float windSlantX = -windX * slant, windSlantZ = -windZ * slant;
         float clear = s.rainClearRadius, density = Math.min(1f, s.rainAmount);
@@ -61,31 +78,11 @@ public final class PrecipitationBuilder {
         float streakWidth = s.rainStreakWidth;
         double camX = camera.x, camY = camera.y, camZ = camera.z;
 
-        // Conservative horizontal behind-camera cull (only when |pitch| < 55 deg, with wind-slant margin)
-        // skips ~40-45% of off-screen columns before sqrt/noise/vertex work with zero visual popping.
-        boolean cullBehind = false;
-        float fwdX = 0f, fwdZ = 0f, behindCutoff = -4.5f;
-        var mc = net.minecraft.client.Minecraft.getInstance();
-        if (mc != null && mc.gameRenderer != null) {
-            var cam = mc.gameRenderer.mainCamera();
-            if (cam != null && Math.abs(cam.xRot()) < 55f) {
-                float yawRad = (float) Math.toRadians(cam.yRot());
-                fwdX = -net.minecraft.util.Mth.sin(yawRad);
-                fwdZ = net.minecraft.util.Mth.cos(yawRad);
-                float windIntoBack = -(windSlantX * fwdX + windSlantZ * fwdZ) * (radius * 2f);
-                behindCutoff = -4.5f - Math.max(0f, windIntoBack);
-                cullBehind = true;
-            }
-        }
-
+        // WeatherEffectRendererMixin already culled columns using the full extraction radius.
         for (int idx = 0; idx < n; idx++) {
             WeatherEffectRenderer.ColumnInstance column = columns.get(idx);
             int cx = column.x(), cz = column.z();
             float relativeX = (float) (cx + 0.5 - camX), relativeZ = (float) (cz + 0.5 - camZ);
-            if (cullBehind && (relativeX * fwdX + relativeZ * fwdZ) < behindCutoff) {
-                skip(builder);
-                continue;
-            }
             // Single integer mix provides independent uncorrelated pseudo-random slices for all per-column attributes.
             int h = mix(cx, cz);
             if (density < 1f && ((h & 0xFF) * INV_255) > density) { skip(builder); continue; }
@@ -142,7 +139,7 @@ public final class PrecipitationBuilder {
                             int radius, float intensity, float drift) {
         if (columns.isEmpty()) return;
         float squall = WeatherController.blizzard();
-        float wind = drift * (0.09f + 0.31f * squall);
+        float wind = snowSlant(drift, squall);
         float wx = WeatherController.windX() * wind, wz = WeatherController.windZ() * wind;
         double ox = WeatherController.windOffsetX(), oz = WeatherController.windOffsetZ();
         for (int i = 0; i < columns.size(); i++) {

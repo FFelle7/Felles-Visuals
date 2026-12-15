@@ -1,5 +1,6 @@
 package dev.felle.visuals.theme;
 
+import dev.felle.visuals.SettingsFiles;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
@@ -36,12 +37,12 @@ public final class AtmosphereThemes {
     private static final Config CONFIG = load();
     private AtmosphereThemes() {}
     private static Config load() {
-        try { if (Files.isRegularFile(FILE)) { Config c = GSON.fromJson(Files.readString(FILE), Config.class); if (c != null) { if (c.theme == null) c.theme = Theme.OFF; c.petalDensity = Float.isFinite(c.petalDensity) ? Math.clamp(c.petalDensity, 0f, 1f) : .8f; return c; } } }
+        try { if (Files.isRegularFile(FILE)) { Config c = SettingsFiles.read(FILE, text -> GSON.fromJson(text, Config.class)); if (c != null) { if (c.theme == null) c.theme = Theme.OFF; c.petalDensity = Float.isFinite(c.petalDensity) ? Math.clamp(c.petalDensity, 0f, 1f) : .8f; return c; } } }
         catch (Exception e) { org.slf4j.LoggerFactory.getLogger("FellesVisuals").warn("Could not read atmosphere themes", e); }
         return new Config();
     }
     public static void save() {
-        try { Files.createDirectories(FILE.getParent()); Files.writeString(FILE, GSON.toJson(CONFIG)); }
+        try { Files.createDirectories(FILE.getParent()); SettingsFiles.write(FILE, GSON.toJson(CONFIG)); }
         catch (Exception e) { org.slf4j.LoggerFactory.getLogger("FellesVisuals").warn("Could not save atmosphere themes", e); }
     }
     public static Theme selected() { return CONFIG.theme; }

@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.api.textures.FilterMode;
+import dev.felle.visuals.EffectGuard;
 import dev.felle.visuals.FellesVisualsClient;
 import dev.felle.visuals.sky.PremiumSkyRenderer;
 import java.util.Optional;
@@ -35,12 +36,11 @@ public final class EntityReflections {
     private static RenderBuffers buffers;
     private static FeatureRenderDispatcher dispatcher;
     private static ProjectionMatrixBuffer projection;
-    private static boolean failed;
     private static double plane = Double.NaN;
     private static boolean rendering;
     private static boolean drawing;
     private static final SubmitNodeStorage STORAGE = new SubmitNodeStorage();
-    private static final PoseStack POSE = new PoseStack();
+    private static PoseStack pose = new PoseStack();
     private static final Matrix4f REFLECTED_PROJECTION = new Matrix4f();
     /** True while entities are being submitted for the mirrored view. */
     public static boolean rendering() { return rendering; }
@@ -54,7 +54,8 @@ public final class EntityReflections {
     public static double plane() { return plane; }
     /** Release render resources and allow retry after resource reload. */
     public static void reset() {
-        plane = Double.NaN; failed = false;
+        plane = Double.NaN;
+        STORAGE.getSubmitsPerOrder().clear();
         if (surface != null) { Minecraft.getInstance().getTextureManager().release(TEXTURE); surface = null; }
         if (dispatcher != null) { dispatcher.close(); dispatcher = null; }
         if (buffers != null) { buffers.close(); buffers = null; }
@@ -63,9 +64,8 @@ public final class EntityReflections {
     public static void render(LevelRenderState state) {
         Minecraft mc = Minecraft.getInstance();
         var target = mc.gameRenderer.mainRenderTarget();
-        if (target.width < 1 || target.height < 1) return;
         plane = Double.NaN;
-        if (failed || debugDisable) return;
+        if (target.width < 1 || target.height < 1 || EffectGuard.ENTITY_REFLECTIONS.isPaused() || debugDisable) return;
         if ((!(reflectGround()) && !dev.felle.visuals.surface.SurfaceMemory.hasReflectivePuddles()) || mc.level == null || mc.player == null || state.cameraRenderState.pos == null) {
             if (surface != null) reset();
             return;
@@ -86,20 +86,19 @@ public final class EntityReflections {
             }
             STORAGE.getSubmitsPerOrder().clear();
             STORAGE.setUseImprovedTransparency(false);
-            POSE.pushPose();
-            POSE.setIdentity();
-            POSE.translate(0, 2 * (plane - camera.y), 0);
-            POSE.scale(1, -1, 1);
+            // This stack is private to the reflected view. Start at its root each frame.
+            pose.setIdentity();
+            pose.translate(0, 2 * (plane - camera.y), 0);
+            pose.scale(1, -1, 1);
             boolean hasSelf = false;
             int count = 0;
             for (EntityRenderState entity : state.entityRenderStates) {
                 if (count++ >= 64) break;
                 if (entity instanceof net.minecraft.client.renderer.entity.state.AvatarRenderState avatar && avatar.id == mc.player.getId()) hasSelf = true;
                 // Keep both render cost and conservative visibility raycasts bounded.
-                submit(mc, state, STORAGE, POSE, camera, entity);
+                submit(mc, state, STORAGE, pose, camera, entity);
             }
-            if (!hasSelf) submit(mc, state, STORAGE, POSE, camera, mc.getEntityRenderDispatcher().extractEntity(mc.player, state.worldPartialTicks));
-            POSE.popPose();
+            if (!hasSelf) submit(mc, state, STORAGE, pose, camera, mc.getEntityRenderDispatcher().extractEntity(mc.player, state.worldPartialTicks));
             var originalProjection = RenderSystem.getProjectionMatrixBuffer();
             var originalProjectionType = RenderSystem.getProjectionType();
             var stack = RenderSystem.getModelViewStack();
@@ -124,8 +123,10 @@ public final class EntityReflections {
                 buffers.endFrame();
             }
         } catch (RuntimeException e) {
-            failed = true; plane = Double.NaN;
-            org.slf4j.LoggerFactory.getLogger("FellesVisuals").error("Entity reflection disabled after rendering failure", e);
+            // A renderer may throw after pushing a pose or queuing only part of its model.
+            // Discard both before the next retry, including failures before prepareFrame().
+            pose = new PoseStack();
+            EffectGuard.ENTITY_REFLECTIONS.pause(e, EntityReflections::reset);
         }
     }
     private static void submit(Minecraft mc, LevelRenderState state, SubmitNodeStorage storage, PoseStack pose, Vec3 camera, EntityRenderState entity) {
@@ -139,22 +140,46 @@ public final class EntityReflections {
                 (from, to) -> mc.level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE,
                         mc.player)).getType() != HitResult.Type.MISS);
     }
-    private static void prepare(int w,int h) {
-        if(surface!=null && surface.width==w && surface.height==h) return;
-        var fresh=new Surface(w,h);
-        Minecraft.getInstance().getTextureManager().register(TEXTURE,fresh);
-        surface=fresh;
+    private static void prepare(int w, int h) {
+        if (surface != null && surface.width == w && surface.height == h) return;
+        var fresh = new Surface(w, h);
+        try {
+            Minecraft.getInstance().getTextureManager().register(TEXTURE, fresh);
+            surface = fresh;
+        } catch (RuntimeException error) {
+            fresh.close();
+            throw error;
+        }
     }
     private static final class Surface extends AbstractTexture {
-        final int width,height; GpuTexture depth; GpuTextureView depthView;
-        Surface(int w,int h) {
-            width=w;height=h;var d=RenderSystem.getDevice();
-            texture=d.createTexture("FellesVisuals reflection entities",GpuTexture.USAGE_RENDER_ATTACHMENT|GpuTexture.USAGE_TEXTURE_BINDING|GpuTexture.USAGE_COPY_DST,GpuFormat.RGBA8_UNORM,w,h,1,1);
-            textureView=d.createTextureView(texture); sampler=RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
-            depth=d.createTexture("FellesVisuals reflection depth",GpuTexture.USAGE_RENDER_ATTACHMENT|GpuTexture.USAGE_COPY_DST,GpuFormat.D32_FLOAT,w,h,1,1);
-            depthView=d.createTextureView(depth);
+        final int width, height;
+        GpuTexture depth;
+        GpuTextureView depthView;
+
+        Surface(int w, int h) {
+            width = w;
+            height = h;
+            var device = RenderSystem.getDevice();
+            int usage = GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_COPY_DST;
+            texture = device.createTexture("FellesVisuals reflection entities", usage | GpuTexture.USAGE_TEXTURE_BINDING,
+                GpuFormat.RGBA8_UNORM, w, h, 1, 1);
+            try {
+                textureView = device.createTextureView(texture);
+                sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
+                depth = device.createTexture("FellesVisuals reflection depth", usage, GpuFormat.D32_FLOAT, w, h, 1, 1);
+                depthView = device.createTextureView(depth);
+            } catch (RuntimeException error) {
+                close();
+                throw error;
+            }
         }
-        @Override public void close(){if(depthView!=null) depthView.close();if(depth!=null)depth.close();if(textureView!=null)textureView.close();if(texture!=null)texture.close();}
+
+        @Override public void close() {
+            if (depthView != null) { depthView.close(); depthView = null; }
+            if (depth != null) { depth.close(); depth = null; }
+            if (textureView != null) { textureView.close(); textureView = null; }
+            if (texture != null) { texture.close(); texture = null; }
+        }
     }
 }
 

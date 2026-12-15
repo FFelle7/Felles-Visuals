@@ -24,7 +24,6 @@ public final class PixelDust {
     static final float SWEEP_SECONDS = 0.82f;
     private static final int MAX_PIXELS_PER_BODY = 6000, MAX_BODIES = 16;
     private static final Map<Integer, Body> BODIES = new HashMap<>();
-    private static final List<Body> FINISHED = new ArrayList<>();
     private static final java.util.random.RandomGenerator RANDOM = java.util.random.RandomGenerator.getDefault();
     private static long frame;
 
@@ -121,7 +120,7 @@ public final class PixelDust {
 
     public static Body body(int id) { return BODIES.isEmpty() ? null : BODIES.get(id); }
 
-    static void clear() { BODIES.clear(); FINISHED.clear(); }
+    static void clear() { BODIES.clear(); }
 
     /** Takes the quads of one model part list apart into texels, at the pose the model has right now. */
     static final class Capture implements VertexConsumer {
@@ -193,10 +192,10 @@ public final class PixelDust {
         if (camera == null || camera.pos == null || camera.orientation == null) return;
         Vector3f right = camera.orientation.transform(new Vector3f(1, 0, 0)), up = camera.orientation.transform(new Vector3f(0, 1, 0));
         SubmitNodeCollector collector = context.submitNodeCollector();
-        FINISHED.clear();
-        for (Body body : BODIES.values()) {
-            boolean anyAlive = body.seconds() < SWEEP_SECONDS;
+        for (var it = BODIES.values().iterator(); it.hasNext();) {
+            Body body = it.next();
             float seconds = body.seconds();
+            boolean anyAlive = seconds < SWEEP_SECONDS;
             int hot = body.hotColor;
             for (Group group : body.groups) {
                 if (group.count == 0) continue;
@@ -204,9 +203,8 @@ public final class PixelDust {
                 anyAlive |= alive;
                 if (group.mesh.count > 0) collector.submitCustomGeometry(context.poseStack(), group.type, group.mesh);
             }
-            if (!anyAlive) FINISHED.add(body);
+            if (!anyAlive) it.remove();
         }
-        if (!FINISHED.isEmpty()) BODIES.values().removeAll(FINISHED);
     }
 
     private static boolean simulate(Group g, float seconds, float dt, double camX, double camY, double camZ, Vector3f right, Vector3f up, int hot, int light) {

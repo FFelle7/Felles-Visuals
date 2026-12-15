@@ -10,6 +10,7 @@ import java.util.List;
 /** Library retirement must remove both selectable entries and old equipped state without deleting imports. */
 public final class CosmeticCatalogTests {
     public static void main(String[] args) throws Exception {
+        wornImage();
         Path dir = Files.createTempDirectory(Path.of("build"), "cosmetic-catalog-");
         try {
             for (String file : List.of("Solar Eclipse.gif", "Abyssal Jellyfish.gif", "Swedish Flag.gif", "Pocket Pond.gif", "Meteor Dino.gif", "Wide Eyed Kitten.gif", "Crimson Comet.png", "Redshift.png",
@@ -82,5 +83,29 @@ public final class CosmeticCatalogTests {
             try (var paths = Files.walk(dir)) { for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(p); }
         }
     }
+    private static void wornImage() {
+        SkySettings s = new SkySettings();
+        s.capeName = "Snow Leopard.gif";
+        s.capeEnabled = false;
+        check(CosmeticCatalog.wornImage(s).isEmpty(), "disabled capes need no image");
+        s.capeEnabled = true;
+        s.hideCapes = true;
+        check(CosmeticCatalog.wornImage(s).isEmpty(), "hidden capes need no image");
+        s.hideCapes = false;
+        s.capeTheme = "FIRE";
+        check(CosmeticCatalog.wornImage(s).isEmpty(), "a theme does not animate a previous image");
+        s.capeTheme = "";
+        check(CosmeticCatalog.wornImage(s).equals("Snow Leopard.gif"), "restoring an image keeps the choice");
+        s.capeName = "Gilded Oath.png";
+        s.enableImperfection = false;
+        check(CosmeticCatalog.wornImage(s).isEmpty(), "a concealed image has no texture");
+        s.enableImperfection = true;
+        check(CosmeticCatalog.wornImage(s).equals(s.capeName), "revealing a cape restores its texture");
+        s.capeName = "Solar Eclipse.gif";
+        check(CosmeticCatalog.wornImage(s).isEmpty(), "retired artwork stays unloaded");
+        s.capeName = "Solar Eclipse (custom).gif";
+        check(CosmeticCatalog.wornImage(s).equals(s.capeName), "similarly named custom art is still worn");
+    }
+
     private static void check(boolean ok, String message) { if (!ok) throw new AssertionError(message); }
 }

@@ -1,5 +1,6 @@
 package dev.felle.visuals.worldcolor;
 
+import dev.felle.visuals.SettingsFiles;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import dev.felle.visuals.ambience.AmbiencePost;
@@ -79,7 +80,7 @@ public final class WorldColors {
         try {
             Path path = path();
             if (Files.exists(path)) {
-                Config c = GSON.fromJson(Files.readString(path), Config.class);
+                Config c = SettingsFiles.read(path, text -> GSON.fromJson(text, Config.class));
                 if (c != null) { c.normalize(); return c; }
             }
         } catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not load world colours", e); }
@@ -88,7 +89,7 @@ public final class WorldColors {
 
     public static void save() {
         CONFIG.normalize();
-        try { Path path = path(); Files.createDirectories(path.getParent()); Files.writeString(path, GSON.toJson(CONFIG)); }
+        try { Path path = path(); Files.createDirectories(path.getParent()); SettingsFiles.write(path, GSON.toJson(CONFIG)); }
         catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not save world colours", e); }
     }
 

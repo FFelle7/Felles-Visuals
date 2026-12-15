@@ -40,6 +40,9 @@ public final class WeatherColumnCache {
         }
     }
 
+    /** Don't retain the disconnected level until a later precipitation query. */
+    public static void reset() { ensureContext(null, -1); }
+
     public static void invalidateAll() {
         generation++;
         if (generation == Integer.MAX_VALUE) {

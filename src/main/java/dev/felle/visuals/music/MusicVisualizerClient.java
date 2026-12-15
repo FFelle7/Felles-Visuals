@@ -37,29 +37,50 @@ public final class MusicVisualizerClient implements ClientModInitializer {
     private static final MusicHudRenderer HUD_RENDERER = new MusicHudRenderer();
     private static MusicVisualizerConfig config = new MusicVisualizerConfig();
     private static MusicVisualizerManager manager;
-    private static boolean openRequested, lyricsRenderFailed, hudRenderFailed;
+    private static boolean started, openRequested, lyricsRenderFailed, hudRenderFailed;
 
     public static MusicVisualizerConfig config() { return config; }
     public static PlaybackSnapshot snapshot() { return manager == null ? PlaybackSnapshot.EMPTY : manager.snapshot(); }
-    public static void applyConfig() { if (manager != null) manager.applyConfig(config); }
+    public static void applyConfig() {
+        if (!started) return;
+        if (manager == null && config.enabled) manager = createManager();
+        if (manager != null) manager.applyConfig(config);
+    }
     public static void saveConfig() { config.save(CONFIG); }
     public static void repositionLyrics() { LYRICS_RENDERER.resetAnchor(); }
 
-    @Override public void onInitializeClient() {
-        config = MusicVisualizerConfig.load(CONFIG);
-        LrclibClient.Transport transport = LrclibClient.jdkTransport(userAgent());
+    private static MusicVisualizerManager createManager() {
+        String agent = userAgent();
+        // Both sources use the same lyrics worker. Only a cache miss needs an HTTP client.
+        LrclibClient.Transport transport = new LrclibClient.Transport() {
+            private LrclibClient.Transport delegate;
+
+            @Override public LrclibClient.Response get(java.net.URI uri) throws java.io.IOException, InterruptedException {
+                if (delegate == null) delegate = LrclibClient.jdkTransport(agent);
+                return delegate.get(uri);
+            }
+        };
         LyricsService lyrics = new LyricsService(
                 new LrclibClient(transport), new dev.felle.visuals.music.lyrics.NeteaseClient(transport),
                 new LyricsCache(LYRICS_CACHE, 64, 500, TimeUnit.HOURS.toMillis(3), System::currentTimeMillis),
                 System::currentTimeMillis, Thread::sleep);
-        manager = new MusicVisualizerManager(MediaSessionProviders::create, lyrics, System::currentTimeMillis);
+        return new MusicVisualizerManager(MediaSessionProviders::create, lyrics, System::currentTimeMillis);
+    }
 
-        // Detection starts once the game has finished loading and stops with it.
-        ClientLifecycleEvents.CLIENT_STARTED.register(client -> manager.applyConfig(config));
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> manager.close());
+    @Override public void onInitializeClient() {
+        config = MusicVisualizerConfig.load(CONFIG);
+        ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
+            started = true;
+            applyConfig();
+        });
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            started = false;
+            if (manager != null) manager.close();
+            manager = null;
+        });
 
         LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
-            if (lyricsRenderFailed) return;
+            if (manager == null || lyricsRenderFailed) return;
             try {
                 LYRICS_RENDERER.render(context, snapshot(), config);
             }
@@ -69,7 +90,7 @@ public final class MusicVisualizerClient implements ClientModInitializer {
             }
         });
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, id("music_hud"), (graphics, deltaTracker) -> {
-            if (hudRenderFailed) return;
+            if (manager == null || hudRenderFailed) return;
             try { HUD_RENDERER.render(graphics, snapshot(), manager.artwork(), config); }
             catch (RuntimeException error) {
                 hudRenderFailed = true;
@@ -93,7 +114,7 @@ public final class MusicVisualizerClient implements ClientModInitializer {
                         .then(ClientCommands.literal("status").executes(context -> {
                             PlaybackSnapshot snapshot = snapshot();
                             String track = snapshot.hasTrack()
-                                    ? snapshot.track().title() + " â€” " + snapshot.track().artist() + " (" + snapshot.sourceStatus() + ", timing " + snapshot.timing() + ")"
+                                    ? snapshot.track().title() + " — " + snapshot.track().artist() + " (" + snapshot.sourceStatus() + ", timing " + snapshot.timing() + ")"
                                     : snapshot.sourceStatus();
                             context.getSource().sendFeedback(Component.literal("[FellesVisuals] " + track));
                             context.getSource().sendFeedback(Component.literal("[FellesVisuals] Lyrics: " + snapshot.lyrics().status() + " " + snapshot.lyrics().detail()));

@@ -121,6 +121,7 @@ public final class SurfaceMemory {
         if (Math.abs(dx) <= RADIUS && Math.abs(dz) <= RADIUS) {
             int index = (dz + RADIUS) * SIDE + dx + RADIUS;
             groundY[index] = Float.NaN; groundWet[index] = 0;
+            gridVersion++;
             rebuildTicks = 5;
             for (int i = 0; i < POOL.capacity(); i++) {
                 if (Math.abs(POOL.x[i] - pos.getX() - 0.5) <= POOL.halfW[i] + 0.71
@@ -136,15 +137,24 @@ public final class SurfaceMemory {
         lastFogEnd = fog.environmentalEnd;
     }
 
+    /** Release the previous level even if a failed surface callback cannot tick again. */
+    public static void resetLevel() {
+        trackedLevel = null;
+        POOL.clear(); TRACKS.clear(); BOLTS.clear(); HISTORY.clear();
+        java.util.Arrays.fill(groundY, Float.NaN);
+        java.util.Arrays.fill(groundWet, 0);
+        wetness = lastFogEnd = 0;
+        rebuildTicks = 5;
+        gridVersion++;
+        puddleRenderer = null;
+    }
+
     public static void tick(Minecraft client) {
         SkySettings s = FellesVisualsClient.settings();
         ClientLevel level = client.level;
         if (level != trackedLevel) {
-            POOL.clear(); TRACKS.clear(); BOLTS.clear(); HISTORY.clear();
-            java.util.Arrays.fill(groundY, Float.NaN);
-            java.util.Arrays.fill(groundWet, 0);
-            wetness = 0; rebuildTicks = 5; trackedLevel = level;
-            if (puddleRenderer != null) puddleRenderer.clear();
+            resetLevel();
+            trackedLevel = level;
         }
         if (!s.surfaceMemory || level == null || client.player == null) return;
         long now = System.currentTimeMillis();

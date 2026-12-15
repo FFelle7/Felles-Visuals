@@ -2,11 +2,9 @@ package dev.felle.visuals.audio;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import dev.felle.visuals.SettingsFiles;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -93,12 +91,12 @@ public final class SoundEqConfig {
     }
 
     public static SoundEqConfig load(Path file) {
-        if (file == null || !Files.isRegularFile(file)) return new SoundEqConfig().sanitize();
+        if (file == null) return new SoundEqConfig().sanitize();
         try {
-            SoundEqConfig loaded = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), SoundEqConfig.class);
+            SoundEqConfig loaded = SettingsFiles.read(file, text -> GSON.fromJson(text, SoundEqConfig.class));
             return loaded == null ? new SoundEqConfig().sanitize() : loaded.sanitize();
         } catch (IOException | RuntimeException error) {
-            LOGGER.log(Level.WARNING, "Could not read sound EQ settings; using defaults", error);
+            LOGGER.warning("Could not read sound EQ settings (" + error.getClass().getSimpleName() + "). Using defaults.");
             return new SoundEqConfig().sanitize();
         }
     }
@@ -107,14 +105,7 @@ public final class SoundEqConfig {
         if (file == null) return;
         sanitize();
         try {
-            Files.createDirectories(file.getParent());
-            Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-            Files.writeString(tmp, GSON.toJson(this), StandardCharsets.UTF_8);
-            try {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException ignored) {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-            }
+            SettingsFiles.write(file, GSON.toJson(this));
         } catch (IOException error) {
             LOGGER.log(Level.WARNING, "Could not save sound EQ settings", error);
         }

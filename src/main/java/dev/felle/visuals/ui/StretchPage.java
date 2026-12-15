@@ -25,7 +25,7 @@ final class StretchPage {
         return new HubPage("stretch", "Stretch Resolution", "Stretched resolution in any window mode", Glass.ICON_MONITOR, 0x8FD0FF,
                 new ToggleControl(() -> c.enabled, v -> { c.enabled = v; Stretch.save(); }),
                 () -> (c.enabled ? "On: " + resolution(Stretch.width()) : "Off") + " · Native " + Stretch.nativeWidth() + " x " + Stretch.nativeHeight(),
-                List.of(new Section("Aspect ratio presets",
+                () -> List.of(new Section("Aspect ratio presets",
                         new Row("", "Choose the width relative to your screen's native height.",
                                 new PresetCards<>(names, n -> n, n -> n.equals(NATIVE) ? Glass.ICON_HOME : Glass.ICON_MONITOR,
                                         () -> Stretch.width() == Stretch.nativeWidth() ? NATIVE : Stretch.preset() == null ? null : Stretch.preset().name(), StretchPage::pick))),

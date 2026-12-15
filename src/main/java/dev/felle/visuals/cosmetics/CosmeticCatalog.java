@@ -62,6 +62,13 @@ public final class CosmeticCatalog {
         return s.capeTheme.isEmpty() ? concealedCapeFile(s, s.capeName) : concealedSet(s, s.capeTheme);
     }
 
+    /** The local image that needs a texture. Keep the saved choice intact while hidden or themed. */
+    static String wornImage(dev.felle.visuals.SkySettings s) {
+        if (!s.capeEnabled || s.hideCapes || !s.capeTheme.isEmpty() || s.capeName == null
+                || concealedCapeFile(s, s.capeName) || retiredCapeFile(s.capeName)) return "";
+        return s.capeName;
+    }
+
     public static List<String> bundledCapes() { return BUNDLED_CAPES; }
     public static List<String> mojangCapes() { return MOJANG_CAPES; }
     public static String mojangCapeName(String file) { return file.substring(MOJANG_PREFIX.length(), file.length() - ".png".length()); }

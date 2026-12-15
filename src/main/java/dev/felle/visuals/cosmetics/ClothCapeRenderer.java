@@ -37,6 +37,11 @@ public final class ClothCapeRenderer {
 
     private ClothCapeRenderer() {}
 
+    public static void resetLevel() {
+        ENTRIES.clear();
+        trackedLevel = null;
+    }
+
     /** Set on render states drawn in menus (previews), so they get their own cloth instead of fighting the world's. */
     public static final net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey<Boolean> PREVIEW =
             net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey.create(() -> "fellesvisuals:cloth_preview");

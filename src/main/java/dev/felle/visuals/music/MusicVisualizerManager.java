@@ -36,6 +36,7 @@ public final class MusicVisualizerManager implements AutoCloseable {
     static final long PLAYING_POLL_MS = 250, IDLE_POLL_MS = 1000, MAX_ERROR_BACKOFF_MS = 30_000;
     static final long LYRICS_DEBOUNCE_MS = 700, ARTWORK_DELAY_MS = 1000, LYRICS_RETRY_MS = 30_000;
     static final int MAX_LYRICS_RETRIES = 3;
+    private static final LyricsResult LYRICS_OFF = LyricsResult.of(LyricsResult.Status.DISABLED, "Lyrics are turned off");
 
     /** Encoded album art for one track; {@code bytes} is null when the player has none. */
     public record Artwork(String trackIdentity, byte[] bytes) {}
@@ -49,6 +50,8 @@ public final class MusicVisualizerManager implements AutoCloseable {
     private final ScheduledExecutorService poller;
     private volatile boolean polling, closed;
     private volatile long pollGeneration;
+    // The lyrics switch can be turned off and on without restarting the media provider.
+    private long lyricsGeneration, observedLyricsGeneration;
 
     // Poll-thread confined state.
     private MediaSessionProvider provider;
@@ -87,10 +90,18 @@ public final class MusicVisualizerManager implements AutoCloseable {
     public synchronized void applyConfig(MusicVisualizerConfig settings) {
         if (closed) return;
         boolean sourceChanged = settings.source != config.source;
+        boolean lyricsDisabled = config.showLyrics && !settings.showLyrics;
         config = settings.copy();
         if (config.enabled && !polling) start();
         else if (!config.enabled && polling) stop();
-        else if (polling && sourceChanged) execute(selector::reset);
+        else if (polling) {
+            if (sourceChanged) execute(selector::reset);
+            if (lyricsDisabled) {
+                ++lyricsGeneration;
+                lyricsService.cancelPending();
+                if (snapshot.hasTrack()) snapshot = snapshot.withLyrics(LYRICS_OFF);
+            }
+        }
     }
 
     private void start() {
@@ -103,15 +114,10 @@ public final class MusicVisualizerManager implements AutoCloseable {
     private void stop() {
         polling = false;
         ++pollGeneration;
+        lyricsService.cancelPending();
         // The same thread releases and recreates COM objects, even through rapid off/on toggles.
-        poller.execute(() -> {
-            resetPollState();
-            if (!polling) {
-                snapshot = PlaybackSnapshot.idle("Music visualizer is off", "");
-                artwork = null;
-            }
-        });
-        snapshot = PlaybackSnapshot.idle("Music visualizer is off", "");
+        poller.execute(this::resetPollState);
+        snapshot = PlaybackSnapshot.EMPTY;
         artwork = null;
     }
 
@@ -132,7 +138,7 @@ public final class MusicVisualizerManager implements AutoCloseable {
         if (!isCurrent(generation)) return;
         long delay;
         try {
-            delay = cycle();
+            delay = cycle(generation);
         } catch (RuntimeException | LinkageError unexpected) {
             LOGGER.log(Level.WARNING, "FellesVisuals music detection error", unexpected);
             delay = nextErrorBackoff();
@@ -142,11 +148,20 @@ public final class MusicVisualizerManager implements AutoCloseable {
         catch (RejectedExecutionException ignored) { /* stopped meanwhile */ }
     }
 
+    /** A slow provider must never publish a previous session after a disable or restart. */
+    private synchronized void publish(long generation, PlaybackSnapshot next) {
+        if (closed || generation != pollGeneration) return;
+        boolean hideLyrics = !config.showLyrics || observedLyricsGeneration != lyricsGeneration;
+        snapshot = next.hasTrack() && hideLyrics ? next.withLyrics(LYRICS_OFF) : next;
+    }
+
+    long cycle() { return cycle(pollGeneration); }
+
     /** One detection pass on the poll thread. Returns the delay until the next pass, or -1 to stop polling. */
-    long cycle() {
+    private long cycle(long generation) {
         if (provider == null) provider = providerFactory.get();
         if (!provider.isSupported()) {
-            snapshot = PlaybackSnapshot.idle(provider.status(), "");
+            publish(generation, PlaybackSnapshot.idle(provider.status(), ""));
             return -1;
         }
         List<MediaSession> sessions;
@@ -155,9 +170,10 @@ public final class MusicVisualizerManager implements AutoCloseable {
             errorBackoffMs = 0;
         } catch (MediaProviderException error) {
             LOGGER.log(Level.FINE, "Media session poll failed", error);
-            snapshot = PlaybackSnapshot.idle(provider.status(), "");
+            publish(generation, PlaybackSnapshot.idle(provider.status(), ""));
             return nextErrorBackoff();
         }
+        if (generation != pollGeneration || closed) return -1;
         MusicVisualizerConfig settings = config;
         long now = epochClock.getAsLong();
         long nanos = System.nanoTime();
@@ -169,7 +185,7 @@ public final class MusicVisualizerManager implements AutoCloseable {
             if (currentIdentity != null) clearTrack();
             rememberSessions(sessions);
             firstCycle = false;
-            snapshot = PlaybackSnapshot.idle(selection.status(), detected);
+            publish(generation, PlaybackSnapshot.idle(selection.status(), detected));
             return IDLE_POLL_MS;
         }
 
@@ -183,40 +199,51 @@ public final class MusicVisualizerManager implements AutoCloseable {
             currentIdentity = track.identity();
             trackGeneration++;
             trackChangedAtMs = now;
-            lyricsRequestedFor = null;
+            resetLyrics();
             artworkRequestedFor = null;
             artwork = null;
-            lyricsRetries = 0;
-            lyricsRetryAtMs = 0;
-            lyricsResult = LyricsResult.of(LyricsResult.Status.SEARCHING, "Searching for lyrics…");
         }
         currentTrack = track;
         clock.update(session, changed, observedStart, now, nanos);
         rememberSessions(sessions);
         firstCycle = false;
 
-        maybeRequestLyrics(settings, track, now);
-        maybeReadArtwork(settings, session, now);
-        publish(selection.status(), detected);
+        maybeRequestLyrics(track, now, generation);
+        maybeReadArtwork(settings, session, now, generation);
+        publish(generation, new PlaybackSnapshot(currentTrack, clock.playing() ? PlaybackStatus.PLAYING : PlaybackStatus.PAUSED,
+                clock.anchorPositionMs(), clock.anchorNanos(), clock.rate(), clock.timing(), trackGeneration,
+                clock.seekGeneration(), lyricsResult, selection.status(), detected));
         return session.status().isPlaying() ? PLAYING_POLL_MS : IDLE_POLL_MS;
     }
 
-    private void maybeRequestLyrics(MusicVisualizerConfig settings, MusicTrack track, long now) {
-        if (!settings.showLyrics || track.identity().equals(lyricsRequestedFor)) return;
+    private void resetLyrics() {
+        lyricsRequestedFor = null;
+        lyricsRetries = 0;
+        lyricsRetryAtMs = 0;
+        lyricsResult = LyricsResult.of(LyricsResult.Status.SEARCHING, "Searching for lyrics…");
+    }
+
+    // Serialize submission with cancellation. The lookup itself runs on the lyrics worker.
+    private synchronized void maybeRequestLyrics(MusicTrack track, long now, long generation) {
+        if (closed || generation != pollGeneration || !config.showLyrics) return;
+        long requestGeneration = lyricsGeneration;
+        if (observedLyricsGeneration != requestGeneration) {
+            observedLyricsGeneration = requestGeneration;
+            resetLyrics();
+        }
+        if (track.identity().equals(lyricsRequestedFor)) return;
         if (now - trackChangedAtMs < LYRICS_DEBOUNCE_MS || now < lyricsRetryAtMs) return;
         String identity = track.identity();
-        long generation = pollGeneration;
         lyricsRequestedFor = identity;
         lyricsResult = LyricsResult.of(LyricsResult.Status.SEARCHING, "Searching for lyrics…");
         lyricsService.lookup(new TrackQuery(track.title(), track.artist(), track.album(), track.durationMs()))
-                .whenComplete((result, error) -> execute(() -> {
-                    if (generation == pollGeneration) acceptLyrics(identity,
-                            error != null ? LyricsResult.of(LyricsResult.Status.ERROR, "Lyrics lookup failed") : result);
-                }));
+                .whenComplete((result, error) -> execute(() -> acceptLyrics(generation, requestGeneration, identity,
+                        error != null ? LyricsResult.of(LyricsResult.Status.ERROR, "Lyrics lookup failed") : result)));
     }
 
-    private void acceptLyrics(String identity, LyricsResult result) {
-        if (!identity.equals(currentIdentity) || result.status() == LyricsResult.Status.CANCELLED) return;
+    private synchronized void acceptLyrics(long generation, long requestGeneration, String identity, LyricsResult result) {
+        if (!isCurrent(generation) || requestGeneration != lyricsGeneration || !config.showLyrics
+                || !identity.equals(currentIdentity) || result.status() == LyricsResult.Status.CANCELLED) return;
         lyricsResult = result;
         if (result.status() == LyricsResult.Status.ERROR && lyricsRetries < MAX_LYRICS_RETRIES) {
             lyricsRetries++;
@@ -227,17 +254,14 @@ public final class MusicVisualizerManager implements AutoCloseable {
         if (current.track() != null && current.track().identity().equals(identity)) snapshot = current.withLyrics(result);
     }
 
-    private void maybeReadArtwork(MusicVisualizerConfig settings, MediaSession session, long now) {
-        if (!settings.showHud || !settings.showAlbumArt || currentIdentity.equals(artworkRequestedFor)) return;
+    private void maybeReadArtwork(MusicVisualizerConfig settings, MediaSession session, long now, long generation) {
+        if (generation != pollGeneration || !settings.showHud || !settings.showAlbumArt || currentIdentity.equals(artworkRequestedFor)) return;
         if (now - trackChangedAtMs < ARTWORK_DELAY_MS) return;
         artworkRequestedFor = currentIdentity;
-        artwork = new Artwork(currentIdentity, provider.readArtwork(session.id()).orElse(null));
-    }
-
-    private void publish(String status, String detected) {
-        LyricsResult lyrics = config.showLyrics ? lyricsResult : LyricsResult.of(LyricsResult.Status.DISABLED, "Lyrics are turned off");
-        snapshot = new PlaybackSnapshot(currentTrack, clock.playing() ? PlaybackStatus.PLAYING : PlaybackStatus.PAUSED, clock.anchorPositionMs(), clock.anchorNanos(),
-                clock.rate(), clock.timing(), trackGeneration, clock.seekGeneration(), lyrics, status, detected);
+        Artwork next = new Artwork(currentIdentity, provider.readArtwork(session.id()).orElse(null));
+        synchronized (this) {
+            if (!closed && generation == pollGeneration) artwork = next;
+        }
     }
 
     private void clearTrack() {
@@ -280,6 +304,7 @@ public final class MusicVisualizerManager implements AutoCloseable {
         currentTrack = null;
         lyricsRequestedFor = null;
         artworkRequestedFor = null;
+        lyricsResult = LyricsResult.of(LyricsResult.Status.DISABLED, "");
         errorBackoffMs = 0;
     }
 
@@ -288,13 +313,9 @@ public final class MusicVisualizerManager implements AutoCloseable {
         closed = true;
         polling = false;
         ++pollGeneration;
-        poller.execute(() -> {
-            resetPollState();
-            snapshot = PlaybackSnapshot.idle("Music visualizer is off", "");
-            artwork = null;
-        });
+        poller.execute(this::resetPollState);
         poller.shutdown();
-        snapshot = PlaybackSnapshot.idle("Music visualizer is off", "");
+        snapshot = PlaybackSnapshot.EMPTY;
         artwork = null;
         lyricsService.close();
     }

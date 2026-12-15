@@ -4,13 +4,9 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import dev.felle.visuals.cosmetics.CosmeticCategory;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -396,11 +392,9 @@ public final class SkySettings {
 
     public static SkySettings load(Path file) {
         SkySettings result = new SkySettings();
-        if (!Files.exists(file)) return result;
-        try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            JsonElement root = JsonParser.parseReader(reader);
-            if (!root.isJsonObject()) throw new IllegalArgumentException("Expected a settings object");
-            JsonObject json = root.getAsJsonObject();
+        try {
+            JsonObject json = SettingsFiles.readObject(file);
+            if (json == null) return result;
             read(json, "enabled", value -> result.enabled = bool(value));
             read(json, "style", value -> result.style = SkyStyle.valueOf(value.getAsString()));
             read(json, "auroraColor", value -> result.auroraColor = AuroraColor.valueOf(value.getAsString()));
@@ -590,7 +584,7 @@ public final class SkySettings {
             });
             result.normalize();
         } catch (IOException | RuntimeException error) {
-            LOGGER.log(Level.WARNING, "Could not read FellesVisuals settings; using defaults: " + file, error);
+            LOGGER.warning("Could not read sky settings (" + error.getClass().getSimpleName() + "). Using defaults.");
             return new SkySettings();
         }
         return result;
@@ -617,17 +611,19 @@ public final class SkySettings {
         catch (RuntimeException error) { LOGGER.warning("Invalid FellesVisuals setting '" + key + "'; using default"); }
     }
 
-    public void save(Path file) {
+    /** Stage a preset without touching the live settings or their mutable collections. */
+    SkySettings copyForPreset() {
+        return GSON.fromJson(GSON.toJsonTree(this), SkySettings.class);
+    }
+
+    void saveChecked(Path file) throws IOException {
         normalize();
-        Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
+        SettingsFiles.write(file, GSON.toJson(this) + System.lineSeparator());
+    }
+
+    public void save(Path file) {
         try {
-            Path parent = file.toAbsolutePath().getParent();
-            if (parent != null) Files.createDirectories(parent);
-            Files.writeString(temporary, GSON.toJson(this) + System.lineSeparator(), StandardCharsets.UTF_8);
-            try { Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
-            catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-            }
+            saveChecked(file);
         } catch (IOException error) {
             LOGGER.log(Level.WARNING, "Could not save FellesVisuals settings: " + file, error);
         }

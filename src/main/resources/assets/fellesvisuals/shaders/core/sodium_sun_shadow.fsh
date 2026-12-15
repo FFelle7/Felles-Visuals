@@ -1,4 +1,5 @@
-#version 460 core
+#version 330
+#extension GL_ARB_separate_shader_objects : require
 #include <sodium:globals.glsl>
 #include <sodium:fog.glsl>
 #include <minecraft:texture_sampling.glsl>

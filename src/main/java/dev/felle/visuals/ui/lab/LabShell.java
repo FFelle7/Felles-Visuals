@@ -182,6 +182,8 @@ public abstract class LabShell<S> extends Screen {
         wx = (width - ww) / 2f;
         wy = (height - wh) / 2f + (1 - open) * 10;
         float sx = wx + 12, sy = wy + 40, sw = ww * stageFraction() - 12, sh = wh - 40 - 48;
+        // Reserve room for the entire palette, including the Copy/Paste buttons.
+        sw = Math.min(sw, Math.max(50, ww - 38 - 188));
         stage = new Stage(sx, sy, sw, sh);
         ex = sx + sw + 14;
         ew = wx + ww - 12 - ex;
@@ -229,6 +231,7 @@ public abstract class LabShell<S> extends Screen {
         drawStageFrame(ui, dt);
         drawChips(ui);
         drawEditor(ui, mouseX, mouseY);
+        if (getFocused() instanceof net.minecraft.client.gui.components.EditBox box && !box.visible) setFocused(null);
         if (!message.isEmpty() && now - messageAt > 5_000_000_000L) message = "";
         String bar = !hint.isEmpty() ? hint : !message.isEmpty() ? message : idleHint();
         ui.text(ui.fit(bar, ww - 28), wx + 14, wy + wh - 16, hint.isEmpty() && message.isEmpty() ? UiContext.TEXT_FAINT : UiContext.TEXT_DIM);
@@ -239,6 +242,7 @@ public abstract class LabShell<S> extends Screen {
 
     /** Rebuilds the rows and registers their text fields, the only vanilla widgets a lab has. */
     private void relayout() {
+        setFocused(null);
         clearWidgets();
         layout.clear();
         buildLayout(layout);
@@ -310,13 +314,21 @@ public abstract class LabShell<S> extends Screen {
         }
         contentHeight = y - start;
         g.disableScissor();
-        scrollTarget = Math.clamp(scrollTarget, 0, Math.max(0, contentHeight - (viewBottom - viewTop)));
+        float max = Math.max(0, contentHeight - (viewBottom - viewTop));
+        scrollTarget = Math.clamp(scrollTarget, 0, max);
+        scroll = Math.clamp(scroll, 0, max);
     }
 
-    private static float rowHeight(Row row) { return Math.max(ROW, row.control().preferredHeight() + 8); }
+    private boolean stacked(Row row) {
+        return row.label() != null && ew < 275 && row.control().preferredWidth(font) > ew * 0.62f;
+    }
+
+    private float rowHeight(Row row) {
+        return Math.max(ROW, row.control().preferredHeight() + 8) + (stacked(row) ? 13 : 0);
+    }
 
     private float drawCard(UiContext ui, String title, List<Row> rows, float y, int mouseX, int mouseY, boolean inView) {
-        ui.text(title.toUpperCase(Locale.ROOT), ex + 4, y, UiContext.TEXT_FAINT);
+        ui.text(ui.fit(title.toUpperCase(Locale.ROOT), ew - 8), ex + 4, y, UiContext.TEXT_FAINT);
         y += 11;
         float cardH = 4;
         for (Row row : rows) cardH += rowHeight(row);
@@ -332,6 +344,9 @@ public abstract class LabShell<S> extends Screen {
             GlassControl control = row.control();
             if (row.label() == null) {
                 control.at(ex + 8, ry + 4, ew - 16, rh - 8).render(ui);
+            } else if (stacked(row)) {
+                ui.text(ui.fit(row.label(), ew - 16), ex + 8, ry + 4, UiContext.TEXT);
+                control.at(ex + 8, ry + 13, ew - 16, rh - 13).render(ui);
             } else {
                 float cw = Math.min(control.preferredWidth(font), ew * 0.62f);
                 ui.text(ui.fit(row.label(), ew - cw - 30), ex + 12, ry + (rh - 8) / 2f, UiContext.TEXT);
@@ -348,6 +363,12 @@ public abstract class LabShell<S> extends Screen {
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         double mx = event.x(), my = event.y();
         int button = event.button();
+        if (dragging != null || stageButton >= 0) {
+            if (button != dragButton()) return false;
+            finishDrag(); // Recover if the previous release was outside the window.
+        }
+        if (getFocused() instanceof net.minecraft.client.gui.components.EditBox box && !box.isMouseOver(mx, my))
+            setFocused(null);
         if (stage.contains(mx, my) && (button == InputConstants.MOUSE_BUTTON_LEFT || button == InputConstants.MOUSE_BUTTON_RIGHT)) {
             if (doubleClick && button == InputConstants.MOUSE_BUTTON_LEFT) { resetView(); return true; }
             if (button == InputConstants.MOUSE_BUTTON_RIGHT && !stagePressed(mx, my)) return true;
@@ -363,6 +384,7 @@ public abstract class LabShell<S> extends Screen {
         float cx = stage.x, cy = stage.y + stage.h + 6;
         if (my >= cy && my < cy + CHIP_H) {
             for (Chip chip : allChips()) {
+                if (cx + chip.width > stage.x + stage.w) break;
                 if (mx >= cx && mx < cx + chip.width) {
                     if (chip.undoable) edit(chip.action); else chip.action.run();
                     return true;
@@ -370,12 +392,13 @@ public abstract class LabShell<S> extends Screen {
                 cx += chip.width + 6;
             }
         }
-        if (my >= viewTop && my < viewBottom) {
-            S before = snapshot();
+        if (!layoutDirty && mx >= ex && mx < ex + ew && my >= viewTop && my < viewBottom) {
             for (Object item : layout) {
                 if (!(item instanceof Row row) || !row.visible().getAsBoolean()) continue;
                 GlassControl control = row.control();
-                if (control.contains(mx, my) && control.mouseClicked(mx, my)) {
+                if (!control.contains(mx, my)) continue;
+                S before = snapshot();
+                if (control.mouseClicked(mx, my)) {
                     dragging = control;
                     editStart = before;
                     message = "";
@@ -387,6 +410,7 @@ public abstract class LabShell<S> extends Screen {
     }
 
     @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (event.button() != dragButton()) return false;
         if (stageButton >= 0) {
             double mx = event.x(), my = event.y();
             double ddx = mx - lastX, ddy = my - lastY;
@@ -405,23 +429,25 @@ public abstract class LabShell<S> extends Screen {
     }
 
     @Override public boolean mouseReleased(MouseButtonEvent event) {
-        if (stageButton >= 0) {
-            if (stageButton == InputConstants.MOUSE_BUTTON_RIGHT) commit(editStart);
-            stageButton = -1;
-            editStart = null;
-            return true;
-        }
-        if (dragging != null) {
-            dragging.mouseReleased();
-            dragging = null;
-            commit(editStart);
-            editStart = null;
-            return true;
-        }
-        return super.mouseReleased(event);
+        return (event.button() == dragButton() && finishDrag()) || super.mouseReleased(event);
+    }
+
+    private int dragButton() {
+        return stageButton >= 0 ? stageButton : InputConstants.MOUSE_BUTTON_LEFT;
+    }
+
+    private boolean finishDrag() {
+        if (dragging == null && stageButton < 0) return false;
+        if (dragging != null) dragging.mouseReleased();
+        if (dragging != null || stageButton == InputConstants.MOUSE_BUTTON_RIGHT) commit(editStart);
+        dragging = null;
+        stageButton = -1;
+        editStart = null;
+        return true;
     }
 
     @Override public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        if (dragging != null || stageButton >= 0) return true;
         if (stage.contains(x, y)) {
             zoomTarget = Math.clamp(zoomTarget * (float) Math.pow(1.15, scrollY), 0.5f, 4f);
             return true;
@@ -439,16 +465,20 @@ public abstract class LabShell<S> extends Screen {
             && event.key() != InputConstants.KEY_ESCAPE) return super.keyPressed(event);
         boolean ctrl = event.hasControlDown();
         int key = event.key();
+        if (ctrl && (key == InputConstants.KEY_Z || key == InputConstants.KEY_Y)) finishDrag();
         if (ctrl && key == InputConstants.KEY_Z) { if (event.hasShiftDown()) redo(); else undo(); return true; }
         if (ctrl && key == InputConstants.KEY_Y) { redo(); return true; }
         if (!ctrl && key == InputConstants.KEY_R) { resetView(); message("View reset"); return true; }
-        if (!ctrl && key == InputConstants.KEY_SPACE) { spin = !spin; return true; }
+        if (!ctrl && key == InputConstants.KEY_SPACE && showSpin()) { spin = !spin; return true; }
         return super.keyPressed(event);
     }
 
     @Override public boolean isPauseScreen() { return false; }
 
-    @Override public void removed() { save(); }
+    @Override public void removed() {
+        finishDrag();
+        save();
+    }
 
     @Override public void onClose() {
         save();

@@ -50,3 +50,14 @@ The build runs the behavioral checks and parses the sky shaders. A passing shade
 ## Development
 
 I developed FellesVisuals with AI assistance. That includes help writing code, putting together the benchmark and documenting the project. This repository starts with the 0.13.0 snapshot. The earlier visual work is in the saved comparisons.
+
+
+## 14 December 2026 · FClient integration recovery
+
+The opaque Sodium shadow pipeline now handles the two-argument 0.9.2 compiler and three-argument 0.9.4 compiler through an exact one-handler Mixin group. The newer variant carries spherical fog and subtracts the region camera offset for both projections. Keep 0.9.2 as the primary control until full visual and performance qualification. No shader-pack compatibility claim follows from loading the terrain renderer.
+
+Idle postprocessing avoids redundant view and disabled motion history work. Remote cosmetics rotate through known players in bounded batches after servicing unseen arrivals. The transport is built only on first use. Check UI, reload, multiplayer and cosmetic service behavior separately from isolated effects-off screens.
+
+### Idle particle pools
+
+An empty Kill Lab pool skips the update scan and the geometry pass. Delayed rings and continuous emitters keep the pool awake. Pixel dust still advances independently. Empty rain pools avoid repeated clears and stop before pipeline lookup. Both pools wake on new work. The rainDropletTest and killIdleTest tasks check expiry, clear and wake behavior. A seeded simulation matched 8,000 frames across the two FClient recovery builds, covering all ten effect choices and rain pool wraparound. This validates simulation state for the fixture. General pixel parity still needs a separate rendering comparison.

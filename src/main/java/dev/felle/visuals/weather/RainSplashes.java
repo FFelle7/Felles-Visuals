@@ -120,6 +120,7 @@ public final class RainSplashes {
         if (camera == null || camera.pos == null || camera.orientation == null || camera.fogType != FogType.NONE) return;
         try {
             DROPS.step(dt);
+            if (!DROPS.hasWork()) return;
             com.mojang.blaze3d.systems.RenderSystem.getCompiledPipeline(PIPELINE);
             MESH.clear();
             camera.orientation.transform(1f, 0f, 0f, RIGHT);

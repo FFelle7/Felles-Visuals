@@ -96,7 +96,8 @@ public final class CapeManager {
         int[] cached = SOURCE_DIMENSIONS.get(name);
         if (cached != null) { int[] size = CapeImages.pixelatedDimensions(cached[0], cached[1], pixelation(name));
             return size[0] + "x" + size[1] + (pixelation(name) >= 0.999f ? " (Original)" : ""); }
-        try (var stream = javax.imageio.ImageIO.createImageInputStream(Files.newInputStream(file(name)))) {
+        try (var input = Files.newInputStream(file(name));
+             var stream = javax.imageio.ImageIO.createImageInputStream(input)) {
             var readers = javax.imageio.ImageIO.getImageReaders(stream);
             if (!readers.hasNext()) return "Original";
             var reader = readers.next();
@@ -172,11 +173,11 @@ public final class CapeManager {
 
     public static String lastError() { return lastError; }
 
-    /** e.g. "64x32 cape", "GIF on cape Â- 24 frames", "Picture on cape Â- 800x600", plus the file name. */
+    /** Artwork format, size or frame count and file name. */
     public static String formatLabel() {
         CosmeticStyle themed = themedStyle();
         if (themed != null) return CosmeticStyle.label(themed) + " themed cape";
-        return label.isEmpty() ? "" : label + " Â- " + loadedName;
+        return label.isEmpty() ? "" : label + " - " + loadedName;
     }
 
     /** True when the selected file is a GIF (the Animate option applies). */
@@ -191,7 +192,7 @@ public final class CapeManager {
         if (!s.capeEnabled || s.hideCapes || CosmeticCatalog.retiredCapeTheme(s.capeTheme) || CosmeticCatalog.concealedCape(s)
                 || (s.capeTheme.isEmpty() && CosmeticCatalog.retiredCapeFile(s.capeName))) return false;
         if (!s.capeTheme.isEmpty()) return true;
-        return s == FellesVisualsClient.settings() ? asset != null : !s.capeName.isEmpty();
+        return s == FellesVisualsClient.settings() ? asset != null && loadedName.equals(s.capeName) : !s.capeName.isEmpty();
     }
 
     /** Themed capes are drawn by the cosmetic shader; their "texture" is a plain white marker the cape layer recognises. */
@@ -237,7 +238,9 @@ public final class CapeManager {
             var settings = FellesVisualsClient.settings();
             SOURCE_DIMENSIONS.remove(target.getFileName().toString());
             settings.capeName = target.getFileName().toString();
+            settings.capeTheme = "";
             settings.capeEnabled = true;
+            lastError = "";
             reload();
             return lastError;
         } catch (IOException error) {
@@ -258,10 +261,10 @@ public final class CapeManager {
     /** Loads the selected cape (or clears it). Safe to call any time on the render thread. */
     public static void reload() {
         var settings = FellesVisualsClient.settings();
-        String name = settings.capeName == null ? "" : settings.capeName;
+        String name = CosmeticCatalog.wornImage(settings);
+        if (name.isEmpty()) { release(); lastError = ""; return; }
         boolean animate = settings.capeAnimate;
-        float amount = name.isEmpty() ? 1f : pixelation(name);
-        if (name.isEmpty() || CosmeticCatalog.retiredCapeFile(name)) { release(); lastError = ""; return; }
+        float amount = pixelation(name);
         final long expected;
         synchronized (FRAME_LOCK) {
             expected = ++generation;
@@ -271,11 +274,14 @@ public final class CapeManager {
             loading = true; loadingName = name; loadingAnimate = animate; pixelationDirty = false;
         }
         FRAME_WORKER.execute(() -> {
+            // A quick change of selection can supersede a queued decode before it starts.
+            synchronized (FRAME_LOCK) { if (expected != generation) return; }
             PreparedLoad loaded;
             try {
                 Path path = file(name);
                 if (!Files.isRegularFile(path)) throw new IOException("Cape file not found: " + name);
                 CapeImages.Picture picture = CapeImages.read(path);
+                synchronized (FRAME_LOCK) { if (expected != generation) return; }
                 CapeFormat found = picture.gif() ? null : CapeFormat.classify(picture.width(), picture.height());
                 CapeFormat layout = found != null && found.valid() ? found : null;
                 int count = layout != null ? layout.frames() : (picture.gif() && animate ? picture.frames().size() : 1);
@@ -302,12 +308,14 @@ public final class CapeManager {
         loading = false; lastError = ready.error();
         if (ready.first() == null) { release(); loadedName = ready.name(); loadedAnimate = ready.animate(); return; }
         if (texture != null) Minecraft.getInstance().getTextureManager().release(TEXTURE);
-        sourcePicture = ready.picture(); sourceLayout = ready.layout(); frameCount = ready.count(); delays = ready.delays();
+        frameCount = ready.count(); delays = ready.delays();
+        sourcePicture = frameCount > 1 ? ready.picture() : null;
+        sourceLayout = ready.layout();
         texture = new DynamicTexture(() -> "FellesVisuals cape", ready.first());
         Minecraft.getInstance().getTextureManager().register(TEXTURE, texture);
         asset = new ClientAsset.ResourceTexture(TEXTURE, TEXTURE);
         loadedName = ready.name(); loadedAnimate = ready.animate(); loadedPixelation = ready.pixelation(); animated = frameCount > 1;
-        label = sourcePicture.gif() ? "GIF on cape - " + frameCount + " frames" : "Picture on cape - " + sourcePicture.width() + "x" + sourcePicture.height();
+        label = ready.picture().gif() ? "GIF on cape - " + frameCount + " frames" : "Picture on cape - " + ready.picture().width() + "x" + ready.picture().height();
         frame = 0; frameStartedMs = System.currentTimeMillis();
     }
 
@@ -345,6 +353,7 @@ public final class CapeManager {
             CapeFormat layout = sourceLayout;
             float amount = loadedPixelation;
             FRAME_WORKER.execute(() -> {
+                synchronized (FRAME_LOCK) { if (expected != generation) return; }
                 NativeImage result = null;
                 try { result = renderFrame(picture, layout, target, amount, true); }
                 catch (RuntimeException | OutOfMemoryError error) { LOGGER.log(Level.WARNING, "Could not prepare cape frame", error); }
@@ -379,19 +388,19 @@ public final class CapeManager {
         texture = null;
         asset = null;
         animated = false;
+        pixelationDirty = false;
         loadedName = "";
         label = "";
     }
 
     public static void tick(Minecraft client) {
-        installPreparedLoad();
         var settings = FellesVisualsClient.settings();
-        String current = settings.capeName == null ? "" : settings.capeName;
-        if (CosmeticCatalog.retiredCapeFile(current)) current = "";
+        String current = CosmeticCatalog.wornImage(settings);
         String expected = loading ? loadingName : loadedName;
         boolean changed = !current.equals(expected);
         boolean animateToggled = !current.isEmpty() && selectedIsGif() && settings.capeAnimate != (loading ? loadingAnimate : loadedAnimate);
         if (changed || animateToggled || (pixelationDirty && System.currentTimeMillis() - pixelationChangedAt >= 300)) reload();
+        else if (loading) installPreparedLoad();
     }
 
     /** Advances animated capes on the render frame with each frame's own delay, looping forever. */
@@ -402,7 +411,8 @@ public final class CapeManager {
         // The local player is not drawn in first person. Keep the current frame while hidden rather
         // than continuously converting and uploading huge textures nobody can see. Screens may
         // contain a player preview, so retain animation while a screen is open.
-        if (!settings.capeEnabled || !settings.capeTheme.isEmpty()
+        if (!settings.capeEnabled || settings.hideCapes || !settings.capeTheme.isEmpty()
+                || !loadedName.equals(settings.capeName) || CosmeticCatalog.concealedCapeFile(settings, loadedName)
                 || (client.gui.screen() == null && client.player != null && client.getCameraEntity() == client.player
                     && client.options.getCameraType().isFirstPerson())) {
             frameStartedMs = System.currentTimeMillis();

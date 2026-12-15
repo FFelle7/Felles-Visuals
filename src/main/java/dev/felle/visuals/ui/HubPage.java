@@ -1,6 +1,8 @@
 package dev.felle.visuals.ui;
 
 import dev.felle.visuals.ui.control.GlassControl;
+import java.util.AbstractList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -12,6 +14,40 @@ import net.minecraft.resources.Identifier;
  */
 public record HubPage(String id, String title, String subtitle, Identifier icon, int accent,
                       GlassControl master, Supplier<String> status, List<Section> sections) {
+
+    /** A card needs its switch and preview immediately, but the settings belong to its own screen. */
+    HubPage(String id, String title, String subtitle, Identifier icon, int accent,
+            GlassControl master, Supplier<String> status, Supplier<List<Section>> build) {
+        this(id, title, subtitle, icon, accent, master, status, new DeferredSections(build));
+    }
+
+    // Access stays on the client thread. Reuse the exact rows for search jumps, fields and drags.
+    private static final class DeferredSections extends AbstractList<Section> {
+        private Supplier<List<Section>> build;
+        private List<Section> value;
+
+        DeferredSections(Supplier<List<Section>> build) { this.build = build; }
+
+        List<Section> resolve() {
+            if (value == null) {
+                value = List.copyOf(build.get());
+                build = null;
+            }
+            return value;
+        }
+
+        @Override public Section get(int index) { return resolve().get(index); }
+        @Override public int size() { return resolve().size(); }
+        @Override public Iterator<Section> iterator() { return resolve().iterator(); }
+    }
+
+    void prepareSections() {
+        if (sections instanceof DeferredSections pending) pending.resolve();
+    }
+
+    boolean sectionsReady() {
+        return !(sections instanceof DeferredSections pending) || pending.value != null;
+    }
 
     /**
      * A group of settings. With a {@code toggle} the group has its own switch: off, its rows fold away and only

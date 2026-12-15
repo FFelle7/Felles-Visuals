@@ -51,11 +51,39 @@ public final class EntityFx {
     private static final RenderPipeline DUST_PIPELINE = pipeline("dust", "FX_DUST", DepthStencilState.DEFAULT, ColorTargetState.DEFAULT);
     private static final RenderPipeline IMPACT_PIPELINE = pipeline("impact", "FX_IMPACT", new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false),
         new ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA));
-    private static final Function<Identifier, RenderType> DISSOLVE_TYPE = Util.memoize(texture -> type("dissolve", texture, DISSOLVE_PIPELINE, true));
-    private static final Function<Identifier, RenderType> DUST_TYPE = Util.memoize(texture -> type("dust", texture, DUST_PIPELINE, true));
-    private static final Function<Identifier, RenderType> IMPACT_TYPE = Util.memoize(texture -> type("impact", texture, IMPACT_PIPELINE, true));
+    private static final int MAX_CACHED_TYPES = 256;
+    private static final Map<Identifier, RenderType> DISSOLVE_CACHE = lruMap(MAX_CACHED_TYPES);
+    private static final Map<Identifier, RenderType> DUST_CACHE = lruMap(MAX_CACHED_TYPES);
+    private static final Map<Identifier, RenderType> IMPACT_CACHE = lruMap(MAX_CACHED_TYPES);
 
-    private static final Map<RenderType, Identifier> TEXTURES = new IdentityHashMap<>();
+    private static final Map<RenderType, Identifier> TEXTURES = new java.util.WeakHashMap<>();
+
+    private static <K, V> Map<K, V> lruMap(int maxEntries) {
+        return new java.util.LinkedHashMap<>(32, 0.75f, true) {
+            @Override protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+                return size() > maxEntries;
+            }
+        };
+    }
+
+    private static RenderType dissolveType(Identifier texture) {
+        return DISSOLVE_CACHE.computeIfAbsent(texture, t -> type("dissolve", t, DISSOLVE_PIPELINE, true));
+    }
+
+    private static RenderType dustType(Identifier texture) {
+        return DUST_CACHE.computeIfAbsent(texture, t -> type("dust", t, DUST_PIPELINE, true));
+    }
+
+    private static RenderType impactType(Identifier texture) {
+        return IMPACT_CACHE.computeIfAbsent(texture, t -> type("impact", t, IMPACT_PIPELINE, true));
+    }
+
+    public static void reset() {
+        DISSOLVE_CACHE.clear();
+        DUST_CACHE.clear();
+        IMPACT_CACHE.clear();
+        TEXTURES.clear();
+    }
     private static final Identifier NO_TEXTURE = Identifier.fromNamespaceAndPath("fellesvisuals", "none");
     private static Field typeState, setupTextures;
     private static Method bindingLocation;
@@ -83,7 +111,7 @@ public final class EntityFx {
     /** Whether this state has anything for the collector to do; plain entities skip all of this. */
     public static boolean active(LivingEntityRenderState state) {
         FabricRenderState data = (FabricRenderState) state;
-        return data.getData(DISSOLVE) != null || data.getData(IMPACT) != null;
+        return data.getData(DISSOLVE) != null || (data.getData(IMPACT) != null && HitImpacts.replacesRedTint());
     }
 
     /** Submits one model of an entity with whichever effects are running on it. */
@@ -103,24 +131,24 @@ public final class EntityFx {
             if (camera == null || camera.pos == null) return;
             if (body.capturesThisFrame()) capture(body, model, modelState, pose, texture, camera);
             int front = Math.clamp(Math.round((float) (body.frontY() - camera.pos.y + 512.0) * 32f), 0, 65535);
-            collector.submitModel(model, modelState, pose, DISSOLVE_TYPE.apply(texture), light, OverlayTexture.pack(front, rgb565(body.hotColor)), tint, uv, outline);
+            collector.submitModel(model, modelState, pose, dissolveType(texture), light, OverlayTexture.pack(front, rgb565(body.hotColor)), tint, uv, outline);
             return;
         }
         collector.submitModel(model, modelState, pose, type, light, overlay, tint, uv, outline);
         HitImpacts.Hit hit = data.getData(IMPACT);
-        if (hit == null || camera == null || camera.pos == null) return;
+        if (hit == null || !HitImpacts.replacesRedTint() || camera == null || camera.pos == null) return;
         Identifier texture = textureOf(type);
         if (texture == null) return;
         int height = Math.clamp(Math.round((float) (hit.y() - camera.pos.y + 512.0) * 32f), 0, 65535);
         int progress = Math.round(hit.progress() * 4095f);
         int color = Math.round(Math.min(1f, hit.strength() * 0.8f) * 255f) << 24 | hit.color();
-        collector.submitModel(model, modelState, pose, IMPACT_TYPE.apply(texture), 15728880, OverlayTexture.pack(height, progress), color, uv, 0);
+        collector.submitModel(model, modelState, pose, impactType(texture), 15728880, OverlayTexture.pack(height, progress), color, uv, 0);
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static void capture(PixelDust.Body body, Model model, Object modelState, PoseStack pose, Identifier texture, CameraRenderState camera) {
         var gpu = Minecraft.getInstance().getTextureManager().getTexture(texture).getTexture();
-        PixelDust.Group group = body.group(texture, DUST_TYPE.apply(texture));
+        PixelDust.Group group = body.group(texture, dustType(texture));
         model.setupAnim(modelState);
         model.renderToBuffer(pose, new PixelDust.Capture(body, group, camera.pos.x, camera.pos.y, camera.pos.z, gpu.getWidth(0), gpu.getHeight(0)), 15728880, OverlayTexture.NO_OVERLAY, -1);
     }

@@ -58,7 +58,9 @@ void main() {
     if (depth <= 0.0 || wetAt(relativeAt(uv, depth), point) < 0.0) discard;
     // A small blur over the half-resolution trace; the taps are rotated per pixel so no pattern shows.
     float a = hash12(gl_FragCoord.xy) * 6.2831853;
-    vec2 ax = vec2(cos(a), sin(a)) * 2.4 / Screen.xy, ay = vec2(-ax.y, ax.x) * Screen.x / Screen.y;
+    // Rotate in pixel space so both axes stay 2.4 pixels long at every aspect ratio.
+    vec2 axis = vec2(cos(a), sin(a)) * 2.4;
+    vec2 ax = axis / Screen.xy, ay = vec2(-axis.y, axis.x) / Screen.xy;
     vec4 sum = texture(Traced, uv) * 0.32 + (texture(Traced, uv + ax) + texture(Traced, uv - ax) + texture(Traced, uv + ay) + texture(Traced, uv - ay)) * 0.17;
     if (sum.a < 0.004) discard;
     fragColor = vec4(sum.rgb / sum.a, sum.a);

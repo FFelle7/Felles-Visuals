@@ -16,7 +16,9 @@ public final class RainDroplets {
     private final float[] vx, vy, vz, floor, age, life, size;
     private final int[] color;
     private final byte[] landings;
-    private int next, count;
+    private int next;
+    private boolean pending;
+    public boolean hasWork() { return pending; }
 
     public RainDroplets(int capacity) {
         x = new double[capacity]; y = new double[capacity]; z = new double[capacity];
@@ -38,6 +40,7 @@ public final class RainDroplets {
     }
 
     public void add(double px, double py, double pz, float dx, float dy, float dz, float floorY, float lifeSeconds, float diameter, int argb) {
+        pending = true;
         int i = next;
         next = (next + 1) % x.length;
         x[i] = px; y[i] = py; z[i] = pz;
@@ -51,6 +54,8 @@ public final class RainDroplets {
 
     /** Every drop gone, for a new world. */
     public void clear() {
+        if (!pending) return;
+        pending = false;
         java.util.Arrays.fill(life, 0f);
         java.util.Arrays.fill(age, 1f);
     }
@@ -73,6 +78,8 @@ public final class RainDroplets {
 
     /** Moves every drop on by {@code seconds}; a long frame counts as at most a tenth of a second. */
     public void step(float seconds) {
+        if (!pending) return;
+        pending = false;
         float dt = Math.min(seconds, MAX_STEP);
         for (int i = 0; i < x.length; i++) {
             if (!alive(i)) continue;
@@ -91,6 +98,7 @@ public final class RainDroplets {
                     age[i] = life[i];
                 }
             }
+            if (alive(i)) pending = true;
         }
     }
 

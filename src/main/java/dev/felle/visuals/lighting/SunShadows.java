@@ -87,6 +87,9 @@ public final class SunShadows {
     public static boolean ownsLighting() { return ready && FellesVisualsClient.settings().betterShadows; }
 
     public static void registerPipelines() {
+        if (!FellesVisualsClient.settings().betterShadows && !Boolean.getBoolean("fellesvisuals.eagerPipelines")) {
+            return;
+        }
         if (sodium) {
             SodiumSunShadows.register();
             return;

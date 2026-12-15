@@ -1,5 +1,6 @@
 package dev.felle.visuals.ui;
 
+import dev.felle.visuals.SettingsFiles;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import java.nio.file.Files;
@@ -27,7 +28,7 @@ final class HubUiState {
     private static Set<String> load() {
         try {
             if (Files.isRegularFile(FILE)) {
-                Set<String> read = GSON.fromJson(Files.readString(FILE), new TypeToken<HashSet<String>>() {}.getType());
+                Set<String> read = SettingsFiles.read(FILE, text -> GSON.<Set<String>>fromJson(text, new TypeToken<HashSet<String>>() {}.getType()));
                 if (read != null) return read;
             }
         } catch (Exception ignored) { /* a bad file just means nothing is folded */ }
@@ -37,7 +38,7 @@ final class HubUiState {
     private static void save() {
         try {
             Files.createDirectories(FILE.getParent());
-            Files.writeString(FILE, GSON.toJson(FOLDED));
+            SettingsFiles.write(FILE, GSON.toJson(FOLDED));
         } catch (Exception ignored) { /* the menu still works without remembering */ }
     }
 }

@@ -18,7 +18,7 @@ final class StudioPages {
         Runnable custom = () -> { c.preset = "Custom"; MotionBlur.save(); };
         return new HubPage("motion", "Motion Blur", "Camera motion and temporal blur", Glass.ICON_PLAY, 0x9EBEFF,
             new ToggleControl(() -> c.enabled, v -> { c.enabled = v; MotionBlur.save(); }),
-            () -> c.enabled ? c.preset + " · " + c.engine.label + " · changes apply live" : "Motion blur off", List.of(
+            () -> c.enabled ? c.preset + " · " + c.engine.label + " · changes apply live" : "Motion blur off", () -> List.of(
             new Section("Blur presets",
                 new Row("", "The same turn at 200°/s. Picking a preset enables blur and replaces the current settings.",
                     SceneGallery.motion(c)),
@@ -56,7 +56,7 @@ final class StudioPages {
                 new ToggleControl(() -> s.enabled, v -> { s.enabled = v; dev.felle.visuals.uilab.GlassUi.save(); }),
                 () -> !s.enabled ? "Vanilla interface" : (s.hotbar ? "Glass hotbar" : "Vanilla hotbar") + (s.tooltips ? " · tooltips" : "")
                         + (s.buttons ? " · buttons" : ""),
-                java.util.List.of(new HubPage.Section("UI theme presets",
+                () -> List.of(new HubPage.Section("UI theme presets",
                         new HubPage.Row("", "Three vanilla styles and nine glass looks. Each keeps your changes.",
                                 new dev.felle.visuals.uilab.TemplateCards(s, i -> { s.selectTemplate(i); dev.felle.visuals.uilab.GlassUi.save(); })),
                         new HubPage.Row("Customise", "Colours, panels, font, hotbar, status bars and screens, with a live preview.",
@@ -82,7 +82,7 @@ final class StudioPages {
                     HudRuntime.save();
                 }),
                 () -> HudRuntime.enabled() ? HudRuntime.profile().widgets.size() + " widgets" : "HUD customisation off",
-                List.of(new Section("Widgets and overlays",
+                () -> List.of(new Section("Widgets and overlays",
                         new Row("HUD editor", "Arrange widgets, edit their style and manage vanilla overlays. Shortcut is Right Control.",
                                 new ButtonControl("Open HUD editor", true, () -> net.minecraft.client.Minecraft.getInstance().gui.setScreen(
                                         new dev.felle.visuals.uilab.hud.HudEditorScreen(hub))))),

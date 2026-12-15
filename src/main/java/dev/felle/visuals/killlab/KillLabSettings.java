@@ -2,13 +2,14 @@ package dev.felle.visuals.killlab;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import com.google.gson.JsonParseException;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.felle.visuals.SettingsFiles;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -83,32 +84,144 @@ public final class KillLabSettings {
     }
 
     public void normalize() {
+        normalizeSettings();
+    }
+
+    /** Return true if resolving invalid names or duplicate IDs would lose the original spelling or assignment. */
+    private boolean normalizeSettings() {
         if (playerPreset == null) playerPreset = "Disintegrate";
         if (mobPreset == null) mobPreset = VANILLA;
         if (mobOverrides == null) mobOverrides = new LinkedHashMap<>();
+        // The editor replaces and removes by name. A damaged entry must never take a working preset's name.
+        var builtInNames = builtIns().stream().map(p -> p.name).toList();
+        var reserved = new HashSet<>(builtInNames);
         if (custom == null) custom = new ArrayList<>();
-        custom.removeIf(p -> p == null);
-        List<String> builtInNames = builtIns().stream().map(p -> p.name).toList();
+        for (KillPreset p : custom) if (p != null && p.name != null && !p.name.isBlank()) reserved.add(p.name);
+        var assigned = new HashSet<>(builtInNames);
+        List<KillPreset> cleanPresets = new ArrayList<>();
+        int nextId = 1;
+        boolean repaired = false;
         for (KillPreset preset : custom) {
+            if (preset == null) continue;
+            if (preset.builtIn()) preset = preset.copy(preset.name);
+            String original = preset.name;
             preset.normalize();
-            preset.builtIn = false;
+            if (original != null && original.length() > preset.name.length()
+                    && Character.isHighSurrogate(preset.name.charAt(preset.name.length() - 1)))
+                preset.name = preset.name.substring(0, preset.name.length() - 1);
             if (builtInNames.contains(preset.name)) preset.name = preset.name + " (custom)";
+            if (assigned.contains(preset.name) || (!preset.name.equals(original) && reserved.contains(preset.name))) {
+                do { preset.name = "Custom " + nextId++; }
+                while (reserved.contains(preset.name) || assigned.contains(preset.name));
+            }
+            repaired |= !preset.name.equals(original);
+            assigned.add(preset.name);
+            cleanPresets.add(preset);
         }
+        custom = cleanPresets;
         Map<String, String> clean = new LinkedHashMap<>();
         mobOverrides.forEach((id, name) -> {
             String key = normalizeMobId(id);
             if (!key.isEmpty() && name != null) clean.put(key, name);
         });
+        repaired |= clean.size() != mobOverrides.size();
         mobOverrides = clean;
+        return repaired;
+    }
+
+    static boolean flag(JsonElement value) {
+        return value.isJsonPrimitive() && value.getAsJsonPrimitive().isBoolean();
+    }
+
+    static boolean finite(JsonElement value) {
+        return value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber() && Float.isFinite(value.getAsFloat());
+    }
+
+    static boolean color(JsonElement value) {
+        if (!finite(value)) return false;
+        try {
+            value.getAsBigDecimal().intValueExact();
+            return true;
+        } catch (ArithmeticException | NumberFormatException invalid) {
+            return false;
+        }
+    }
+
+    private static boolean name(JsonElement value) {
+        return value.isJsonPrimitive() && value.getAsJsonPrimitive().isString() && !value.getAsString().isBlank();
+    }
+
+    private static <T extends Enum<T>> boolean choice(JsonElement value, Class<T> type) {
+        if (!name(value)) return false;
+        try {
+            Enum.valueOf(type, value.getAsString());
+            return true;
+        } catch (IllegalArgumentException unknown) {
+            return false;
+        }
+    }
+
+    private static boolean validPresetField(String field, JsonElement value) {
+        return switch (field) {
+            case "motion" -> choice(value, DeathMotion.class);
+            case "effectA", "effectB" -> choice(value, DeathEffect.class);
+            case "sound" -> choice(value, DeathSound.class);
+            case "colorA", "colorB" -> color(value);
+            case "amount", "speed" -> finite(value);
+            case "hideVanillaPoof" -> flag(value);
+            default -> true;
+        };
+    }
+
+    // Signal a partial read to SettingsFiles so it keeps the original on the next save. Its ordinary
+    // per-field recovery would otherwise drop the entire custom array for a single bad preset.
+    private static final class Recovered extends IllegalArgumentException {
+        final KillLabSettings settings;
+        Recovered(KillLabSettings settings) { this.settings = settings; }
+    }
+
+    private static KillLabSettings decode(String text) {
+        JsonObject root = JsonParser.parseString(text).getAsJsonObject();
+        boolean damaged = root.entrySet().removeIf(e -> switch (e.getKey()) {
+            case "enabled" -> !flag(e.getValue());
+            case "playerPreset", "mobPreset" -> !name(e.getValue());
+            case "mobOverrides" -> !e.getValue().isJsonObject();
+            case "custom" -> !e.getValue().isJsonArray();
+            default -> false;
+        });
+        if (root.has("mobOverrides")) {
+            damaged |= root.getAsJsonObject("mobOverrides").entrySet().removeIf(e ->
+                    normalizeMobId(e.getKey()).isEmpty() || !name(e.getValue()));
+        }
+        if (root.has("custom")) {
+            var entries = root.getAsJsonArray("custom").iterator();
+            while (entries.hasNext()) {
+                var entry = entries.next();
+                if (!entry.isJsonObject()) {
+                    entries.remove();
+                    damaged = true;
+                    continue;
+                }
+                JsonObject preset = entry.getAsJsonObject();
+                if (!preset.has("name") || !name(preset.get("name"))) {
+                    preset.add("name", com.google.gson.JsonNull.INSTANCE);
+                    damaged = true;
+                }
+                damaged |= preset.entrySet().removeIf(e -> !validPresetField(e.getKey(), e.getValue()));
+            }
+        }
+        KillLabSettings settings = GSON.fromJson(root, KillLabSettings.class);
+        if (settings.normalizeSettings() || damaged) throw new Recovered(settings);
+        return settings;
     }
 
     public static KillLabSettings load(Path file) {
-        if (!Files.exists(file)) return new KillLabSettings();
         try {
-            KillLabSettings settings = GSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), KillLabSettings.class);
-            if (settings == null) throw new JsonParseException("empty");
-            settings.normalize();
-            return settings;
+            KillLabSettings settings = SettingsFiles.read(file, KillLabSettings::decode);
+            return settings != null ? settings : new KillLabSettings();
+        } catch (Recovered recovered) {
+            LOGGER.warning("Recovered readable Kill Lab presets and settings from " + file.getFileName());
+            return recovered.settings;
         } catch (IOException | RuntimeException error) {
             LOGGER.log(Level.WARNING, "Could not read Kill Lab settings; using defaults: " + file, error);
             return new KillLabSettings();
@@ -116,14 +229,10 @@ public final class KillLabSettings {
     }
 
     public void save(Path file) {
-        normalize();
-        Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
         try {
-            Path parent = file.toAbsolutePath().getParent();
-            if (parent != null) Files.createDirectories(parent);
-            Files.writeString(temporary, GSON.toJson(this) + System.lineSeparator(), StandardCharsets.UTF_8);
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException error) {
+            normalize();
+            SettingsFiles.write(file, GSON.toJson(this) + System.lineSeparator());
+        } catch (IOException | RuntimeException error) {
             LOGGER.log(Level.WARNING, "Could not save Kill Lab settings: " + file, error);
         }
     }

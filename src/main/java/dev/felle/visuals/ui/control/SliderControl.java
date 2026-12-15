@@ -16,6 +16,7 @@ public final class SliderControl extends GlassControl {
     private float shown = Float.NaN, grab;
     private java.util.function.DoubleToIntFunction track;
     private boolean dragging;
+    private double lastDragValue = Double.NaN;
 
     public SliderControl(double min, double max, double step, DoubleSupplier get, DoubleConsumer set, DoubleFunction<String> format) {
         this.min = min;
@@ -34,16 +35,17 @@ public final class SliderControl extends GlassControl {
 
     @Override public float preferredWidth(Font font) { return 150; }
 
-    private float trackX() { return x + VALUE_WIDTH + 6; }
-    private float trackW() { return Math.max(20, w - VALUE_WIDTH - 12); }
+    private float valueWidth() { return Math.clamp(w - 32, 0, VALUE_WIDTH); }
+    private float trackX() { return x + valueWidth() + 6; }
+    private float trackW() { return Math.max(1, w - valueWidth() - 12); }
 
     @Override protected void draw(UiContext ui) {
         double value = Math.clamp(get.getAsDouble(), min, max);
         float t = (float) ((value - min) / (max - min));
-        shown = Float.isNaN(shown) ? t : Glass.approach(shown, t, ui.dt(), 22f);
+        shown = dragging || Float.isNaN(shown) ? t : Glass.approach(shown, t, ui.dt(), 22f);
         grab = Glass.approach(grab, dragging ? 1f : 0f, ui.dt(), 16f);
-        String readout = format.apply(value);
-        ui.text(readout, x + VALUE_WIDTH - ui.font().width(readout), y + (h - 8) / 2, dragging ? UiContext.TEXT : UiContext.TEXT_DIM);
+        String readout = ui.fit(format.apply(value), valueWidth());
+        ui.text(readout, x + valueWidth() - ui.font().width(readout), y + (h - 8) / 2, dragging ? UiContext.TEXT : UiContext.TEXT_DIM);
         float tx = trackX(), tw = trackW(), ty = y + h / 2 - 2;
         if (track != null) {
             int segments = 24;
@@ -60,6 +62,7 @@ public final class SliderControl extends GlassControl {
     @Override public boolean mouseClicked(double mx, double my) {
         if (mx < trackX() - 6) return false;
         dragging = true;
+        lastDragValue = Double.NaN;
         mouseDragged(mx, my);
         return true;
     }
@@ -69,6 +72,9 @@ public final class SliderControl extends GlassControl {
         double t = Math.clamp((mx - trackX()) / trackW(), 0, 1);
         double value = min + t * (max - min);
         value = Math.clamp(Math.round((value - min) / step) * step + min, min, max);
+        // A step can span many pointer events, but only the first one changes the setting.
+        if (value == lastDragValue) return;
+        lastDragValue = value;
         set.accept(value);
     }
 

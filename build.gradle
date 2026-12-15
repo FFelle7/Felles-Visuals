@@ -63,6 +63,13 @@ java {
     withSourcesJar()
 }
 
+// Retired private settings can remain in older checkouts. Exclude them from resources,
+// sources and every distribution, including the separate Discord resource overlay.
+sourceSets.main.resources.exclude '**/fellesvisuals-sync.properties'
+tasks.withType(AbstractArchiveTask).configureEach {
+    exclude '**/fellesvisuals-sync.properties'
+}
+
 processResources {
     inputs.property 'version', project.version
     filesMatching('fabric.mod.json') { expand version: project.version }
@@ -130,13 +137,18 @@ check.dependsOn skyShaderCompileTest
     hubLookTest: 'dev.felle.visuals.ui.HubLookTests',
     customGroundSettingsTest: 'dev.felle.visuals.CustomGroundSettingsTests',
     uiSettingsTest: 'dev.felle.visuals.uilab.UiSettingsTests',
+    syncClientTest: 'dev.felle.visuals.cosmetics.sync.SyncClientTests',
     cosmeticCatalogTest: 'dev.felle.visuals.cosmetics.CosmeticCatalogTests',
     cosmeticColorTest: 'dev.felle.visuals.cosmetics.CosmeticColorTests',
     selectedCapeAssetsTest: 'dev.felle.visuals.cosmetics.SelectedCapeAssetsTests',
     shadowProjectionTest: 'dev.felle.visuals.lighting.ShadowProjectionTests',
+    effectGuardTest: 'dev.felle.visuals.EffectGuardTests',
+    colorLightFieldTest: 'dev.felle.visuals.lighting.ColorLightFieldTests',
     hudTest: 'dev.felle.visuals.uilab.hud.HudTests',
     reflectionVisibilityTest: 'dev.felle.visuals.pvp.ReflectionVisibilityTests',
     rainDropletTest: 'dev.felle.visuals.weather.RainDropletTests',
+    killIdleTest: 'dev.felle.visuals.killlab.KillIdleTests',
+    killSettingsTest: 'dev.felle.visuals.killlab.KillSettingsTests',
     graphicsTierTest: 'dev.felle.visuals.GraphicsTierTests',
     blizzardTest: 'dev.felle.visuals.weather.BlizzardTests',
     ffmpegInstallerTest: 'dev.felle.visuals.menu.FfmpegInstallerTests',

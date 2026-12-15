@@ -7,6 +7,15 @@ public final class RainDropletTests {
     private static int checks;
 
     public static void main(String[] args) {
+        RainDroplets pool = new RainDroplets(2);
+        check(!pool.hasWork(), "starts asleep");
+        for (int pass = 0; pass < 3; pass++) {
+            pool.add(0, 0, 0, 0, 1, 0, -1, 0.02f, 0.04f, -1);
+            check(pool.hasWork(), "a drop wakes an empty pool");
+            if (pass == 1) pool.clear();
+            else pool.step(0.03f);
+            check(!pool.hasWork() && pool.count() == 0, "last drop expired or cleared");
+        }
         risesAndFallsUnderGravity();
         bouncesOnceThenStops();
         fadesAtTheEnd();

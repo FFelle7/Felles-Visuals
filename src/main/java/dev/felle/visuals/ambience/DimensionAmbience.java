@@ -66,6 +66,18 @@ public final class DimensionAmbience {
 
     private DimensionAmbience() {}
 
+    /** Portal travel keeps the connection alive and can omit the usual empty-world tick. */
+    public static void resetLevel() {
+        nether = end = night = heat = daylit = 0f;
+        wastes = crimson = warped = soul = basalt = 0f;
+        heatTicks = 0;
+        soundIn = 120;
+        BiomeAmbience.resetLevel();
+        SurfaceAmbience.resetLevel();
+        UnderwaterAmbience.resetLevel();
+        AmbiencePost.resetLevelLook();
+    }
+
     public static void tick(Minecraft client) {
         SkySettings s = FellesVisualsClient.settings();
         ClientLevel level = client.level;
@@ -323,7 +335,7 @@ public final class DimensionAmbience {
         float presence = polar ? aurora : end;
         CameraRenderState camera = context.levelState().cameraRenderState;
         if (camera == null || camera.pos == null) return;
-        float time = (System.nanoTime() % 1_000_000_000_000L) / 1e9f;
+        float time = (float) dev.felle.visuals.WorldEffectClock.seconds();
         RIBBON_MESH.clear();
         float radius = polar ? 130f : 110f;
         for (int r = 0; r < 4; r++) {

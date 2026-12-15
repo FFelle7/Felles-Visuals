@@ -24,7 +24,8 @@ public record PlaybackSnapshot(
         String sourceStatus,
         String detectedSources) {
 
-    public static final PlaybackSnapshot EMPTY = idle("Starting…", "");
+    /** No detection was requested, or the user turned the visualizer off. */
+    public static final PlaybackSnapshot EMPTY = idle("Music visualizer is off", "");
 
     public static PlaybackSnapshot idle(String status, String detectedSources) {
         return new PlaybackSnapshot(null, PlaybackStatus.CLOSED, 0, System.nanoTime(), 1, TimingSource.NONE, 0, 0,

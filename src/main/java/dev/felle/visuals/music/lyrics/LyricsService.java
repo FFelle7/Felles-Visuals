@@ -67,9 +67,15 @@ public final class LyricsService implements AutoCloseable {
         }
     }
 
+    /** Let an in-flight call finish under its normal timeout, but skip queued work and further calls. */
+    public void cancelPending() { latestTicket.incrementAndGet(); }
+
     private boolean superseded(long ticket) { return latestTicket.get() != ticket; }
 
+    private static LyricsResult cancelled() { return LyricsResult.of(Status.CANCELLED, "Superseded"); }
+
     LyricsResult resolve(TrackQuery query, long ticket) {
+        if (superseded(ticket)) return cancelled();
         if (query.title().isEmpty()) return LyricsResult.of(Status.NOT_FOUND, "The player did not report a song title");
         String key = query.cacheKey();
         Optional<LyricsCache.Entry> cached = cache.get(key, query.durationMs());
@@ -80,7 +86,7 @@ public final class LyricsService implements AutoCloseable {
         if (clock.getAsLong() < backoffUntilMs) return neteaseOnly(query, ticket, key, "Lyrics service busy; retrying shortly");
         try {
             Optional<LrclibRecord> found = findRecord(query, ticket);
-            if (superseded(ticket) && found.isEmpty()) return LyricsResult.of(Status.CANCELLED, "Superseded");
+            if (superseded(ticket)) return cancelled();
             if (found.isPresent()) cache.putFound(key, query.durationMs(), found.get());
             else cache.putMissing(key, query.durationMs());
             return found.map(LyricsResult::fromRecord).orElse(LyricsResult.of(Status.NOT_FOUND, "No synced lyrics found"));
@@ -88,6 +94,7 @@ public final class LyricsService implements AutoCloseable {
             backoffUntilMs = clock.getAsLong() + limited.retryAfterMs;
             return neteaseOnly(query, ticket, key, "LRCLIB rate limit; retrying later");
         } catch (IOException | RuntimeException error) {
+            if (superseded(ticket)) return cancelled();
             backoffUntilMs = clock.getAsLong() + NETWORK_BACKOFF_MS;
             LOGGER.log(Level.INFO, "FellesVisuals lyrics lookup failed: " + error.getMessage());
             return neteaseOnly(query, ticket, key, "Couldn't reach LRCLIB");
@@ -105,9 +112,8 @@ public final class LyricsService implements AutoCloseable {
         List<TrackQuery> variants = query.variants();
         LrclibRecord exact = null, plainOnly = null;
         for (int i = 0; i < variants.size() && i < MAX_EXACT_ATTEMPTS && exact == null; i++) {
-            if (superseded(ticket)) return Optional.empty();
             TrackQuery variant = variants.get(i);
-            throttle();
+            if (!throttle(ticket)) return Optional.empty();
             Optional<LrclibRecord> record = client.get(variant);
             if (record.isEmpty() || LyricsMatcher.score(variant, record.get()) < 0) continue;
             if (record.get().hasSyncedLyrics() || record.get().instrumental()) exact = record.get();
@@ -119,7 +125,7 @@ public final class LyricsService implements AutoCloseable {
         TrackQuery searchQuery = variants.isEmpty() ? query : variants.getFirst();
         String searchTitle = TrackQuery.cleanTitle(searchQuery.title());
         String searchArtist = searchQuery.artist().isEmpty() ? "" : TrackQuery.primaryArtist(TrackQuery.cleanArtist(searchQuery.artist()));
-        throttle();
+        if (!throttle(ticket)) return Optional.empty();
         List<LrclibRecord> results = client.search(searchTitle, searchArtist);
         List<LrclibRecord> wordSynced = new ArrayList<>(), synced = new ArrayList<>();
         for (LrclibRecord record : results) {
@@ -142,10 +148,12 @@ public final class LyricsService implements AutoCloseable {
      * once it is back.
      */
     private LyricsResult neteaseOnly(TrackQuery query, long ticket, String key, String unavailable) {
+        if (superseded(ticket)) return cancelled();
         try {
             List<TrackQuery> variants = query.variants();
             TrackQuery first = variants.isEmpty() ? query : variants.getFirst();
             Optional<LrclibRecord> found = neteaseRecord(new TrackQuery(first.title(), first.artist(), "", query.durationMs()), ticket);
+            if (superseded(ticket)) return cancelled();
             if (found.isPresent()) {
                 cache.putFound(key, query.durationMs(), found.get());
                 return LyricsResult.fromRecord(found.get());
@@ -166,13 +174,12 @@ public final class LyricsService implements AutoCloseable {
         try {
             String title = TrackQuery.cleanTitle(query.title());
             String artist = query.artist().isEmpty() ? "" : TrackQuery.primaryArtist(TrackQuery.cleanArtist(query.artist()));
-            throttle();
+            if (!throttle(ticket)) return Optional.empty();
             List<LrclibRecord> candidates = new ArrayList<>(netease.search(title, artist));
             candidates.removeIf(candidate -> LyricsMatcher.score(query, candidate) < 0);
             candidates.sort(java.util.Comparator.comparingDouble((LrclibRecord candidate) -> LyricsMatcher.score(query, candidate)).reversed());
             for (int i = 0; i < candidates.size() && i < MAX_NETEASE_LYRICS; i++) {
-                if (superseded(ticket)) return Optional.empty();
-                throttle();
+                if (!throttle(ticket)) return Optional.empty();
                 Optional<LrclibRecord> found = netease.lyrics(candidates.get(i));
                 if (found.isPresent()) return found;
             }
@@ -182,13 +189,17 @@ public final class LyricsService implements AutoCloseable {
         return Optional.empty();
     }
 
-    private void throttle() throws InterruptedException {
+    private boolean throttle(long ticket) throws InterruptedException {
+        if (superseded(ticket)) return false;
         long now = clock.getAsLong();
         if (now < nextRequestAtMs) sleeper.sleep(nextRequestAtMs - now);
+        if (superseded(ticket)) return false;
         nextRequestAtMs = Math.max(now, nextRequestAtMs) + MIN_REQUEST_INTERVAL_MS;
+        return true;
     }
 
     @Override public void close() {
+        cancelPending();
         worker.shutdownNow();
         try { worker.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS); }
         catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }

@@ -65,13 +65,30 @@ public final class IronArena {
     private static float presence;
 
     public static void registerPipelines() {
-        SURFACES.values().forEach(type -> RenderPipelines.registerOptional(type.pipeline()));
-        REFLECTED.values().forEach(type -> RenderPipelines.registerOptional(type.pipeline()));
+        var s = FellesVisualsClient.settings();
+        if (Boolean.getBoolean("fellesvisuals.eagerPipelines")) {
+            SURFACES.values().forEach(type -> RenderPipelines.registerOptional(type.pipeline()));
+            REFLECTED.values().forEach(type -> RenderPipelines.registerOptional(type.pipeline()));
+            RenderPipelines.registerOptional(MIST_PIPELINE);
+            RenderPipelines.registerOptional(SAKURA_MIST.pipeline());
+            return;
+        }
+        if (!s.ironArena) return;
+        ArenaStyle style = s.arenaStyle != null ? s.arenaStyle : ArenaStyle.DARK_WATER;
+        RenderType surface = SURFACES.get(style);
+        RenderType reflected = REFLECTED.get(style);
+        if (surface != null) RenderPipelines.registerOptional(surface.pipeline());
+        if (reflected != null && reflected != surface) RenderPipelines.registerOptional(reflected.pipeline());
         RenderPipelines.registerOptional(MIST_PIPELINE);
-        RenderPipelines.registerOptional(SAKURA_MIST.pipeline());
+        if (style == ArenaStyle.SAKURA_WATER) RenderPipelines.registerOptional(SAKURA_MIST.pipeline());
     }
 
     private IronArena() {}
+
+    public static void resetLevel() {
+        CACHE.reset();
+        presence = 0f;
+    }
 
     private static RenderPipeline pipeline(String name, String... defines) {
         Identifier shader = Identifier.fromNamespaceAndPath("fellesvisuals", "core/iron_arena");

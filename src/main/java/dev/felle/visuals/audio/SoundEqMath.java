@@ -60,6 +60,12 @@ public final class SoundEqMath {
         return false;
     }
 
+    /** Preamp attenuation is applied to the first effect slot. With no EQ or limiter it still needs a carrier. */
+    static boolean needsStage(float[] gains, int stage, float preamp, boolean limiter) {
+        return stageActive(gains, stage)
+                || stage == 0 && !limiter && preamp <= -FLAT_EPSILON_DB && !stageActive(gains, 1);
+    }
+
     public static boolean isFlat(SoundEqConfig config) {
         float[] g = effectiveGains(config);
         return !stageActive(g, 0) && !stageActive(g, 1) && Math.abs(config.preamp) < FLAT_EPSILON_DB;

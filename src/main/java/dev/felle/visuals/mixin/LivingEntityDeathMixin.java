@@ -16,10 +16,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
-import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.sugar.Local;
 import dev.felle.visuals.killlab.EntityFx;
+import dev.felle.visuals.killlab.RenderEffectData;
 import dev.felle.visuals.killlab.HitImpacts;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.renderer.rendertype.RenderType;
@@ -42,11 +42,12 @@ abstract class LivingEntityDeathMixin {
             KillPreset preset = KillLab.presetFor(entity);
             if (preset != null && preset.motion != DeathMotion.VANILLA) motion = preset.motion;
         }
-        ((FabricRenderState) state).setData(KillLab.MOTION, motion);
-        ((FabricRenderState) state).setData(EntityFx.DISSOLVE, motion == DeathMotion.DISSOLVE ? dev.felle.visuals.killlab.PixelDust.body(entity.getId()) : null);
+        FabricRenderState data = (FabricRenderState) state;
+        RenderEffectData.update(data, KillLab.MOTION, motion);
+        RenderEffectData.update(data, EntityFx.DISSOLVE, motion == DeathMotion.DISSOLVE ? dev.felle.visuals.killlab.PixelDust.body(entity.getId()) : null);
         HitImpacts.Hit hit = HitImpacts.active(entity.getId());
-        ((FabricRenderState) state).setData(EntityFx.IMPACT, hit);
-        if (HitImpacts.replacesRedTint()) state.hasRedOverlay = false;
+        RenderEffectData.update(data, EntityFx.IMPACT, hit);
+        if (hit != null && HitImpacts.replacesRedTint()) state.hasRedOverlay = false;
     }
 
     /** The blow compresses the body for an instant, before it springs back. */
@@ -60,12 +61,15 @@ abstract class LivingEntityDeathMixin {
         pose.scale(1f + squash * 0.7f, 1f - squash, 1f + squash * 0.7f);
     }
 
-    @WrapOperation(method = SUBMIT, at = @At(value = "INVOKE",
+    // Most bodies have no hit or dissolve effect. Keep the original typed call on that path
+    // instead of packing the collector and all nine arguments into an Operation array.
+    @WrapWithCondition(method = SUBMIT, at = @At(value = "INVOKE",
         target = "Lnet/minecraft/client/renderer/SubmitNodeCollector;submitModel(Lnet/minecraft/client/model/Model;Ljava/lang/Object;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/rendertype/RenderType;IIILnet/minecraft/client/renderer/texture/UvMapping;I)V"))
-    private void fellesvisuals$bodyFx(SubmitNodeCollector collector, Model model, Object modelState, PoseStack pose, RenderType type, int light, int overlay, int tint,
-                                      UvMapping uv, int outline, Operation<Void> original, @Local(argsOnly = true) LivingEntityRenderState state, @Local(argsOnly = true) CameraRenderState camera) {
-        if (EntityFx.active(state)) EntityFx.model(collector, model, modelState, pose, type, light, overlay, tint, uv, outline, state, camera);
-        else original.call(collector, model, modelState, pose, type, light, overlay, tint, uv, outline);
+    private boolean fellesvisuals$bodyFx(SubmitNodeCollector collector, Model model, Object modelState, PoseStack pose, RenderType type, int light, int overlay, int tint,
+                                      UvMapping uv, int outline, @Local(argsOnly = true) LivingEntityRenderState state, @Local(argsOnly = true) CameraRenderState camera) {
+        if (!EntityFx.active(state)) return true;
+        EntityFx.model(collector, model, modelState, pose, type, light, overlay, tint, uv, outline, state, camera);
+        return false;
     }
 
     @ModifyArg(method = SUBMIT, at = @At(value = "INVOKE",

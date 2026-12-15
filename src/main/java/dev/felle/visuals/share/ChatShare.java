@@ -5,7 +5,6 @@ import dev.felle.visuals.cosmetics.sync.SyncClient;
 import dev.felle.visuals.motion.MotionBlur;
 import java.security.SecureRandom;
 import java.util.Optional;
-import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -19,8 +18,8 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.Identifier;
 
 /**
- * Presets shared through chat. Sharing stores the look under a short code (in the same Supabase project as cosmetics
- * sync) and says one short line in chat, such as {@code [FV] Motion Blur "Smooth PvP" fv:mb:Ab3x9K2q}. Every copy of
+ * Presets shared through chat. Sharing stores the look under a short code with the authenticated cosmetics service
+ * and says one short line in chat, such as {@code [FV] Motion Blur "Smooth PvP" fv:mb:Ab3x9K2q}. Every copy of
  * the mod that shows such a line adds an [Apply] link; clicking it fetches the look, puts it on and offers [Undo].
  * The links use a custom click action that the mod handles itself, so nothing is sent to the server.
  */
@@ -36,7 +35,7 @@ public final class ChatShare {
     /** The look replaced by the last Apply, for Undo. */
     private record Before(SharedLook look, JsonObject data, boolean motionEnabled) {}
     private static Before before;
-    private static boolean busy;
+    private static SyncClient uploading;
 
     private ChatShare() {}
 
@@ -47,34 +46,27 @@ public final class ChatShare {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null) { tell(Component.literal("Join a world or server to share a preset.")); return; }
         SyncClient client = SyncClient.get();
-        if (client == null) { tell(Component.literal("Sharing is switched off (no sync settings).")); return; }
-        if (busy) return;
-        busy = true;
+        if (client == null) { syncUnavailable(); return; }
+        if (uploading == client) return;
+        var player = mc.player;
         JsonObject data = look.capture();
         String name = look.currentName();
-        upload(client, look, name, data, 3).whenComplete((code, error) -> mc.execute(() -> {
-            busy = false;
+        uploading = client;
+        String code = code();
+        client.putPreset(code, look.id, name, data).whenComplete((done, error) -> mc.execute(() -> {
+            if (uploading == client) uploading = null;
+            if (mc.player != player || client != SyncClient.get()) return;
             if (error != null) {
-                LOGGER.log(Level.WARNING, "Could not share a preset", error);
-                tell(Component.literal("Could not share the preset; try again in a moment.").withStyle(ChatFormatting.RED));
+                LOGGER.warning("Could not share a preset");
+                tell(Component.literal("Could not share the preset. Try again in a moment.").withStyle(ChatFormatting.RED));
                 return;
             }
-            if (mc.player == null) return;
             String token = " fv:" + look.id + ":" + code;
             String head = "[FV] " + look.title + " \"";
             int room = CHAT_LIMIT - head.length() - 1 - token.length();
             String shown = name.length() > room ? name.substring(0, Math.max(0, room - 1)) + "…" : name;
             mc.player.connection.sendChat(head + shown + "\"" + token);
         }));
-    }
-
-    private static java.util.concurrent.CompletableFuture<String> upload(SyncClient client, SharedLook look, String name, JsonObject data, int tries) {
-        String code = code();
-        return client.putPreset(code, look.id, name, data).thenApply(done -> code).exceptionallyCompose(error -> {
-            // A taken code (or a passing hiccup): a fresh code, a couple of times.
-            if (tries <= 1) return java.util.concurrent.CompletableFuture.failedFuture(error);
-            return upload(client, look, name, data, tries - 1);
-        });
     }
 
     private static String code() {
@@ -123,25 +115,28 @@ public final class ChatShare {
         if (colon < 0) return;
         SharedLook look = SharedLook.byId(payload.substring(0, colon));
         String code = payload.substring(colon + 1);
+        if (look == null || !code.matches("[A-Za-z0-9]{8}")) return;
         SyncClient client = SyncClient.get();
-        if (look == null || client == null || !code.matches("[A-Za-z0-9]{8}")) return;
+        if (client == null) { syncUnavailable(); return; }
         Minecraft mc = Minecraft.getInstance();
+        var player = mc.player;
         client.getPreset(code).whenComplete((row, error) -> mc.execute(() -> {
+            if (mc.player != player || client != SyncClient.get()) return;
             if (error != null) {
-                LOGGER.log(Level.WARNING, "Could not fetch shared preset " + code, error);
-                tell(Component.literal("Could not reach the preset server; try again in a moment.").withStyle(ChatFormatting.RED));
+                LOGGER.warning("Could not fetch a shared preset");
+                tell(Component.literal("Could not reach the preset server. Try again in a moment.").withStyle(ChatFormatting.RED));
                 return;
             }
-            if (row == null || !look.id.equals(row.get("kind").getAsString())) {
+            if (row == null || !row.has("kind") || !row.get("kind").isJsonPrimitive() || !look.id.equals(row.get("kind").getAsString())) {
                 tell(Component.literal("That preset has expired or no longer exists.").withStyle(ChatFormatting.RED));
                 return;
             }
-            String name = row.has("name") ? row.get("name").getAsString() : "";
+            String name = row.has("name") && row.get("name").isJsonPrimitive() ? row.get("name").getAsString() : "";
             Before previous = new Before(look, look.capture(), MotionBlur.CONFIG.enabled);
             try {
                 look.apply(row.getAsJsonObject("data"));
             } catch (RuntimeException bad) {
-                LOGGER.log(Level.WARNING, "Could not apply shared preset " + code, bad);
+                LOGGER.warning("Could not apply a shared preset");
                 tell(Component.literal("That preset could not be used with this version of the mod.").withStyle(ChatFormatting.RED));
                 return;
             }
@@ -163,6 +158,10 @@ public final class ChatShare {
             MotionBlur.save();
         }
         tell(Component.literal("Your previous " + previous.look().title + " settings are back."));
+    }
+
+    private static void syncUnavailable() {
+        tell(Component.literal("Preset sharing needs a signed-in sync provider. Local cosmetics still work."));
     }
 
     private static void tell(Component message) {

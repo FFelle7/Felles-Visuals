@@ -1,9 +1,12 @@
 package dev.felle.visuals.lighting;
 
+import dev.felle.visuals.EffectGuard;
 import dev.felle.visuals.FellesVisualsClient;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -12,6 +15,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
 /**
@@ -25,20 +29,169 @@ public final class ColorLightField {
     private static final int MARGIN = 15, SIZE = 16 + MARGIN * 2, VOLUME = SIZE * SIZE * SIZE;
     /** Per section: 4096 cells x RGB levels (0..15) packed as r | g << 4 | b << 8 in a short. Read from mesh threads. */
     private static final Map<Long, short[]> FIELDS = new ConcurrentHashMap<>();
-    private static final LinkedHashSet<Long> QUEUE = new LinkedHashSet<>();
-    /** Sections touched by block changes since the last tick: recomputed first, each only once. */
-    private static final LinkedHashSet<Long> PRIORITY = new LinkedHashSet<>();
     private static ClientLevel trackedLevel;
+    private static Work work;
     private static boolean wasEnabled;
     private static float lastStrength = -1;
 
-    // Scratch buffers (main thread only).
-    private static final byte[] dampening = new byte[VOLUME];
-    private static final byte[][] levels = {new byte[VOLUME], new byte[VOLUME], new byte[VOLUME]};
-    private static final IntArrayList[] buckets = new IntArrayList[16];
-    static {
-        for (int i = 0; i < buckets.length; i++) buckets[i] = new IntArrayList();
+    @FunctionalInterface
+    interface Loaded { boolean has(int x, int z); }
+
+    @FunctionalInterface
+    interface Scan { void visit(int x, int z); }
+
+    /** Client thread only. Mesh workers read only the completed arrays in FIELDS. */
+    static final class Work {
+        final int firstY, endY;
+        final Loaded loaded;
+        final LongLinkedOpenHashSet normal = new LongLinkedOpenHashSet();
+        final LongLinkedOpenHashSet priority = new LongLinkedOpenHashSet();
+        // Ordered subset of priority. A switched lamp must not wait behind hundreds of unrelated wall edits.
+        final LongLinkedOpenHashSet emittersChanged = new LongLinkedOpenHashSet();
+        private boolean serveOldest;
+        // One bit per section that may emit light. Its next flood removes false positives.
+        final Long2ObjectOpenHashMap<BitSet> sources = new Long2ObjectOpenHashMap<>();
+        private final BitSet[] targets = new BitSet[9];
+        private int centerX, centerZ, radius = -1;
+
+        Work(int firstY, int count, Loaded loaded) {
+            this.firstY = firstY;
+            this.endY = firstY + count;
+            this.loaded = loaded;
+            for (int i = 0; i < targets.length; i++) targets[i] = new BitSet();
+        }
+
+        /** Already resident chunks entering the view need not generate another load event. */
+        void cover(int x, int z, int distance, Scan scan) {
+            if (radius == distance && centerX == x && centerZ == z) return;
+            int low = z - distance, high = z + distance;
+            for (int column = x - distance; column <= x + distance; column++) {
+                if (column < centerX - radius || column > centerX + radius) {
+                    scanRange(column, low, high, scan);
+                } else {
+                    // Skip the entire overlap, including on diagonal movement and shrink.
+                    scanRange(column, low, Math.min(high, centerZ - radius - 1), scan);
+                    scanRange(column, Math.max(low, centerZ + radius + 1), high, scan);
+                }
+            }
+            centerX = x;
+            centerZ = z;
+            radius = distance;
+        }
+
+        private void scanRange(int x, int low, int high, Scan scan) {
+            for (int z = low; z <= high; z++)
+                if (!sources.containsKey(SectionPos.asLong(x, 0, z))) scan.visit(x, z);
+        }
+
+        /** A new palette replaces the old one. Null means the column is leaving the client. */
+        void replace(int x, int z, BitSet emitters) {
+            long column = SectionPos.asLong(x, 0, z);
+            BitSet previous = emitters == null ? sources.remove(column) : sources.put(column, emitters);
+            if (emitters == null) {
+                for (int y = firstY; y < endY; y++) {
+                    long key = SectionPos.asLong(x, y, z);
+                    normal.remove(key);
+                    priority.remove(key);
+                    emittersChanged.remove(key);
+                }
+            } else if (previous == null) previous = emitters;
+            else previous.or(emitters);
+
+            // A new wall can block light from a neighbouring column, even if it has no lights
+            // of its own. Only targets within one column of BOTH the source and the change
+            // can be reached within 15 blocks. The unloaded column may still pass hasChunk.
+            for (int sx = x - 1; sx <= x + 1; sx++) for (int sz = z - 1; sz <= z + 1; sz++) {
+                BitSet heights = sx == x && sz == z ? previous : sources.get(SectionPos.asLong(sx, 0, sz));
+                if (heights == null || heights.isEmpty()) continue;
+                for (int tx = Math.max(sx, x) - 1; tx <= Math.min(sx, x) + 1; tx++)
+                    for (int tz = Math.max(sz, z) - 1; tz <= Math.min(sz, z) + 1; tz++)
+                        targets[(tx - x + 1) * 3 + tz - z + 1].or(heights);
+            }
+            // Merge all nine source columns before querying or scheduling any one target.
+            for (int i = 0; i < targets.length; i++) {
+                BitSet heights = targets[i];
+                if (heights.isEmpty()) continue;
+                int tx = x + i / 3 - 1, tz = z + i % 3 - 1;
+                if ((emitters != null || i != 4) && loaded.has(tx, tz)) {
+                    for (int start = heights.nextSetBit(0); start >= 0; ) {
+                        int end = heights.nextClearBit(start);
+                        enqueue(tx, tz, firstY + start, firstY + end - 1, false);
+                        start = heights.nextSetBit(end);
+                    }
+                }
+                heights.clear();
+            }
+        }
+
+        void clearEmitter(int x, int y, int z) {
+            BitSet heights = sources.get(SectionPos.asLong(x, 0, z));
+            if (heights != null) heights.clear(y - firstY);
+        }
+
+        boolean nearEmitter(int x, int y, int z) {
+            for (int sx = x - 1; sx <= x + 1; sx++) for (int sz = z - 1; sz <= z + 1; sz++) {
+                BitSet heights = sources.get(SectionPos.asLong(sx, 0, sz));
+                if (heights == null) continue;
+                int first = heights.nextSetBit(Math.max(0, y - firstY - 1));
+                if (first >= 0 && first <= y - firstY + 1) return true;
+            }
+            return false;
+        }
+
+        void changed(int x, int y, int z, boolean emitting) {
+            if (y < firstY || y >= endY) return;
+            if (emitting) {
+                long key = SectionPos.asLong(x, 0, z);
+                BitSet heights = sources.get(key);
+                if (heights == null) sources.put(key, heights = new BitSet());
+                heights.set(y - firstY);
+            }
+            for (int tx = x - 1; tx <= x + 1; tx++) for (int tz = z - 1; tz <= z + 1; tz++)
+                if (loaded.has(tx, tz)) enqueue(tx, tz, y, y, true);
+        }
+
+        void promoteEmitter(int x, int y, int z) {
+            if (y < firstY || y >= endY) return;
+            long key = SectionPos.asLong(x, y, z);
+            if (priority.contains(key)) emittersChanged.add(key);
+        }
+
+        long takePriority() {
+            // Carry fairness across ticks even when a single flood consumes the time budget.
+            if (!serveOldest && !emittersChanged.isEmpty()) {
+                long key = emittersChanged.removeFirstLong();
+                priority.remove(key);
+                serveOldest = true;
+                return key;
+            }
+            long key = priority.removeFirstLong();
+            emittersChanged.remove(key);
+            serveOldest = false;
+            return key;
+        }
+
+        private void enqueue(int x, int z, int low, int high, boolean urgent) {
+            for (int sy = Math.max(firstY, low - 1); sy <= Math.min(endY - 1, high + 1); sy++) {
+                long key = SectionPos.asLong(x, sy, z);
+                if (urgent) {
+                    normal.remove(key);
+                    priority.add(key);
+                } else if (!priority.contains(key)) normal.add(key);
+            }
+        }
     }
+
+    /** Allocated only for an active flood, never by a disabled chunk or mesh callback. */
+    private static final class Scratch {
+        final byte[] dampening = new byte[VOLUME];
+        final byte[][] levels = {new byte[VOLUME], new byte[VOLUME], new byte[VOLUME]};
+        final IntArrayList[] buckets = new IntArrayList[16];
+        Scratch() {
+            for (int i = 0; i < buckets.length; i++) buckets[i] = new IntArrayList();
+        }
+    }
+    private static Scratch scratch;
 
     private ColorLightField() {}
 
@@ -50,79 +203,165 @@ public final class ColorLightField {
 
     public static boolean active() { return !FIELDS.isEmpty() && FellesVisualsClient.settings().coloredLights; }
 
+    /** Disconnect can end world ticking before the next level check. */
+    public static void reset() {
+        if (!FIELDS.isEmpty()) FIELDS.clear();
+        trackedLevel = null;
+        work = null;
+        scratch = null;
+        wasEnabled = false;
+        lastStrength = -1;
+    }
+
+    /** A chunk may have arrived for the new level before this callback. */
+    public static void onLevelChanged(ClientLevel level) {
+        if (trackedLevel != level) reset();
+    }
+
+    private static void track(ClientLevel level) {
+        if (level == trackedLevel) return;
+        reset();
+        trackedLevel = level;
+        work = new Work(level.getMinSectionY(), level.getSectionsCount(), level::hasChunk);
+    }
+
+    private static void failed(RuntimeException error) {
+        EffectGuard.COLOR_LIGHT.pause(error, ColorLightField::clearAfterFailure);
+    }
+
+    private static void clearAfterFailure() {
+        ClientLevel previous = trackedLevel;
+        boolean rebake = wasEnabled || !FIELDS.isEmpty();
+        reset(); // Also discard partially merged targets and force a full rescan on retry.
+        if (previous != null && rebake) {
+            Minecraft client = Minecraft.getInstance();
+            if (client.level == previous && client.player != null) dirtyVisible(client);
+        }
+    }
+
     public static void tick(Minecraft client) {
-        var s = FellesVisualsClient.settings();
+        if (EffectGuard.COLOR_LIGHT.isPaused()) return;
+        try {
+            tickLevel(client);
+        } catch (RuntimeException error) {
+            failed(error);
+        }
+    }
+
+    private static void tickLevel(Minecraft client) {
         ClientLevel level = client.level;
-        if (level != trackedLevel) { FIELDS.clear(); QUEUE.clear(); PRIORITY.clear(); trackedLevel = level; }
-        boolean enabled = s.coloredLights && level != null;
-        if (enabled != wasEnabled || (enabled && Math.abs(s.coloredLightStrength - lastStrength) > 0.001f)) {
-            // Turning it on/off or changing strength re-bakes every visible chunk.
-            wasEnabled = enabled;
-            lastStrength = s.coloredLightStrength;
-            if (!enabled) FIELDS.clear();
-            if (level != null && client.player != null) {
-                int d = client.options.getEffectiveRenderDistance();
-                SectionPos c = SectionPos.of(client.player.blockPosition());
-                level.setSectionRangeDirty(c.x() - d, level.getMinSectionY(), c.z() - d, c.x() + d, level.getMaxSectionY(), c.z() + d);
-            }
-            if (enabled) queueAround(client);
+        var s = FellesVisualsClient.settings();
+        if (!s.coloredLights || level == null) {
+            if (trackedLevel == null) return;
+            boolean rebake = wasEnabled && trackedLevel == level;
+            reset();
+            if (rebake && client.player != null) dirtyVisible(client);
+            return;
         }
-        if (!enabled) return;
-        // Block changes first (a lamp switching recolours within one tick), within a time cap; leftovers wait.
-        long priorityDeadline = System.nanoTime() + 6_000_000L;
-        while (!PRIORITY.isEmpty() && System.nanoTime() < priorityDeadline) {
-            long key = PRIORITY.iterator().next();
-            PRIORITY.remove(key);
-            QUEUE.remove(key);
-            if (recompute(level, SectionPos.x(key), SectionPos.y(key), SectionPos.z(key)))
-                level.setSectionDirtyWithNeighbors(SectionPos.x(key), SectionPos.y(key), SectionPos.z(key));
-        }
-        long deadline = System.nanoTime() + 2_000_000L; // 2 ms per tick
-        while (!QUEUE.isEmpty() && System.nanoTime() < deadline) {
-            long key = QUEUE.iterator().next();
-            QUEUE.remove(key);
-            if (recompute(level, SectionPos.x(key), SectionPos.y(key), SectionPos.z(key)))
-                level.setSectionDirtyWithNeighbors(SectionPos.x(key), SectionPos.y(key), SectionPos.z(key));
-        }
-    }
-
-    private static void queueAround(Minecraft client) {
+        // Load callbacks can precede this tick. Keep their work when adopting the same level.
+        track(level);
         if (client.player == null) return;
-        int distance = client.options.getEffectiveRenderDistance();
-        SectionPos center = SectionPos.of(client.player.blockPosition());
-        for (int dx = -distance; dx <= distance; dx++)
-            for (int dz = -distance; dz <= distance; dz++)
-                queueChunk(client.level, center.x() + dx, center.z() + dz);
+        var center = client.player.blockPosition();
+        work.cover(center.getX() >> 4, center.getZ() >> 4, client.options.getEffectiveRenderDistance() + 1,
+                ColorLightField::scanLoadedColumn);
+        if (!wasEnabled || Math.abs(s.coloredLightStrength - lastStrength) > 0.001f) {
+            // Strength changes only the vertex tint, never the RGB flood.
+            dirtyVisible(client);
+            wasEnabled = true;
+            lastStrength = s.coloredLightStrength;
+        }
+        if (!work.priority.isEmpty()) drain(level, work.priority, 6_000_000L);
+        if (!work.normal.isEmpty()) drain(level, work.normal, 2_000_000L);
     }
 
-    /** A chunk arrived: every section that has (or is near) a light gets coloured. */
+    private static void dirtyVisible(Minecraft client) {
+        int d = client.options.getEffectiveRenderDistance();
+        SectionPos c = SectionPos.of(client.player.blockPosition());
+        client.level.setSectionRangeDirty(c.x() - d, client.level.getMinSectionY(), c.z() - d,
+                c.x() + d, client.level.getMaxSectionY(), c.z() + d);
+    }
+
+    private static void drain(ClientLevel level, LongLinkedOpenHashSet queue, long budget) {
+        long deadline = System.nanoTime() + budget;
+        while (!queue.isEmpty() && System.nanoTime() < deadline) {
+            long key = queue == work.priority ? work.takePriority() : queue.removeFirstLong();
+            int x = SectionPos.x(key), y = SectionPos.y(key), z = SectionPos.z(key);
+            if (recompute(level, x, y, z)) level.setSectionDirtyWithNeighbors(x, y, z);
+        }
+    }
+
+    private static void scanLoadedColumn(int x, int z) {
+        if (trackedLevel.hasChunk(x, z)) indexColumn(x, z, trackedLevel.getChunk(x, z));
+    }
+
+    /** A chunk arrived or was replaced. Even a dark column can change how neighbouring light spreads. */
     public static void queueChunk(ClientLevel level, int chunkX, int chunkZ) {
-        if (level == null || !FellesVisualsClient.settings().coloredLights || !level.hasChunk(chunkX, chunkZ)) return;
-        var chunk = level.getChunk(chunkX, chunkZ);
+        if (EffectGuard.COLOR_LIGHT.isPaused()) return;
+        try {
+            if (level == null || !FellesVisualsClient.settings().coloredLights
+                    || level != Minecraft.getInstance().level || !level.hasChunk(chunkX, chunkZ)) return;
+            track(level);
+            indexColumn(chunkX, chunkZ, level.getChunk(chunkX, chunkZ));
+        } catch (RuntimeException error) {
+            failed(error);
+        }
+    }
+
+    private static void indexColumn(int chunkX, int chunkZ, LevelChunk chunk) {
+        BitSet emitters = new BitSet();
         for (int index = 0; index < chunk.getSectionsCount(); index++) {
             LevelChunkSection section = chunk.getSection(index);
-            if (section.hasOnlyAir() || !section.maybeHas(state -> state.getLightEmission() > 0)) continue;
-            int sy = level.getSectionYFromSectionIndex(index);
-            for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++)
-                QUEUE.add(SectionPos.asLong(chunkX + dx, sy + dy, chunkZ + dz));
+            if (!section.hasOnlyAir() && section.maybeHas(state -> state.getLightEmission() > 0)) emitters.set(index);
         }
+        work.replace(chunkX, chunkZ, emitters);
     }
 
     public static void unloadChunk(int chunkX, int chunkZ) {
-        FIELDS.keySet().removeIf(key -> SectionPos.x(key) == chunkX && SectionPos.z(key) == chunkZ);
+        unloadChunk(trackedLevel, chunkX, chunkZ);
     }
 
-    /** A block changed: if it is or was a light (or changes how light passes), recolour around it right now. */
+    public static void unloadChunk(ClientLevel level, int chunkX, int chunkZ) {
+        if (work == null || trackedLevel != level || EffectGuard.COLOR_LIGHT.isPaused()) return;
+        try {
+            removeColumn(level, chunkX, chunkZ);
+        } catch (RuntimeException error) {
+            failed(error);
+        }
+    }
+
+    private static void removeColumn(ClientLevel level, int chunkX, int chunkZ) {
+        work.replace(chunkX, chunkZ, null);
+        // Vertex tint samples across column boundaries, even when the neighbour's own field is unchanged.
+        for (int sy = work.firstY; sy < work.endY; sy++) {
+            if (FIELDS.remove(SectionPos.asLong(chunkX, sy, chunkZ)) != null)
+                level.setSectionDirtyWithNeighbors(chunkX, sy, chunkZ);
+        }
+    }
+
+    /** Mark changed light and occlusion once per section, even during a large fill or explosion. */
     public static void onBlockChanged(ClientLevel level, BlockPos pos, BlockState old, BlockState current) {
-        if (!FellesVisualsClient.settings().coloredLights || level == null) return;
+        if (EffectGuard.COLOR_LIGHT.isPaused()) return;
+        try {
+            blockChanged(level, pos, old, current);
+        } catch (RuntimeException error) {
+            failed(error);
+        }
+    }
+
+    private static void blockChanged(ClientLevel level, BlockPos pos, BlockState old, BlockState current) {
+        if (!FellesVisualsClient.settings().coloredLights || level == null || level != Minecraft.getInstance().level) return;
         if (old.getLightEmission() == current.getLightEmission() && old.getLightDampening() == current.getLightDampening()
                 && old.isSolidRender() == current.isSolidRender() && old.getBlock() == current.getBlock()) return;
-        if (old.getLightEmission() == 0 && current.getLightEmission() == 0 && !hasLightNear(pos)) return;
-        // Only mark: a /fill, an explosion or WorldEdit changes thousands of blocks at once, and each section
-        // must be recomputed once, not once per block. The next tick handles these before anything else.
+        track(level);
         int sx = pos.getX() >> 4, sy = pos.getY() >> 4, sz = pos.getZ() >> 4;
-        for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++)
-            PRIORITY.add(SectionPos.asLong(sx + dx, sy + dy, sz + dz));
+        if (old.getLightEmission() == 0 && current.getLightEmission() == 0 && !work.nearEmitter(sx, sy, sz)) return;
+        if (!work.sources.containsKey(SectionPos.asLong(sx, 0, sz))) {
+            if (!level.hasChunk(sx, sz)) return;
+            indexColumn(sx, sz, level.getChunk(sx, sz));
+        }
+        work.changed(sx, sy, sz, current.getLightEmission() > 0);
+        if (old.getLightEmission() > 0 || current.getLightEmission() > 0)
+            work.promoteEmitter(sx, sy, sz);
     }
 
     /** True when all six neighbours inside this section are the same fluid (an interior lava block). */
@@ -134,17 +373,13 @@ public final class ColorLightField {
                 && section.getBlockState(x, y, z + 1).getFluidState().getType() == fluid && section.getBlockState(x, y, z - 1).getFluidState().getType() == fluid;
     }
 
-    private static boolean hasLightNear(BlockPos pos) {
-        for (int dx = -1; dx <= 1; dx++) for (int dy = -1; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++)
-            if (FIELDS.containsKey(SectionPos.asLong((pos.getX() >> 4) + dx, (pos.getY() >> 4) + dy, (pos.getZ() >> 4) + dz))) return true;
-        return false;
-    }
-
     /** Recomputes one section; returns true when its colours changed (so its mesh must be rebuilt). */
     static boolean recompute(ClientLevel level, int sx, int sy, int sz) {
         long key = SectionPos.asLong(sx, sy, sz);
+        if (!level.hasChunk(sx, sz)) return FIELDS.remove(key) != null;
         int ox = (sx << 4) - MARGIN, oy = (sy << 4) - MARGIN, oz = (sz << 4) - MARGIN;
         List<int[]> sources = new ArrayList<>();
+        boolean localSource = false;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         // Sources: light blocks in the 3x3x3 sections around (those can reach this one).
         for (int dx = -1; dx <= 1; dx++)
@@ -152,6 +387,9 @@ public final class ColorLightField {
                 int cx = sx + dx, cz = sz + dz;
                 if (!level.hasChunk(cx, cz)) continue;
                 var chunk = level.getChunk(cx, cz);
+                // Remember any border source sampled outside the scan, so unloading it invalidates its neighbours.
+                if (trackedLevel == level && !work.sources.containsKey(SectionPos.asLong(cx, 0, cz)))
+                    indexColumn(cx, cz, chunk);
                 for (int dy = -1; dy <= 1; dy++) {
                     int index = level.getSectionIndexFromSectionY(sy + dy);
                     if (index < 0 || index >= chunk.getSectionsCount()) continue;
@@ -161,6 +399,7 @@ public final class ColorLightField {
                         BlockState state = section.getBlockState(x, y, z);
                         int emission = state.getLightEmission();
                         if (emission <= 0) continue;
+                        if (dx == 0 && dy == 0 && dz == 0) localSource = true;
                         // Inside a lava lake every block glows; only its surface and edges matter for light.
                         if (!state.getFluidState().isEmpty() && buried(section, x, y, z, state)) continue;
                         int bx = (cx << 4) + x, by = ((sy + dy) << 4) + y, bz = (cz << 4) + z;
@@ -171,8 +410,11 @@ public final class ColorLightField {
                     }
                 }
             }
+        if (!localSource && trackedLevel == level) work.clearEmitter(sx, sy, sz);
         if (sources.isEmpty()) return FIELDS.remove(key) != null;
-        java.util.Arrays.fill(dampening, (byte) -1);
+        if (scratch == null) scratch = new Scratch();
+        byte[][] levels = scratch.levels;
+        java.util.Arrays.fill(scratch.dampening, (byte) -1);
         for (byte[] channel : levels) java.util.Arrays.fill(channel, (byte) 0);
         for (int channel = 0; channel < 3; channel++) flood(level, channel, sources, ox, oy, oz, pos);
         short[] field = new short[4096];
@@ -191,7 +433,8 @@ public final class ColorLightField {
 
     /** Vanilla-style light flood for one colour channel, highest levels first. */
     private static void flood(ClientLevel level, int channel, List<int[]> sources, int ox, int oy, int oz, BlockPos.MutableBlockPos pos) {
-        byte[] values = levels[channel];
+        byte[] values = scratch.levels[channel];
+        IntArrayList[] buckets = scratch.buckets;
         for (IntArrayList bucket : buckets) bucket.clear();
         int shift = channel == 0 ? 16 : channel == 1 ? 8 : 0;
         for (int[] source : sources) {
@@ -223,6 +466,7 @@ public final class ColorLightField {
     }
 
     private static int dampening(ClientLevel level, int i, int x, int y, int z, BlockPos.MutableBlockPos pos) {
+        byte[] dampening = scratch.dampening;
         byte cached = dampening[i];
         if (cached >= 0) return cached;
         BlockState state = level.getBlockState(pos.set(x, y, z));

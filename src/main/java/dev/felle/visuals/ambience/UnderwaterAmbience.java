@@ -56,7 +56,8 @@ public final class UnderwaterAmbience {
     // Shafts live in world space: column position, surface height, length, width, and when they began and end (seconds).
     private static final double[] shaftX = new double[SHAFT_COUNT], shaftZ = new double[SHAFT_COUNT];
     private static final float[] shaftTop = new float[SHAFT_COUNT], shaftLength = new float[SHAFT_COUNT], shaftWidth = new float[SHAFT_COUNT];
-    private static final float[] shaftBorn = new float[SHAFT_COUNT], shaftLife = new float[SHAFT_COUNT];
+    private static final double[] shaftBorn = new double[SHAFT_COUNT];
+    private static final float[] shaftLife = new float[SHAFT_COUNT];
 
     private static float amount, depth, light, sun;
     private static int surfaceY = Integer.MIN_VALUE;
@@ -64,6 +65,13 @@ public final class UnderwaterAmbience {
     private static float slantX, slantZ;
 
     private UnderwaterAmbience() {}
+
+    static void resetLevel() {
+        amount = depth = light = sun = slantX = slantZ = 0f;
+        surfaceY = Integer.MIN_VALUE;
+        open = false;
+        java.util.Arrays.fill(shaftLife, 0f);
+    }
 
     /** 0 on land, 1 fully under water. */
     public static float amount() { return amount; }
@@ -147,12 +155,12 @@ public final class UnderwaterAmbience {
     // ------------------------------------------------------------------ sun shafts
 
     private static void refreshShafts(ClientLevel level, Vec3 eye) {
-        float now = seconds();
+        double now = dev.felle.visuals.WorldEffectClock.seconds();
         RandomSource random = level.getRandom();
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         for (int i = 0; i < SHAFT_COUNT; i++) {
             double dx = shaftX[i] - eye.x, dz = shaftZ[i] - eye.z;
-            boolean alive = now < shaftBorn[i] + shaftLife[i] && dx * dx + dz * dz < 26 * 26 && Math.abs(shaftTop[i] - surfaceY) < 2;
+            boolean alive = shaftLife[i] > 0 && now < shaftBorn[i] + shaftLife[i] && dx * dx + dz * dz < 26 * 26 && Math.abs(shaftTop[i] - surfaceY) < 2;
             if (alive) continue;
             // A new shaft somewhere around you, only where open water meets the sky.
             double x = eye.x + (random.nextDouble() - 0.5) * 36, z = eye.z + (random.nextDouble() - 0.5) * 36;
@@ -175,11 +183,11 @@ public final class UnderwaterAmbience {
         if (amount < 0.01f || !open || sun < 0.05f || surfaceY == Integer.MIN_VALUE) return;
         CameraRenderState camera = context.levelState().cameraRenderState;
         if (camera == null || camera.pos == null || camera.fogType != FogType.WATER) return;
-        float now = seconds();
+        double now = dev.felle.visuals.WorldEffectClock.seconds();
         float strength = 0.34f * 1.35f * amount * sun * Math.min(1.2f, FellesVisualsClient.settings().ambienceIntensity);
         SHAFT_MESH.clear();
         for (int i = 0; i < SHAFT_COUNT; i++) {
-            float age = now - shaftBorn[i];
+            float age = (float) (now - shaftBorn[i]);
             if (shaftLife[i] <= 0f || age < 0f || age > shaftLife[i]) continue;
             float fade = (float) Math.sin(Math.PI * age / shaftLife[i]);
             float sway = (float) Math.sin(now * 0.45f + i * 1.7f) * 0.35f;
@@ -202,8 +210,6 @@ public final class UnderwaterAmbience {
         }
         if (SHAFT_MESH.vertices() > 0) context.submitNodeCollector().submitCustomGeometry(context.poseStack(), SHAFTS, SHAFT_MESH);
     }
-
-    private static float seconds() { return (System.nanoTime() % 1_000_000_000_000L) / 1e9f; }
 
     private static float smooth(float from, float to, float value) {
         float t = Math.clamp((value - from) / (to - from), 0f, 1f);

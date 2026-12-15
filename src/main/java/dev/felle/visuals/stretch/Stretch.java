@@ -2,7 +2,7 @@ package dev.felle.visuals.stretch;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import java.nio.file.Files;
+import dev.felle.visuals.SettingsFiles;
 import java.nio.file.Path;
 import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
@@ -36,16 +36,14 @@ public final class Stretch {
 
     private static Config load() {
         try {
-            if (Files.exists(path())) {
-                Config loaded = GSON.fromJson(Files.readString(path()), Config.class);
-                if (loaded != null) return loaded;
-            }
-        } catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not read stretch settings", e); }
+            Config loaded = SettingsFiles.read(path(), text -> GSON.fromJson(text, Config.class));
+            if (loaded != null) return loaded;
+        } catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not read stretch settings ({})", e.getClass().getSimpleName()); }
         return new Config();
     }
 
     public static void save() {
-        try { Files.createDirectories(path().getParent()); Files.writeString(path(), GSON.toJson(CONFIG)); }
+        try { SettingsFiles.write(path(), GSON.toJson(CONFIG)); }
         catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not save stretch settings", e); }
     }
 

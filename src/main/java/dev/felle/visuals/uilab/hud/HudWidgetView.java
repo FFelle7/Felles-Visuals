@@ -50,7 +50,7 @@ final class HudWidgetView {
     /** Unscaled size, including padding. */
     float width = 20, height = 10;
     /** Set when there is nothing to show right now (no effects, no target, no warning). */
-    boolean empty;
+    boolean empty = true;
     /** Set when this widget threw: it is left out for the rest of the session, the others carry on. */
     boolean broken;
 
@@ -98,8 +98,11 @@ final class HudWidgetView {
 
     void refresh(Minecraft client, HudData data, boolean editing, HudProfile.Theme look) {
         Font measure = client.font;
-        pad = Math.round(look.padding);
-        font = style(look.font);
+        int nextPad = Math.round(look.padding);
+        Style nextFont = style(look.font);
+        if (pad != nextPad || !font.equals(nextFont)) invalidate();
+        pad = nextPad;
+        font = nextFont;
         empty = false;
         // Item stacks can only be made once a world has bound the item components; before that these show their name.
         if (client.level == null && (widget.type == HudProfile.Type.ITEMS || widget.type == HudProfile.Type.ARMOR
@@ -130,7 +133,7 @@ final class HudWidgetView {
         }
     }
 
-    private void text(Font measure, HudData data) {
+    void text(Font measure, HudData data) {
         if (template == null || !widget.text.equals(parsed)) {
             parsed = widget.text;
             template = HudTemplate.parse(parsed);
@@ -140,7 +143,11 @@ final class HudWidgetView {
         for (String variable : template.variables()) {
             next = next * 31 + (data.known(variable) ? data.text(variable).hashCode() : 0);
         }
-        if (next == signature) return;
+        if (next == signature) {
+            // refresh resets the flag for all widget types, even when no new lines were built.
+            empty = lines.isEmpty();
+            return;
+        }
         signature = next;
         lines.clear();
         float widest = 0;

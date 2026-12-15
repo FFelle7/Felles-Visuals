@@ -1,5 +1,6 @@
 package dev.felle.visuals;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
@@ -15,6 +16,9 @@ public final class GraphicsTierTests {
         undoRestoresWhatWasThere();
         undoKeepsWhatYouChangedAfterwards();
         theFirstSnapshotSurvivesRepeatedChoices();
+        failedSavesProtectBothSettingsAndUndo();
+        brokenSnapshotsAreNeverConsumed();
+        olderSnapshotsKeepTheirFirstValues();
         System.out.println("Graphics tier tests passed: " + checks + " checks");
     }
 
@@ -97,6 +101,94 @@ public final class GraphicsTierTests {
         GraphicsTiers.apply(s, GraphicsTier.HIGH, file);
         GraphicsTiers.undo(s, file);
         check(!s.puddles, "undo goes back to before the first choice, not to the previous one");
+    }
+
+    private static void failedSavesProtectBothSettingsAndUndo() throws Exception {
+        Path dir = Files.createTempDirectory("visuals-tier");
+        Path undo = dir.resolve("undo.json");
+        Path profile = dir.resolve("settings.json");
+        Path oldTemp = dir.resolve("undo.json.tmp");
+        Path oldRollback = dir.resolve("undo.json.rollback");
+        Files.writeString(oldTemp, "previous temp");
+        Files.writeString(oldRollback, "previous rollback");
+        Path blocked = oldTemp.resolve("settings.json"); // A regular file cannot hold a child, even as administrator.
+        SkySettings s = new SkySettings();
+        s.enabled = true;
+        s.cloudRefreshRate = 12.1f;
+        s.hatPreview = "preview";
+        rejected(() -> GraphicsTiers.apply(s, GraphicsTier.LOW, blocked, profile), "undo file");
+        check(s.enabled && !Files.exists(profile), "a blocked snapshot write cannot change the profile or live settings");
+        rejected(() -> GraphicsTiers.apply(s, GraphicsTier.LOW, undo, blocked), "save Visuals settings");
+        check(s.enabled && s.cloudRefreshRate == 12.1f && !Files.exists(undo), "failed first save leaves no preset");
+        GraphicsTiers.apply(s, GraphicsTier.LOW, undo, profile);
+        check(GraphicsTiers.current(SkySettings.load(profile)) == GraphicsTier.LOW, "a saved preset reloads");
+        String original = "\n" + Files.readString(undo) + " \n";
+        Files.writeString(undo, original);
+        rejected(() -> GraphicsTiers.apply(s, GraphicsTier.ULTRA, undo, blocked), "save Visuals settings");
+        check(GraphicsTiers.current(s) == GraphicsTier.LOW && Files.readString(undo).equals(original),
+                "failed replacement retains the active tier and the exact first undo file");
+        rejected(() -> GraphicsTiers.undo(s, undo, blocked), "Undo is still available");
+        check(GraphicsTiers.current(s) == GraphicsTier.LOW && Files.readString(undo).equals(original),
+                "failed restore leaves both the active tier and the retry intact");
+        s.cloudsEnabled = true;
+        check(GraphicsTiers.undo(s, undo, profile), "a failed undo can be retried");
+        SkySettings restored = SkySettings.load(profile);
+        check(!Files.exists(undo) && restored.enabled && restored.cloudsEnabled && restored.cloudRefreshRate == 12.1f,
+                "successful restore persists first values and later player edits");
+        check(s.enabled && s.cloudsEnabled && s.hatPreview.equals("preview"), "live settings keep unrelated transient state");
+        check(Files.readString(oldTemp).equals("previous temp") && Files.readString(oldRollback).equals("previous rollback"),
+                "older temporary files and rollbacks survive");
+        Files.delete(oldRollback);
+        Files.delete(oldTemp);
+        Files.delete(profile);
+        Files.delete(dir); // Also checks that the generated rollback and write files were cleaned up.
+    }
+
+    private static void brokenSnapshotsAreNeverConsumed() throws Exception {
+        Path dir = Files.createTempDirectory("broken-tier");
+        Path undo = dir.resolve("undo.json");
+        SkySettings s = new SkySettings();
+        s.enabled = true;
+        for (String invalid : java.util.List.of(
+                "{", "null", "{}", "{\"before\":{\"enabled\":false}}",
+                "{\"before\":{\"enabled\":false},\"applied\":{\"enabled\":true},\"legacy\":{}}",
+                "{\"before\":{\"enabled\":false},\"applied\":{\"enabled\":\"true\"}}",
+                "{\"before\":{\"enabled\":false},\"applied\":{\"cloudsEnabled\":true}}",
+                "{\"before\":{\"enabled\":false,\"quality\":\"UNKNOWN\"},\"applied\":{\"enabled\":true,\"quality\":\"HIGH\"}}",
+                "{\"before\":{\"cloudRefreshRate\":999},\"applied\":{\"cloudRefreshRate\":15}}",
+                "{\"before\":{\"style\":\"AZURE\"},\"applied\":{\"style\":\"AZURE\"}}")) {
+            Files.writeString(undo, invalid);
+            rejected(() -> GraphicsTiers.apply(s, GraphicsTier.LOW, undo), "undo file");
+            rejected(() -> GraphicsTiers.undo(s, undo), "undo file");
+            check(s.enabled && Files.readString(undo).equals(invalid), "malformed snapshot stays untouched");
+        }
+        Files.delete(undo);
+        rejected(() -> GraphicsTiers.apply(s, GraphicsTier.LOW, dir), "undo file");
+        check(s.enabled && Files.isDirectory(dir), "a directory cannot be mistaken for an absent snapshot");
+        Files.delete(dir);
+    }
+
+    private static void olderSnapshotsKeepTheirFirstValues() throws Exception {
+        Path undo = Files.createTempFile("earlier-tier", ".json");
+        Files.writeString(undo, "{\"before\":{\"enabled\":true},\"applied\":{\"enabled\":false}}");
+        SkySettings s = new SkySettings();
+        s.enabled = false;
+        s.cloudRefreshRate = 16f;
+        GraphicsTiers.apply(s, GraphicsTier.LOW, undo);
+        GraphicsTiers.undo(s, undo);
+        check(s.enabled && s.cloudRefreshRate == 16f, "a smaller legacy snapshot gains only the missing first values");
+    }
+
+    @FunctionalInterface
+    private interface Operation { void run() throws IOException; }
+
+    private static void rejected(Operation operation, String message) {
+        try {
+            operation.run();
+            throw new AssertionError("operation should have failed");
+        } catch (IOException expected) {
+            check(expected.getMessage().contains(message), "helpful error if rejected: " + expected.getMessage());
+        }
     }
 
     private static void check(boolean ok, String message) {

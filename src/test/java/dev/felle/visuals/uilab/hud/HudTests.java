@@ -10,6 +10,7 @@ public final class HudTests {
 
     public static void main(String[] args) {
         template();
+        lifecycle();
         layout();
         profiles();
         styles();
@@ -17,6 +18,35 @@ public final class HudTests {
         grid();
         crosshair();
         System.out.println("HUD tests passed: " + checks + " checks");
+    }
+
+    static void lifecycle() {
+        HudData data = HudData.INSTANCE;
+        Object world = new Object();
+        check(data.syncLevel(world) && !data.live(world), "a new world waits for the first sample");
+        data.inWorld = data.combat = data.sneaking = true;
+        data.combo = 4;
+        data.server = "previous";
+        for (int i = 0; i < 4; i++) data.pace.add(5);
+        check(!data.syncLevel(world) && data.live(world) && data.combo == 4, "same level preserves current stats");
+        check(!data.live(new Object()), "the previous world cannot paint in a new level");
+        data.suspend();
+        check(!data.live(world) && data.combo == 4, "temporarily hidden widgets keep current events");
+        check(data.syncLevel(null) && !data.syncLevel(null), "disconnect releases the world exactly once");
+        check(!data.combat && !data.sneaking && data.combo == 0 && data.server.isEmpty() && data.pace.at(19) == 0,
+                "disconnect clears rule, text and movement state");
+
+        var widget = HudProfile.text("While sneaking", "{if sneaking}Sneaking{/if}", HudLayout.Anchor.TOP_LEFT, 0, 0);
+        var view = new HudWidgetView(widget);
+        check(view.empty, "a widget waits for its first refresh");
+        for (int pass = 0; pass < 3; pass++) {
+            view.empty = false; // The common refresh path resets this before dispatching to the widget.
+            view.text(null, data); // No font is needed when every line is hidden.
+            check(view.empty, "an empty template stays hidden on cache hits");
+        }
+        widget.rule = HudProfile.Rule.SNEAKING;
+        HudRuntime.refresh(null, data, view, false);
+        check(!view.broken && view.empty, "a hidden rule skips the entire widget refresh");
     }
 
     private static final class Fake implements HudTemplate.Values {

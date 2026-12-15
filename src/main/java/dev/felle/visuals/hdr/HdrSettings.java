@@ -1,5 +1,6 @@
 package dev.felle.visuals.hdr;
 
+import dev.felle.visuals.SettingsFiles;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import java.nio.file.Files;
@@ -29,7 +30,7 @@ public final class HdrSettings {
     private static Config load() {
         try {
             if (Files.exists(PATH)) {
-                Config c = GSON.fromJson(Files.readString(PATH), Config.class);
+                Config c = SettingsFiles.read(PATH, text -> GSON.fromJson(text, Config.class));
                 if (c != null) { c.normalize(); return c; }
             }
         } catch (Exception e) { org.slf4j.LoggerFactory.getLogger("FellesVisuals").warn("Could not load HDR tuning settings", e); }
@@ -37,7 +38,7 @@ public final class HdrSettings {
     }
     public static void save() {
         CONFIG.normalize();
-        try { Files.createDirectories(PATH.getParent()); Files.writeString(PATH, GSON.toJson(CONFIG)); }
+        try { Files.createDirectories(PATH.getParent()); SettingsFiles.write(PATH, GSON.toJson(CONFIG)); }
         catch (Exception e) { org.slf4j.LoggerFactory.getLogger("FellesVisuals").warn("Could not save HDR tuning settings", e); }
     }
 }

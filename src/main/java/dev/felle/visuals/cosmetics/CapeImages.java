@@ -40,7 +40,8 @@ public final class CapeImages {
     public static Picture read(Path file) throws IOException {
         if (Files.size(file) > MAX_BYTES) throw new IOException("Images can be at most 25 MB");
         if (file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".gif")) return readGif(file);
-        try (ImageInputStream stream = ImageIO.createImageInputStream(Files.newInputStream(file))) {
+        try (InputStream input = Files.newInputStream(file);
+             ImageInputStream stream = ImageIO.createImageInputStream(input)) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(stream);
             if (!readers.hasNext()) throw new IOException("Not an image Java can read");
             ImageReader reader = readers.next();
@@ -54,10 +55,11 @@ public final class CapeImages {
     }
 
     private static Picture readGif(Path file) throws IOException {
-        try (ImageInputStream stream = ImageIO.createImageInputStream(Files.newInputStream(file))) {
-            Iterator<ImageReader> readers = ImageIO.getImageReadersByFormatName("gif");
-            if (!readers.hasNext()) throw new IOException("No GIF reader");
-            ImageReader reader = readers.next();
+        Iterator<ImageReader> readers = ImageIO.getImageReadersByFormatName("gif");
+        if (!readers.hasNext()) throw new IOException("No GIF reader");
+        ImageReader reader = readers.next();
+        try (InputStream input = Files.newInputStream(file);
+             ImageInputStream stream = ImageIO.createImageInputStream(input)) {
             reader.setInput(stream, false);
             int width = -1, height = -1;
             Node screen = child(reader.getStreamMetadata() == null ? null : reader.getStreamMetadata().getAsTree("javax_imageio_gif_stream_1.0"), "LogicalScreenDescriptor");
@@ -99,10 +101,9 @@ public final class CapeImages {
                     clear.dispose();
                 } else if (previous != null) canvas = previous;
             }
-            reader.dispose();
             if (frames.isEmpty()) throw new IOException("The GIF has no frames");
             return new Picture(width, height, frames, delays.stream().mapToInt(Integer::intValue).toArray(), true);
-        }
+        } finally { reader.dispose(); }
     }
 
     private static void checkSize(int width, int height, int frames) throws IOException {

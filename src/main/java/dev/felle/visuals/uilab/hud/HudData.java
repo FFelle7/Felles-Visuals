@@ -2,6 +2,7 @@ package dev.felle.visuals.uilab.hud;
 
 import dev.felle.visuals.weather.WeatherController;
 
+import java.lang.ref.WeakReference;
 import java.time.LocalTime;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
@@ -38,7 +39,9 @@ public final class HudData implements HudTemplate.Values {
     private final it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap attackReach = new it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap();
     private long lastHit, lastCombat, targetSeen, timeNanos;
     private long timeTicks = Long.MIN_VALUE;
-    private Object level;
+    // The sample identifies a level without keeping a disconnected world alive.
+    private WeakReference<Object> level;
+    private long revision;
     private LivingEntity target;
     private Vec3 lastPosition;
 
@@ -63,7 +66,12 @@ public final class HudData implements HudTemplate.Values {
         held = 64;
     }
 
+    /** Changes whenever a new set of values is available to template previews. */
+    public long revision() { return revision; }
+
     public void tick(Minecraft client) {
+        syncLevel(client.level);
+        revision++;
         LocalPlayer player = client.player;
         LocalTime now = LocalTime.now();
         clockMinutes = now.getHour() * 60 + now.getMinute();
@@ -73,7 +81,6 @@ public final class HudData implements HudTemplate.Values {
             return;
         }
         inWorld = true;
-        if (client.level != level) reset(client.level);
         long millis = System.currentTimeMillis();
         fps = client.getFps();
         var connection = client.getConnection();
@@ -140,17 +147,44 @@ public final class HudData implements HudTemplate.Values {
     }
 
     private void reset(Object next) {
-        level = next;
+        level = next == null ? null : new WeakReference<>(next);
+        revision++;
+        fps = 0;
+        suspend();
         pace.clear();
         pops.clear();
         attackReach.clear();
-        combo = 0;
-        reach = 0;
+        java.util.Arrays.fill(left, 0);
+        java.util.Arrays.fill(right, 0);
+        leftAt = rightAt = cpsl = cpsr = 0;
+        lastCombat = lastHit = targetSeen = 0;
+        combo = mypops = targetpops = 0;
+        combat = sneaking = sprinting = onGround = flying = false;
+        speed = reach = targetdist = 0;
         target = null;
-        lastPosition = null;
+        server = biome = targetName = "";
+        targethp = targetmax = 0;
         tps = 20;
         timeTicks = Long.MIN_VALUE;
-        lastCombat = 0;
+    }
+
+    /** Run even when widgets are disabled so a disconnect releases the old level and target. */
+    boolean syncLevel(Object current) {
+        if (sameLevel(current)) return false;
+        reset(current);
+        return true;
+    }
+
+    private boolean sameLevel(Object current) {
+        // A cleared weak reference still needs the disconnect cleanup exactly once.
+        return current == null ? level == null : level != null && level.refersTo(current);
+    }
+
+    boolean live(Object current) { return inWorld && sameLevel(current); }
+
+    void suspend() {
+        inWorld = false;
+        lastPosition = null; // Never count the whole hidden interval as a single tick of movement.
     }
 
     public LivingEntity target() { return target; }
@@ -175,8 +209,13 @@ public final class HudData implements HudTemplate.Values {
 
     public void click(boolean attack) {
         long now = System.currentTimeMillis();
-        if (attack) left[leftAt++ % CLICKS] = now;
-        else right[rightAt++ % CLICKS] = now;
+        if (attack) {
+            left[leftAt] = now;
+            leftAt = (leftAt + 1) % CLICKS;
+        } else {
+            right[rightAt] = now;
+            rightAt = (rightAt + 1) % CLICKS;
+        }
     }
 
     private static int recent(long[] ring, long now) {
@@ -309,6 +348,7 @@ public final class HudData implements HudTemplate.Values {
 
     @Override public String text(String name) {
         return switch (name) {
+            case "fps" -> fps > 0 ? Integer.toString(fps) : "—";
             case "facing" -> facing;
             case "coords" -> x + " " + y + " " + z;
             case "version" -> net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("minecraft")

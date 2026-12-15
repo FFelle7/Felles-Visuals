@@ -4,8 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import dev.felle.visuals.world.WorldMesh;
 import java.nio.file.Path;
-import java.util.HashSet;
-import java.util.Set;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
 import java.util.random.RandomGenerator;
 import net.fabricmc.fabric.api.client.rendering.v1.RenderStateDataKey;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
@@ -31,9 +30,11 @@ import org.joml.Vector3f;
 public final class KillLab {
     public static final RenderStateDataKey<DeathMotion> MOTION = RenderStateDataKey.create(() -> "fellesvisuals:death_motion");
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("fellesvisuals").resolve("killlab.json");
-    private static final KillParticles WORLD = new KillParticles(4096, RandomGenerator.getDefault());
-    private static final KillFxRenderer RENDERER = new KillFxRenderer();
-    private static final Set<Integer> PLAYED = new HashSet<>();
+    // The disabled module still exposes MOTION to mixins. Allocate the pool and meshes only on demand.
+    private static KillParticles particles;
+    private static KillFxRenderer renderer;
+    private static final IntOpenHashSet PLAYED = new IntOpenHashSet();
+    private static final IntOpenHashSet DYING = new IntOpenHashSet();
     private static KillLabSettings settings;
     private static long lastNanos;
     private static ClientLevel level;
@@ -49,31 +50,50 @@ public final class KillLab {
 
     /** The preset that plays when this entity dies, or null for vanilla. */
     public static KillPreset presetFor(LivingEntity entity) {
+        if (!settings().enabled) return null;
         String id = EntityType.getKey(entity.getType()).toString();
         return settings().resolve(entity instanceof Player, id);
     }
 
-    static KillParticles world() { return WORLD; }
+    static KillParticles world() {
+        if (particles == null) particles = new KillParticles(4096, RandomGenerator.getDefault());
+        return particles;
+    }
 
     public static void tick(Minecraft client) {
-        if (client.level != level) { level = client.level; PLAYED.clear(); WORLD.clear(); PixelDust.clear(); HitImpacts.clear(); }
-        if (level == null || !settings().enabled) return;
-        Set<Integer> dying = new HashSet<>();
+        ClientLevel current = client.level != null && settings().enabled ? client.level : null;
+        if (current != level) {
+            level = current;
+            lastNanos = 0;
+            particles = null;
+            renderer = null;
+            PLAYED.clear();
+            DYING.clear();
+            PixelDust.clear();
+            HitImpacts.clear();
+        }
+        if (level == null) return;
+        HitImpacts.tick();
+        DYING.clear();
         for (var entity : level.entitiesForRendering()) {
             if (!(entity instanceof LivingEntity living) || living.deathTime <= 0) continue;
-            dying.add(living.getId());
+            DYING.add(living.getId());
             if (!PLAYED.add(living.getId())) continue;
             KillPreset preset = presetFor(living);
             if (preset == null) continue;
             if (preset.motion == DeathMotion.DISSOLVE) PixelDust.begin(living.getId(), living.getX(), living.getY(), living.getZ(), living.getBbHeight(), preset.colorA, 0.75f + preset.amount * 0.5f);
-            WORLD.nextGround(preset.effectA == DeathEffect.SHOCKWAVE || preset.effectB == DeathEffect.SHOCKWAVE ? HitImpacts.groundUnder(living) : null);
-            WORLD.play(preset, living.getX(), living.getY(), living.getZ(), living.getBbWidth(), living.getBbHeight());
+            if (preset.effectA != DeathEffect.NONE || preset.effectB != DeathEffect.NONE) {
+                KillParticles pool = world();
+                pool.nextGround(preset.effectA == DeathEffect.SHOCKWAVE || preset.effectB == DeathEffect.SHOCKWAVE ? HitImpacts.groundUnder(living) : null);
+                pool.play(preset, living.getX(), living.getY(), living.getZ(), living.getBbWidth(), living.getBbHeight());
+            }
             playSound(preset, living.getX(), living.getY(), living.getZ());
             worldTouches(level, living, preset);
             if (preset.effectA == DeathEffect.SHOCKWAVE || preset.effectB == DeathEffect.SHOCKWAVE || preset.effectA == DeathEffect.LIGHTNING || preset.effectB == DeathEffect.LIGHTNING)
                 dev.felle.visuals.surface.SurfaceMemory.onExplosion(level, living.position(), 1.2f);
         }
-        PLAYED.retainAll(dying);
+        if (DYING.isEmpty()) PLAYED.clear();
+        else PLAYED.retainAll(DYING);
     }
 
     /**
@@ -141,11 +161,17 @@ public final class KillLab {
     }
 
     public static void render(LevelRenderContext context) {
+        if (level == null || !settings().enabled) return;
         long now = System.nanoTime();
         float dt = lastNanos == 0 ? 0f : Math.min(0.1f, (now - lastNanos) / 1e9f);
         lastNanos = now;
-        WORLD.update(dt);
-        RENDERER.render(context, WORLD);
+        if (particles != null && particles.hasWork()) {
+            particles.update(dt);
+            if (particles.hasWork()) {
+                if (renderer == null) renderer = new KillFxRenderer();
+                renderer.render(context, particles);
+            }
+        }
         PixelDust.render(context, dt);
     }
 

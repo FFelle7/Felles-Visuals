@@ -35,6 +35,10 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
@@ -55,6 +59,7 @@ public final class MusicVisualizerTests {
         run("Lyrics cache", MusicVisualizerTests::cache);
         run("Lyrics service lookup flow", MusicVisualizerTests::service);
         run("Lyrics service rate limit", MusicVisualizerTests::serviceRateLimit);
+        run("Cancel during lyrics throttle", MusicVisualizerTests::cancelWaitingLookup);
         run("NetEase lyrics source", MusicVisualizerTests::netease);
         run("Lyrics service NetEase fallback", MusicVisualizerTests::serviceNeteaseFallback);
         run("Playback clock", MusicVisualizerTests::clock);
@@ -63,6 +68,8 @@ public final class MusicVisualizerTests {
         run("Config persistence", MusicVisualizerTests::config);
         run("Provider factory off Windows", MusicVisualizerTests::providerFactory);
         run("Manager pipeline", MusicVisualizerTests::manager);
+        run("Disable music during lookup", () -> cancelActiveLookup(true));
+        run("Disable lyrics during lookup", () -> cancelActiveLookup(false));
         run("Animation presets", MusicVisualizerTests::animation);
         run("Lyric visibility levels", MusicVisualizerTests::visibility);
         run("Lyric music reaction", MusicVisualizerTests::energy);
@@ -401,8 +408,34 @@ public final class MusicVisualizerTests {
             now.addAndGet(121_000);
             service.lookup(new TrackQuery("C", "D", "", 0)).get();
             check(transport.requests.size() > requests, "resumes after Retry-After");
-            check(service.lookup(new TrackQuery("A", "B", "", 0)).get().status() != LyricsResult.Status.NOT_FOUND || true, "errors are not cached as missing");
+            check(service.lookup(new TrackQuery("A", "B", "", 0)).get().status() == LyricsResult.Status.ERROR, "errors are not cached as missing");
         } finally {
+            deleteTree(directory);
+        }
+    }
+
+    private static void cancelWaitingLookup() throws Exception {
+        Path directory = tempDir("cancel-wait");
+        AtomicLong now = new AtomicLong();
+        CountDownLatch waiting = new CountDownLatch(1), resume = new CountDownLatch(1);
+        FakeTransport transport = new FakeTransport(uri -> new LrclibClient.Response(404, "", 0));
+        try (LyricsService service = new LyricsService(new LrclibClient(transport),
+                new LyricsCache(directory, 8, 8, 60_000, now::get), now::get, millis -> {
+                    waiting.countDown();
+                    check(resume.await(3, TimeUnit.SECONDS), "Throttle was not released");
+                    now.addAndGet(millis);
+                })) {
+            TrackQuery query = new TrackQuery("Daybreak", "Artist", "", 200_000);
+            var pending = service.lookup(query);
+            check(waiting.await(2, TimeUnit.SECONDS), "Expected a throttled follow-up after the first miss");
+            service.cancelPending();
+            resume.countDown();
+            check(pending.get(2, TimeUnit.SECONDS).status() == LyricsResult.Status.CANCELLED, "Cancelled lookup returned a miss");
+            check(transport.requests.size() == 1, "A waiting lookup made another request after cancellation");
+            check(service.lookup(query).get(2, TimeUnit.SECONDS).status() == LyricsResult.Status.NOT_FOUND
+                    && transport.requests.size() > 1, "Cancellation was cached as a miss");
+        } finally {
+            resume.countDown();
             deleteTree(directory);
         }
     }
@@ -566,6 +599,60 @@ public final class MusicVisualizerTests {
             check(manager.snapshot().sourceStatus().equals("No media apps detected"), "idle status");
         } finally {
             manager.close();
+            deleteTree(directory);
+        }
+    }
+
+    /** An in-flight request may finish. Its fallback search must not start after disabling. */
+    private static void cancelActiveLookup(boolean wholeModule) throws Exception {
+        Path directory = tempDir("cancel-active");
+        CountDownLatch inFlight = new CountDownLatch(1), finish = new CountDownLatch(1);
+        CountDownLatch completed = new CountDownLatch(1);
+        AtomicInteger requests = new AtomicInteger();
+        AtomicLong now = new AtomicLong(100_000);
+        var hit = new LrclibRecord(1, "Daybreak", "Artist", "", 200, true, false, "", "", "");
+        var service = new LyricsService(new LrclibClient(uri -> {
+            if (requests.incrementAndGet() == 1) {
+                inFlight.countDown();
+                check(finish.await(3, TimeUnit.SECONDS), "In-flight lookup timed out");
+                completed.countDown();
+                return new LrclibClient.Response(404, "", 0);
+            }
+            return new LrclibClient.Response(200, json(hit), 0);
+        }), new LyricsCache(directory, 8, 8, 60_000, now::get), now::get, now::addAndGet);
+        try (var manager = new MusicVisualizerManager(() -> new MediaSessionProvider() {
+            @Override public boolean isSupported() { return true; }
+            @Override public String status() { return "test"; }
+            @Override public List<MediaSession> poll() {
+                return List.of(session("test", PlaybackStatus.PLAYING, "Daybreak", "Artist", 0, now.addAndGet(1000), true));
+            }
+            @Override public void close() {}
+        }, service, now::get)) {
+            var settings = new MusicVisualizerConfig();
+            settings.enabled = true;
+            settings.showHud = false;
+            manager.applyConfig(settings);
+            check(inFlight.await(3, TimeUnit.SECONDS), "First lookup did not start");
+            if (wholeModule) settings.enabled = false;
+            else settings.showLyrics = false;
+            manager.applyConfig(settings);
+            finish.countDown();
+            // Wait behind the old lookup without issuing another request that would itself supersede it.
+            var worker = LyricsService.class.getDeclaredField("worker");
+            worker.setAccessible(true);
+            ((ExecutorService) worker.get(service)).submit(() -> {}).get(2, TimeUnit.SECONDS);
+            check(completed.getCount() == 0, "Disabling interrupted or waited on the in-flight lookup");
+            check(requests.get() == 1, "A lookup restarted after disabling");
+            check(manager.snapshot().lyrics().status() == LyricsResult.Status.DISABLED, "Late result resurfaced");
+            settings.enabled = settings.showLyrics = true;
+            manager.applyConfig(settings);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (manager.snapshot().lyrics().status() != LyricsResult.Status.INSTRUMENTAL && System.nanoTime() < deadline)
+                Thread.sleep(10);
+            check(manager.snapshot().lyrics().status() == LyricsResult.Status.INSTRUMENTAL && requests.get() == 2,
+                    "The same track should be eligible once after reactivation");
+        } finally {
+            finish.countDown();
             deleteTree(directory);
         }
     }

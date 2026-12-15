@@ -45,6 +45,11 @@ public final class FellesTitleScreen extends Screen {
         firstOpen = false;
     }
 
+    /** The startup overlay already crossfades this screen. Avoid a second black veil over its buttons. */
+    public void useLoadingOverlayFade() {
+        intro = open = 1;
+    }
+
     @Override public boolean shouldCloseOnEsc() { return false; }
 
     @Override protected void init() {
@@ -98,11 +103,11 @@ public final class FellesTitleScreen extends Screen {
 
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
         long now = System.nanoTime();
-        float dt = lastFrame == 0 ? 0 : Math.min(0.1f, (now - lastFrame) / 1e9f);
+        float dt = lastFrame == 0 ? 0 : (now - lastFrame) / 1e9f;
         lastFrame = now;
-        intro = Math.min(1, intro + dt / 1.6f);
-        open = Glass.approach(open, 1, dt, 6f);
-        float fade = Math.clamp((intro - 0.25f) / 0.75f, 0f, 1f) * open;
+        intro = Math.min(1, intro + dt / 0.8f);
+        open = Glass.approach(open, 1, dt, 10f);
+        float fade = smooth(intro) * open;
         MenuTheme theme = MenuSettings.get().theme;
         UiContext ui = new UiContext(g, font, mouseX, mouseY, dt, theme.accent, fade, true);
         hint = "";
@@ -208,7 +213,11 @@ public final class FellesTitleScreen extends Screen {
     // ------------------------------------------------------------------ input
 
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (intro < 0.6f) intro = 1;
+        // A click to skip a dark intro must not also activate an unseen button (including Quit).
+        if (intro < 0.5f || open < 0.25f) {
+            intro = open = 1;
+            return true;
+        }
         if (event.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT) {
             for (MenuButton button : controls) {
                 if (button.contains(event.x(), event.y()) && button.mouseClicked(event.x(), event.y())) return true;

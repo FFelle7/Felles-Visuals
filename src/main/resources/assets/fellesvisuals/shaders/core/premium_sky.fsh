@@ -18,7 +18,20 @@ layout(std140) uniform SkyData {
     vec4 Stars;       // density, brightness, colour variation, twinkle strength
     vec4 Meteors;     // shooting stars per minute, length (radians), speed (radians/s), colour preset
     vec4 Deck;        // local snowfall, wind heading xz, blizzard strength
+#ifdef SHARED_PROJECTION
+    vec4 ProjectionInfo;
+#endif
 };
+
+bool reflectedProjection() {
+#ifdef SHARED_PROJECTION
+    return ProjectionInfo.x > 0.5;
+#elif defined(PLANAR_REFLECTION)
+    return true;
+#else
+    return false;
+#endif
+}
 #ifdef CLOUD_CACHE_READ
 uniform sampler2D CloudCache; // premultiplied linear cloud light and aurora across the upper hemisphere
 #endif
@@ -53,8 +66,8 @@ const vec2 RGSS4[4] = vec2[4](
 );
 const vec2 RGSS8[8] = vec2[8](
     vec2(-0.4375, -0.1875), vec2(-0.1875,  0.3125),
-    vec2( 0.0625, -0.4375), vec2( 0.3125,  0.0625),
-    vec2(-0.3125,  0.0625), vec2(-0.0625, -0.1875),
+    vec2( 0.0625, -0.4375), vec2( 0.3125,  0.1875),
+    vec2(-0.3125,  0.0625), vec2(-0.0625, -0.0625),
     vec2( 0.1875,  0.4375), vec2( 0.4375, -0.3125)
 );
 
@@ -314,7 +327,17 @@ vec3 starChart(vec2 uv, vec2 footprint, float face, float time, float band) {
     return field;
 }
 
-vec3 stars(vec3 s, vec3 rd, float time, float band) {
+// Measure the three charts once, before shifting the ray by subpixel derivatives.
+// Only reflections render to a physically scaled target. In the native sky fwidth
+// already spans a display pixel at every sampling level.
+mat3x2 starFootprint(vec3 s) {
+    vec3 a=max(abs(s),vec3(0.35));
+    mat3x2 widths=mat3x2(fwidth(s.yz/a.x),fwidth(s.xz/a.y),fwidth(s.xy/a.z));
+    if(reflectedProjection()) widths*=max(Screen.w,1.0);
+    return widths;
+}
+
+vec3 stars(vec3 s, vec3 rd, float time, float band, mat3x2 widths) {
     // Overlapping, smoothly weighted projections cover the sphere. Selecting just the
     // largest axis used to switch to an unrelated star field along every cube edge;
     // fwidth across that UV jump also drew a bright/dark strip. Each chart and its
@@ -324,10 +347,7 @@ vec3 stars(vec3 s, vec3 rd, float time, float band) {
     weights*=weights;
     weights/=weights.x+weights.y+weights.z;
     vec2 uvX=s.yz/max(a.x,0.35), uvY=s.xz/max(a.y,0.35), uvZ=s.xy/max(a.z,0.35);
-    // Evaluate derivatives outside non-uniform chart branches.
-    // Preserve each unresolved star's display-pixel footprint and energy during SSAA.
-    float displayPixel=max(Screen.w,1.0);
-    vec2 dx=fwidth(uvX)*displayPixel, dy=fwidth(uvY)*displayPixel, dz=fwidth(uvZ)*displayPixel;
+    vec2 dx=widths[0], dy=widths[1], dz=widths[2];
     // Quiet night styles: fewer stars, gathered into loose clusters with genuinely dark sky between.
     int style=skyStyle();
     float quiet=style==2 ? 0.42 : style==7 ? 0.55 : style==10 ? 0.85 : style==3 ? 0.7 : 1.0;
@@ -1568,23 +1588,24 @@ vec4 windSheets(Scene c, int style, vec3 rd, float footprint, float time) {
     return vec4(tint,depth*altitude*(style==15 ? 0.57 : 0.88));
 }
 
-vec3 starsAA(vec3 rd, vec3 s, float time, float band, bool painted, int style, float yaw) {
-    if (Screen.w < 1.5) return stars(s, rd, time, band);
+vec3 starsAA(vec3 rd, vec3 s, float time, float band) {
+    mat3x2 widths = starFootprint(s);
+    if (Screen.w < 1.5) return stars(s, rd, time, band, widths);
+    // Offset in the same frame used by the centre ray, including Singularity's lens.
+    // This also avoids running the lens or scene rotation again for every tap.
+    vec3 sx = dFdx(s), sy = dFdy(s);
     vec3 acc = vec3(0.0);
-    if (Screen.w < 2.5) {
-        for (int k = 0; k < 4; ++k) {
-            vec3 r = normalize(rd + gRdDx * RGSS4[k].x + gRdDy * RGSS4[k].y);
-            vec3 sk = painted ? sceneStars(r, style, yaw) : starFrame(r);
-            acc += stars(sk, r, time, band);
-        }
-        return acc * 0.25;
+    // A draw-uniform trip count keeps the driver from generating twelve copies
+    // of the star field. The same ordered offsets and weights are evaluated.
+    bool high = Screen.w >= 2.5;
+    int count = high ? 8 : 4;
+    for (int k = 0; k < count; ++k) {
+        vec2 offset = high ? RGSS8[k] : RGSS4[k & 3];
+        vec3 r = normalize(rd + gRdDx * offset.x + gRdDy * offset.y);
+        vec3 sk = normalize(s + sx * offset.x + sy * offset.y);
+        acc += stars(sk, r, time, band, widths);
     }
-    for (int k = 0; k < 8; ++k) {
-        vec3 r = normalize(rd + gRdDx * RGSS8[k].x + gRdDy * RGSS8[k].y);
-        vec3 sk = painted ? sceneStars(r, style, yaw) : starFrame(r);
-        acc += stars(sk, r, time, band);
-    }
-    return acc * 0.125;
+    return acc * (high ? 0.125 : 0.25);
 }
 
 vec3 paintedSky(int style, vec3 rd, vec3 sun, vec3 moon, float footprint, float aa, float time, float day, float night, float moonUp) {
@@ -1598,7 +1619,7 @@ vec3 paintedSky(int style, vec3 rd, vec3 sun, vec3 moon, float footprint, float 
         vec3 s=sceneStars(rd,style,c.frameYaw);
         float band=0.0;
         if (c.milky>0.001) color+=milkyWay(s,footprint,band)*c.milkyTint*c.milky*starMask;
-        color+=starsAA(rd,s,time,band,true,style,c.frameYaw)*c.stars*starMask;
+        color+=starsAA(rd,s,time,band)*c.stars*starMask;
     }
     if (night>0.001 && clear>0.5 && style!=14) color+=meteors(rd,time,footprint)*night*clear;
     // Dawn and twilight styles can show the moon as soon as daylight fades.
@@ -1711,18 +1732,17 @@ void main() {
     float elevation=screenPosition.y*PI*0.5;
     vec3 rd=vec3(cos(elevation)*sin(azimuth),sin(elevation),cos(elevation)*cos(azimuth));
 #else
-#ifdef PLANAR_REFLECTION
-    // Two homogeneous points recover an infinite ray even when bob/hurt adds a view translation.
+    vec3 rd;
     vec4 nearWorld=InverseViewProjection*vec4(screenPosition,1.0,1.0);
-    vec4 farWorld=InverseViewProjection*vec4(screenPosition,0.0,1.0);
-    vec3 rd=normalize(farWorld.xyz*nearWorld.w-nearWorld.xyz*farWorld.w);
-    rd.y=-rd.y;
-    // The deeply lower sky cannot be reflected by an exposed horizontal arena top.
-    if (rd.y < -0.7) { fragColor=vec4(FogColor.rgb,1.0); return; }
-#else
-    vec4 world=InverseViewProjection*vec4(screenPosition,1.0,1.0);
-    vec3 rd=normalize(world.xyz/world.w);
-#endif
+    if(reflectedProjection()) {
+        // Two homogeneous points recover an infinite ray even with view translation.
+        vec4 farWorld=InverseViewProjection*vec4(screenPosition,0.0,1.0);
+        rd=normalize(farWorld.xyz*nearWorld.w-nearWorld.xyz*farWorld.w);
+        rd.y=-rd.y;
+        if (rd.y < -0.7) { fragColor=vec4(FogColor.rgb,1.0); return; }
+    } else {
+        rd=normalize(nearWorld.xyz/nearWorld.w);
+    }
 #endif
     gRdDx=dFdx(rd);
     gRdDy=dFdy(rd);
@@ -1795,7 +1815,7 @@ void main() {
         else if (style==9) { deep+=styleTint(lightning(rd,footprint,time)); starVeil=0.3; }
         // Moonlight and twilight wash out faint deep-sky light first.
         float darkness=night*(style==9 ? 1.0 : 1.0-moonUp*0.3)*(1.0-rain*0.9);
-        if (gStorm<0.97) color+=starsAA(rd,s,time,band,false,0,0.0)*night*skyMask*(1.0-rain*0.9)*starVeil;
+        if (gStorm<0.97) color+=starsAA(rd,s,time,band)*night*skyMask*(1.0-rain*0.9)*starVeil;
         if (gStorm<0.5) color+=meteors(rd,time,footprint)*night*skyMask*(1.0-rain)*(1.0-moonUp*0.4);
         color+=deep*darkness*skyMask;
 #ifndef CLOUD_CACHE_READ

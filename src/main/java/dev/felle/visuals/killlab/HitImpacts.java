@@ -1,7 +1,6 @@
 package dev.felle.visuals.killlab;
 
-import java.util.HashMap;
-import java.util.Map;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
@@ -21,7 +20,7 @@ public final class HitImpacts {
     private static final long DURATION_NANOS = 420_000_000L;
     private static final double MAX_GROUND_GAP = 1.2;
     private static final ImpactSettings SETTINGS = ImpactSettings.load();
-    private static final Map<Integer, Hit> ACTIVE = new HashMap<>();
+    private static final Int2ObjectOpenHashMap<Hit> ACTIVE = new Int2ObjectOpenHashMap<>();
 
     /** One blow on one entity; {@code y} is the world height it landed at. */
     public record Hit(long startNanos, double y, int color, float strength) {
@@ -32,8 +31,8 @@ public final class HitImpacts {
 
     public static ImpactSettings settings() { return SETTINGS; }
 
-    /** The red tint stays only if impacts are off or the wave over the body is. */
-    public static boolean replacesRedTint() { return SETTINGS.enabled && SETTINGS.bodyWave; }
+    /** An entity still needs a current hit before the wave can replace its damage tint. */
+    public static boolean replacesRedTint() { return SETTINGS.enabled && SETTINGS.bodyWave && KillLab.settings().enabled; }
 
     /** Called when the server reports damage to an entity this client can see. */
     public static void onDamage(LivingEntity entity, DamageSource source) {
@@ -93,16 +92,28 @@ public final class HitImpacts {
 
     /** The running impact on this entity, or null. */
     public static Hit active(int id) {
-        if (ACTIVE.isEmpty()) return null;
+        if (ACTIVE.isEmpty() || !SETTINGS.enabled || !KillLab.settings().enabled) return null;
         Hit hit = ACTIVE.get(id);
         if (hit != null && hit.progress() >= 1f) { ACTIVE.remove(id); return null; }
         return hit;
     }
 
+    // A hit can leave the view, die or unload before the next extraction. Retire
+    // these entries on the client tick as well as when an entity is rendered.
+    static void tick() {
+        if (ACTIVE.isEmpty()) return;
+        if (!SETTINGS.enabled) { clear(); return; }
+        long now = System.nanoTime();
+        var values = ACTIVE.values().iterator();
+        while (values.hasNext()) {
+            if (now - values.next().startNanos() >= DURATION_NANOS) values.remove();
+        }
+    }
+
     static void clear() { ACTIVE.clear(); }
 
     public static boolean hidesParticle(ParticleOptions options) {
-        if (!SETTINGS.enabled || !SETTINGS.hideVanillaParticles) return false;
+        if (!SETTINGS.enabled || !SETTINGS.hideVanillaParticles || !KillLab.settings().enabled) return false;
         var type = options.getType();
         return type == ParticleTypes.CRIT || type == ParticleTypes.ENCHANTED_HIT || type == ParticleTypes.DAMAGE_INDICATOR || type == ParticleTypes.SWEEP_ATTACK;
     }

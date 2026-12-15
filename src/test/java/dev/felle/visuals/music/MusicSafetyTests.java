@@ -22,7 +22,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.imageio.ImageIO;
@@ -95,7 +95,7 @@ public final class MusicSafetyTests {
     private static void rapidMusicToggles() throws Exception {
         Path directory = Files.createTempDirectory("felles-music-safety-");
         CountDownLatch firstPoll = new CountDownLatch(1), releaseFirst = new CountDownLatch(1);
-        CountDownLatch secondPoll = new CountDownLatch(1), secondClosed = new CountDownLatch(1);
+        CountDownLatch secondPoll = new CountDownLatch(1), releaseSecond = new CountDownLatch(1), secondClosed = new CountDownLatch(1);
         AtomicInteger created = new AtomicInteger(), open = new AtomicInteger(), maxOpen = new AtomicInteger();
         AtomicInteger operations = new AtomicInteger(), maxOperations = new AtomicInteger(), pollCount = new AtomicInteger();
         Set<Thread> owners = ConcurrentHashMap.newKeySet();
@@ -125,15 +125,14 @@ public final class MusicSafetyTests {
                     enter();
                     try {
                         pollCount.incrementAndGet();
-                        if (id == 1) {
-                            firstPoll.countDown();
-                            try {
-                                if (!releaseFirst.await(3, TimeUnit.SECONDS)) errors.add("Timed out waiting for release");
-                            } catch (InterruptedException error) {
-                                Thread.currentThread().interrupt();
-                                errors.add("Unexpected interrupt");
-                            }
-                        } else secondPoll.countDown();
+                        (id == 1 ? firstPoll : secondPoll).countDown();
+                        try {
+                            if (!(id == 1 ? releaseFirst : releaseSecond).await(3, TimeUnit.SECONDS))
+                                errors.add("Timed out waiting for release");
+                        } catch (InterruptedException error) {
+                            Thread.currentThread().interrupt();
+                            errors.add("Unexpected interrupt");
+                        }
                         return List.of();
                     } finally { operations.decrementAndGet(); }
                 }
@@ -148,12 +147,21 @@ public final class MusicSafetyTests {
             };
         }, lyrics, System::currentTimeMillis);
         try {
+            var field = MusicVisualizerManager.class.getDeclaredField("poller");
+            field.setAccessible(true);
+            var poller = (ScheduledThreadPoolExecutor) field.get(manager);
             MusicVisualizerConfig settings = new MusicVisualizerConfig();
+            manager.applyConfig(settings);
+            check(manager.snapshot().sourceStatus().equals("Music visualizer is off") && !manager.snapshot().hasTrack(),
+                    "A disabled first launch should report off");
+            check(created.get() == 0 && poller.getPoolSize() == 0 && poller.getQueue().isEmpty(),
+                    "Disabled settings started detection");
             settings.enabled = true;
             settings.showLyrics = false;
             settings.showHud = false;
             manager.applyConfig(settings);
             check(firstPoll.await(2, TimeUnit.SECONDS), "First provider must start");
+            check(manager.snapshot().sourceStatus().equals("Looking for music…"), "Enabled detection should be looking");
             for (int i = 0; i < 16; i++) {
                 settings.enabled = false;
                 manager.applyConfig(settings);
@@ -164,13 +172,15 @@ public final class MusicSafetyTests {
             check(created.get() == 1, "Restart must wait for queued provider cleanup");
             releaseFirst.countDown();
             check(secondPoll.await(2, TimeUnit.SECONDS), "Latest enable must restart polling");
+            check(manager.snapshot().sourceStatus().equals("Looking for music…"),
+                    "A late result from the old provider replaced the new session");
             settings.enabled = false;
             manager.applyConfig(settings);
+            check(manager.snapshot().sourceStatus().equals("Music visualizer is off"), "Disable must take effect immediately");
+            releaseSecond.countDown();
             check(secondClosed.await(2, TimeUnit.SECONDS), "Disable must release the active provider");
             manager.close();
-            var field = MusicVisualizerManager.class.getDeclaredField("poller");
-            field.setAccessible(true);
-            check(((ScheduledExecutorService) field.get(manager)).awaitTermination(2, TimeUnit.SECONDS), "Poller must stop");
+            check(poller.awaitTermination(2, TimeUnit.SECONDS), "Poller must stop");
             check(created.get() == 2 && pollCount.get() == 2, "Superseded generations must not poll or restart");
             check(owners.size() == 1 && maxOpen.get() == 1 && maxOperations.get() == 1,
                     "Provider lifetime and operations must stay on one thread without overlap");
@@ -178,6 +188,7 @@ public final class MusicSafetyTests {
             check(manager.snapshot().sourceStatus().equals("Music visualizer is off"), "Closed manager must stay off");
         } finally {
             releaseFirst.countDown();
+            releaseSecond.countDown();
             manager.close();
             Files.deleteIfExists(directory);
         }

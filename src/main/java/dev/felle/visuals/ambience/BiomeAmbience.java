@@ -48,6 +48,13 @@ public final class BiomeAmbience {
 
     private BiomeAmbience() {}
 
+    static void resetLevel() {
+        sampleTicks = heartbeatsLeft = 0;
+        heartbeatIn = 200;
+        soundIn = 100;
+        paleShare = deepDark = paleGarden = cave = lush = dripstone = breath = darkness = 0f;
+    }
+
     public static float deepDark() { return deepDark; }
     public static float paleGarden() { return paleGarden; }
     public static float cave() { return cave; }
@@ -59,7 +66,7 @@ public final class BiomeAmbience {
         SkySettings s = FellesVisualsClient.settings();
         ClientLevel level = client.level;
         if (!s.ambience || level == null || client.player == null) {
-            deepDark = paleGarden = cave = lush = dripstone = 0f;
+            resetLevel();
             return;
         }
         BlockPos eye = BlockPos.containing(client.player.getEyePosition());

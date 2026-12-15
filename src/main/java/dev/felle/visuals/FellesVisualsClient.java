@@ -5,7 +5,9 @@ import java.nio.file.Path;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLevelEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.resource.v1.ResourceLoader;
@@ -17,20 +19,11 @@ import net.minecraft.resources.Identifier;
 
 public final class FellesVisualsClient implements ClientModInitializer {
     private static SkySettings settings = new SkySettings();
-    private static final Path CONFIG = FabricLoader.getInstance().getConfigDir().resolve("fellesvisuals.json");
+    static final Path CONFIG = FabricLoader.getInstance().getConfigDir().resolve("fellesvisuals.json");
     private static boolean openRequested;
 
     public static SkySettings settings() { return settings; }
     public static void saveSettings() { settings.save(CONFIG); }
-
-    private static boolean worldEffectsFailed;
-
-    /** A bug in IronArena or surface memory switches those effects off instead of crashing the game. */
-    private static void disableWorldEffects(RuntimeException error) {
-        worldEffectsFailed = true;
-        java.util.logging.Logger.getLogger("FellesVisuals").log(java.util.logging.Level.SEVERE,
-                "FellesVisuals IronArena/surface effects disabled after an error", error);
-    }
 
     /** Hand the GPU variants to the resource loader before its initial shader compilation. */
     private static void registerVisualPipelines() {
@@ -51,6 +44,24 @@ public final class FellesVisualsClient implements ClientModInitializer {
         dev.felle.visuals.weather.RainSplashes.registerPipelines();
     }
 
+    private static void resetWorldPasses() {
+        dev.felle.visuals.ambience.AmbiencePost.reset();
+        dev.felle.visuals.pvp.EntityReflections.reset();
+        dev.felle.visuals.surface.WetReflections.reset();
+    }
+
+    private static void resetLevelEffects() {
+        dev.felle.visuals.weather.WeatherColumnCache.reset();
+        PremiumSkyRenderer.resetLevel();
+        WorldEffectClock.reset();
+        dev.felle.visuals.ambience.DimensionAmbience.resetLevel();
+        dev.felle.visuals.surface.SurfaceMemory.resetLevel();
+        dev.felle.visuals.cosmetics.ClothCapeRenderer.resetLevel();
+        dev.felle.visuals.pvp.IronArena.resetLevel();
+        dev.felle.visuals.killlab.EntityFx.reset();
+        resetWorldPasses();
+    }
+
     @Override public void onInitializeClient() {
         settings = SkySettings.load(CONFIG);
         RetiredModules.switchOff(settings);
@@ -58,9 +69,6 @@ public final class FellesVisualsClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STARTED.register(client -> {
             RetiredModules.switchOffOthers();
             dev.felle.visuals.cosmetics.CosmeticPipelines.prepareAssets(client);
-            client.getResourceManager().listResources("textures/gui/glass", id ->
-                id.getNamespace().equals("fellesvisuals") && id.getPath().endsWith(".png"))
-                .keySet().forEach(client.getTextureManager()::getTexture);
             client.getTextureManager().getTexture(dev.felle.visuals.ui.Glass.LOGO);
         });
         dev.felle.visuals.ui.TilePreviews.register();
@@ -70,9 +78,22 @@ public final class FellesVisualsClient implements ClientModInitializer {
                     dev.felle.visuals.lighting.SunShadows.reset();
                     PremiumSkyRenderer.reset();
                     dev.felle.visuals.surface.SurfaceMemory.resetResources();
-                    dev.felle.visuals.pvp.EntityReflections.reset();
-                    dev.felle.visuals.surface.WetReflections.reset();
+                    resetWorldPasses();
+                    EffectGuard.retry();
                 });
+        // A dimension switch keeps the connection. Disconnect may have no further world render at all.
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> {
+            dev.felle.visuals.lighting.ColorLightField.onLevelChanged(level);
+            resetLevelEffects();
+            EffectGuard.retry();
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
+            dev.felle.visuals.lighting.ColorLightField.reset();
+            dev.felle.visuals.cosmetics.CapeTiles.resetWorn();
+            dev.felle.visuals.cosmetics.sync.CosmeticSync.onDisconnect();
+            resetLevelEffects();
+            EffectGuard.retry();
+        }));
         KeyMapping.Category keyCategory = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("fellesvisuals", "general"));
         KeyMapping key = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.fellesvisuals.settings", InputConstants.Type.KEYBOARD, InputConstants.KEY_K,
@@ -87,25 +108,27 @@ public final class FellesVisualsClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((level, chunk) ->
                 dev.felle.visuals.lighting.ColorLightField.queueChunk(level, chunk.getPos().x(), chunk.getPos().z()));
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) ->
-                dev.felle.visuals.lighting.ColorLightField.unloadChunk(chunk.getPos().x(), chunk.getPos().z()));
+                dev.felle.visuals.lighting.ColorLightField.unloadChunk(level, chunk.getPos().x(), chunk.getPos().z()));
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (!worldEffectsFailed) try {
-                dev.felle.visuals.pvp.IronArena.tick(client);
-                dev.felle.visuals.pvp.SakuraPetals.tick(client);
-                dev.felle.visuals.surface.SurfaceMemory.tick(client);
-                dev.felle.visuals.weather.RainSplashes.tick(client);
-                dev.felle.visuals.cosmetics.CapeManager.tick(client);
-                dev.felle.visuals.cosmetics.sync.CosmeticSync.tick(client);
-                dev.felle.visuals.killlab.KillLab.tick(client);
-                dev.felle.visuals.portal.PortalSurfaces.tick(client);
-                dev.felle.visuals.portal.PortalTravel.tick(client);
-                dev.felle.visuals.worldcolor.WorldColors.tick(client);
-                dev.felle.visuals.ambience.BiomeAmbience.tick(client);
-                dev.felle.visuals.ambience.DimensionAmbience.tick(client);
-                dev.felle.visuals.worldcolor.WorldColors.grade(dev.felle.visuals.ambience.AmbiencePost.TARGET);
-                dev.felle.visuals.lighting.ColorLightField.tick(client);
-                dev.felle.visuals.lighting.DynamicLights.tick(client);
-            } catch (RuntimeException error) { disableWorldEffects(error); }
+            EffectGuard.ARENA.run(client, dev.felle.visuals.pvp.IronArena::tick);
+            EffectGuard.PETALS.run(client, dev.felle.visuals.pvp.SakuraPetals::tick);
+            EffectGuard.SURFACES.run(client, dev.felle.visuals.surface.SurfaceMemory::tick);
+            EffectGuard.SPLASHES.run(client, dev.felle.visuals.weather.RainSplashes::tick);
+            EffectGuard.CAPES.run(client, dev.felle.visuals.cosmetics.CapeManager::tick);
+            EffectGuard.SYNC.run(client, dev.felle.visuals.cosmetics.sync.CosmeticSync::tick);
+            EffectGuard.KILL_LAB.run(client, dev.felle.visuals.killlab.KillLab::tick);
+            EffectGuard.PORTALS.run(client, dev.felle.visuals.portal.PortalSurfaces::tick);
+            EffectGuard.TRAVEL.run(client, dev.felle.visuals.portal.PortalTravel::tick);
+            EffectGuard.WORLD_COLORS.run(client, dev.felle.visuals.worldcolor.WorldColors::tick);
+            EffectGuard.BIOME.run(client, dev.felle.visuals.ambience.BiomeAmbience::tick);
+            // World Colours folds its grade into this target. Never feed last tick's grade
+            // back into itself if the ambience callback is paused or only partly ran.
+            dev.felle.visuals.ambience.AmbiencePost.TARGET.clearGrade();
+            EffectGuard.DIMENSION.run(client, dev.felle.visuals.ambience.DimensionAmbience::tick,
+                dev.felle.visuals.ambience.AmbiencePost.TARGET::clearGrade);
+            EffectGuard.WORLD_COLORS.run(client, ignored -> dev.felle.visuals.worldcolor.WorldColors.grade(dev.felle.visuals.ambience.AmbiencePost.TARGET));
+            dev.felle.visuals.lighting.ColorLightField.tick(client);
+            EffectGuard.DYNAMIC_LIGHT.run(client, dev.felle.visuals.lighting.DynamicLights::tick);
         });
         // Heat haze and biome grading run once the world is drawn, before the hand and HUD.
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((level, chunk) ->
@@ -113,22 +136,20 @@ public final class FellesVisualsClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) ->
             dev.felle.visuals.weather.WeatherColumnCache.invalidateChunk(chunk.getPos().x(), chunk.getPos().z()));
         net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.END_MAIN.register(context -> {
-            if (!worldEffectsFailed) try {
-                dev.felle.visuals.surface.WetReflections.render(context);
-                dev.felle.visuals.ambience.AmbiencePost.render(context);
-            } catch (RuntimeException error) { disableWorldEffects(error); }
+            if (!EffectGuard.WET_REFLECTIONS.run(context, dev.felle.visuals.surface.WetReflections::render,
+                    dev.felle.visuals.surface.WetReflections::reset)) return;
+            EffectGuard.POST.run(context, dev.felle.visuals.ambience.AmbiencePost::render,
+                dev.felle.visuals.ambience.AmbiencePost::reset);
         });
         net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
-            dev.felle.visuals.weather.RainSplashes.render(context);
-            if (!worldEffectsFailed) try {
-                dev.felle.visuals.pvp.IronArena.render(context);
-                dev.felle.visuals.pvp.SakuraPetals.render(context);
-                dev.felle.visuals.surface.SurfaceMemory.render(context);
-                dev.felle.visuals.killlab.KillLab.render(context);
-                dev.felle.visuals.portal.PortalSurfaces.render(context);
-                dev.felle.visuals.cosmetics.CapeManager.frame();
-                dev.felle.visuals.ambience.DimensionAmbience.render(context);
-            } catch (RuntimeException error) { disableWorldEffects(error); }
+            if (!EffectGuard.SPLASHES.run(context, dev.felle.visuals.weather.RainSplashes::render)) return;
+            if (!EffectGuard.ARENA.run(context, dev.felle.visuals.pvp.IronArena::render)) return;
+            if (!EffectGuard.PETALS.run(context, dev.felle.visuals.pvp.SakuraPetals::render)) return;
+            if (!EffectGuard.SURFACES.run(context, dev.felle.visuals.surface.SurfaceMemory::render)) return;
+            if (!EffectGuard.KILL_LAB.run(context, dev.felle.visuals.killlab.KillLab::render)) return;
+            if (!EffectGuard.PORTALS.run(context, dev.felle.visuals.portal.PortalSurfaces::render)) return;
+            if (!EffectGuard.CAPES.run(context, ignored -> dev.felle.visuals.cosmetics.CapeManager.frame())) return;
+            EffectGuard.DIMENSION.run(context, dev.felle.visuals.ambience.DimensionAmbience::render);
         });
         // HUD widgets: Right Control opens the editor (Right Shift is Lunar's own menu); hiding them has no key by default.
         KeyMapping hudKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(

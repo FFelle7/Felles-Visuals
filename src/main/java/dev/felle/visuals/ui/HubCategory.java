@@ -32,11 +32,20 @@ enum HubCategory {
 
     boolean contains(HubPage page) { return this == ALL || of(page) == this; }
 
-    /** Matches a module by name, description, group, or any of its settings. */
-    static boolean matches(HubPage page, String query) {
+    static boolean matchesCard(HubPage page, String query) {
         if (query.isBlank()) return true;
         String q = query.toLowerCase(Locale.ROOT).trim();
-        if (has(page.title(), q) || has(page.subtitle(), q) || has(of(page).label, q)) return true;
+        return has(page.title(), q) || has(page.subtitle(), q) || has(of(page).label, q);
+    }
+
+    /** Matches a module by name, description, group, or any of its settings. */
+    static boolean matches(HubPage page, String query) {
+        if (matchesCard(page, query)) return true;
+        return matchesSetting(page, query);
+    }
+
+    static boolean matchesSetting(HubPage page, String query) {
+        String q = query.toLowerCase(Locale.ROOT).trim();
         for (HubPage.Section section : page.sections()) {
             if (has(section.title(), q)) return true;
             for (HubPage.Row row : section.rows()) if (has(row.label(), q)) return true;

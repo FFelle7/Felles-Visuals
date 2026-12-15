@@ -22,7 +22,8 @@ import net.minecraft.resources.Identifier;
  */
 public final class CapeTiles {
     private static final Logger LOGGER = Logger.getLogger("FellesVisuals");
-    private static final Map<String, Tile> TILES = new HashMap<>();
+    private static final int MAX_CACHED_TILES = Runtime.getRuntime().maxMemory() <= 3L * 1024L * 1024L * 1024L ? 16 : 32;
+    private static final java.util.LinkedHashMap<String, Tile> TILES = new java.util.LinkedHashMap<>(16, 0.75f, true);
     private static final Set<String> FAILED = new HashSet<>();
     private static final java.util.concurrent.ExecutorService DECODER = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "FellesVisuals cape previews"); thread.setDaemon(true); return thread;
@@ -93,6 +94,7 @@ public final class CapeTiles {
                 Minecraft.getInstance().getTextureManager().register(id, texture);
                 tile = new Tile(id, texture, ready.frames(), ready.delays(), ready.amount());
                 TILES.put(name, tile);
+                evictExcessTiles();
             }
         }
         if (tile == null && !PENDING.containsKey(name) && !FAILED.contains(name)) request(name, file);
@@ -104,6 +106,28 @@ public final class CapeTiles {
         } else tile.dirtySince = 0;
         tile.advance();
         return tile.asset;
+    }
+
+    private static void evictExcessTiles() {
+        while (TILES.size() > MAX_CACHED_TILES) {
+            var it = TILES.entrySet().iterator();
+            if (!it.hasNext()) break;
+            var eldest = it.next();
+            it.remove();
+            eldest.getValue().close();
+        }
+    }
+
+    public static void resetWorn() {
+        var it = TILES.entrySet().iterator();
+        while (it.hasNext()) {
+            var entry = it.next();
+            if (entry.getKey().startsWith(WORN)) {
+                it.remove();
+                entry.getValue().close();
+            }
+        }
+        FAILED.removeIf(k -> k.startsWith(WORN));
     }
 
     static void prepareBundled() {

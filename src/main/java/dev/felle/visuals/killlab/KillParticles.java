@@ -23,6 +23,9 @@ public final class KillParticles {
     private GroundPatch nextGround;
     final float[] axisX, axisY, axisZ;
     private int next;
+    // The next update must include delayed particles and emitters that have not produced a particle yet.
+    private boolean pending;
+    public boolean hasWork() { return pending; }
 
     // Continuous emitters (wisps, embers, glitch) run for a while after the death.
     private static final int EMITTERS = 48;
@@ -49,6 +52,10 @@ public final class KillParticles {
     }
 
     public void clear() {
+        pending = false;
+        nextGround = null;
+        java.util.Arrays.fill(ground, null);
+        java.util.Arrays.fill(emitPreset, null);
         java.util.Arrays.fill(life, 0f);
         java.util.Arrays.fill(age, 1f);
         java.util.Arrays.fill(emitLeft, 0f);
@@ -67,6 +74,7 @@ public final class KillParticles {
     public void play(KillPreset preset, double px, double py, double pz, float width, float height) {
         start(preset.effectA, preset, px, py, pz, width, height);
         if (preset.effectB != preset.effectA) start(preset.effectB, preset, px, py, pz, width, height);
+        nextGround = null;
     }
 
     private void start(DeathEffect effect, KillPreset p, double px, double py, double pz, float w, float h) {
@@ -74,6 +82,7 @@ public final class KillParticles {
         switch (effect) {
             case NONE -> {}
             case SOUL_WISPS, EMBERS, GLITCH -> {
+                pending = true;
                 int e = emitNext;
                 emitNext = (emitNext + 1) % EMITTERS;
                 emitEffect[e] = effect; emitPreset[e] = p;
@@ -209,9 +218,12 @@ public final class KillParticles {
     }
 
     public void update(float dt) {
+        if (!pending) return;
+        pending = false;
         for (int e = 0; e < EMITTERS; e++) {
             if (emitLeft[e] <= 0f) continue;
             emitLeft[e] -= dt;
+            if (emitLeft[e] > 0f) pending = true;
             KillPreset p = emitPreset[e];
             float rate = (emitEffect[e] == DeathEffect.SOUL_WISPS ? 38f : emitEffect[e] == DeathEffect.EMBERS ? 95f : 120f) * p.amount * p.speed;
             emitCarry[e] += rate * dt;
@@ -219,10 +231,16 @@ public final class KillParticles {
                 emitCarry[e] -= 1f;
                 emit(e, p);
             }
+            if (emitLeft[e] <= 0f) emitPreset[e] = null;
         }
         for (int i = 0; i < capacity; i++) {
             if (age[i] >= life[i]) continue;
             age[i] += dt;
+            if (age[i] >= life[i]) {
+                ground[i] = null;
+                continue;
+            }
+            pending = true;
             if (age[i] < 0f) continue;
             float damping = (float) Math.exp(-drag[i] * dt);
             vx[i] *= damping; vy[i] = vy[i] * damping - gravity[i] * dt; vz[i] *= damping;
@@ -262,6 +280,7 @@ public final class KillParticles {
     }
 
     private int add(int kind, double px, double py, double pz, float velX, float velY, float velZ, float s, float l, int argb) {
+        pending = true;
         int i = next;
         next = (next + 1) % capacity;
         shape[i] = kind; x[i] = px; y[i] = py; z[i] = pz; vx[i] = velX; vy[i] = velY; vz[i] = velZ;

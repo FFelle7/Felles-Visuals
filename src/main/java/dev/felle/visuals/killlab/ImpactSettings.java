@@ -2,12 +2,18 @@ package dev.felle.visuals.killlab;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import java.nio.file.Files;
+import com.google.gson.JsonParseException;
+import com.google.gson.JsonParser;
+import dev.felle.visuals.SettingsFiles;
+import java.io.IOException;
 import java.nio.file.Path;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import net.fabricmc.loader.api.FabricLoader;
 
 /** What a hit looks like; saved to config/fellesvisuals/impacts.json. Only you see it. */
 public final class ImpactSettings {
+    private static final Logger LOGGER = Logger.getLogger("FellesVisuals");
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     public boolean enabled = true;
@@ -30,18 +36,52 @@ public final class ImpactSettings {
 
     static ImpactSettings load() {
         try {
-            Path path = path();
-            if (Files.exists(path)) {
-                ImpactSettings loaded = GSON.fromJson(Files.readString(path), ImpactSettings.class);
-                if (loaded != null) { loaded.normalize(); return loaded; }
-            }
-        } catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not read impact settings", e); }
-        return new ImpactSettings();
+            return load(path());
+        } catch (RuntimeException error) {
+            LOGGER.log(Level.WARNING, "Could not locate impact settings", error);
+            return new ImpactSettings();
+        }
+    }
+
+    static ImpactSettings load(Path file) {
+        try {
+            ImpactSettings loaded = SettingsFiles.read(file, text -> {
+                var root = JsonParser.parseString(text).getAsJsonObject();
+                for (var entry : root.entrySet()) {
+                    boolean valid = switch (entry.getKey()) {
+                        case "enabled", "bodyWave", "groundRipple", "sparks", "arcs",
+                                "hideVanillaParticles", "onlyMyHits" -> KillLabSettings.flag(entry.getValue());
+                        case "strength" -> KillLabSettings.finite(entry.getValue());
+                        case "color" -> KillLabSettings.color(entry.getValue());
+                        default -> true;
+                    };
+                    if (!valid) throw new JsonParseException("Invalid impact setting " + entry.getKey());
+                }
+                return GSON.fromJson(root, ImpactSettings.class);
+            });
+            if (loaded == null) return new ImpactSettings();
+            loaded.normalize();
+            return loaded;
+        } catch (IOException | RuntimeException error) {
+            LOGGER.log(Level.WARNING, "Could not read impact settings: " + file, error);
+            return new ImpactSettings();
+        }
     }
 
     public void save() {
-        normalize();
-        try { Path path = path(); Files.createDirectories(path.getParent()); Files.writeString(path, GSON.toJson(this)); }
-        catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not save impact settings", e); }
+        try {
+            save(path());
+        } catch (RuntimeException error) {
+            LOGGER.log(Level.WARNING, "Could not locate impact settings", error);
+        }
+    }
+
+    void save(Path file) {
+        try {
+            normalize();
+            SettingsFiles.write(file, GSON.toJson(this));
+        } catch (IOException | RuntimeException error) {
+            LOGGER.log(Level.WARNING, "Could not save impact settings: " + file, error);
+        }
     }
 }

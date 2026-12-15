@@ -35,10 +35,13 @@ public final class HudEditorScreen extends Screen {
 
     private final Screen parent;
     private final List<Button> buttons = new ArrayList<>();
+    private final List<Button> hideButtons = new ArrayList<>();
     /** The toolbar and the open panel: a click on their background belongs to them, not to what is underneath. */
     private final List<Button> surfaces = new ArrayList<>();
     private Panel panel = Panel.NONE;
     private HudProfile.Widget selected;
+    private int selectedSlot = -1;
+    private double resizeSteps;
     private boolean dragging;
     private float grabX, grabY, guideX = Float.NaN, guideY = Float.NaN;
     private EditBox box;
@@ -59,7 +62,17 @@ public final class HudEditorScreen extends Screen {
     @Override protected void init() {
         box = null;
         boxPurpose = "";
+        buttons.clear();
+        hideButtons.clear();
+        surfaces.clear();
         refreshAll();
+    }
+
+    @Override public void removed() {
+        selectedSlot = selected == null ? -1 : profile().widgets.indexOf(selected);
+        dragging = false;
+        resizeSteps = 0;
+        guideX = guideY = Float.NaN;
     }
 
     private void refreshAll() {
@@ -113,7 +126,17 @@ public final class HudEditorScreen extends Screen {
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
+        // Undo in the style editor replaces the profile, including its widget instances.
+        if (selectedSlot >= 0) {
+            if (!profile().widgets.contains(selected)) {
+                selected = selectedSlot < profile().widgets.size() ? profile().widgets.get(selectedSlot) : null;
+                dropBox();
+                refreshAll();
+            }
+            selectedSlot = -1;
+        }
         buttons.clear();
+        hideButtons.clear();
         surfaces.clear();
         g.fill(width / 2, 0, width / 2 + 1, height, 0x14FFFFFF);
         g.fill(0, height / 2, width, height / 2 + 1, 0x14FFFFFF);
@@ -129,10 +152,10 @@ public final class HudEditorScreen extends Screen {
             frame(g, r[0] - 1, r[1] - 1, r[2] + 2, r[3] + 2, edge);
             if (view.empty) g.text(font, widget.name, (int) r[0] + 3, (int) r[1] + 3, 0x80FFFFFF, true);
             if (isSelected || view == over) {
-                float bx = r[0] + r[2] - 4, by = r[1] - 5;
+                float bx = Math.clamp(r[0] + r[2] - 7, 0, width - 9), by = Math.max(0, r[1] - 2);
                 Glass.rect(g, bx, by, 9, 9, 4, 0xE0B03030);
                 g.text(font, "×", (int) bx + 2, (int) by, 0xFFFFFFFF, false);
-                buttons.add(new Button(bx, by, 9, 9, () -> { widget.visible = false; if (selected == widget) selected = null; changed(); }));
+                hideButtons.add(new Button(bx, by, 9, 9, () -> { widget.visible = false; if (selected == widget) selected = null; changed(); }));
             }
         }
         if (dragging && profile().snap && profile().gridSize > 0) {
@@ -149,10 +172,10 @@ public final class HudEditorScreen extends Screen {
             centred(g, HELP_KEYS, help + 11, 0xC0FFFFFF);
             if (MenuSettings.onLunar()) centred(g, LUNAR_NOTE, help - 12, 0x90FFD75F);
         }
-        if (System.currentTimeMillis() < messageUntil) centred(g, message, height - BAR - 40 + BAR + 3, 0xFF8AB4FF);
-        if (profile().widgets.isEmpty() && panel == Panel.NONE) {
+        if (System.currentTimeMillis() < messageUntil) centred(g, message, toolbarY() + BAR + 3, 0xFF8AB4FF);
+        if (panel == Panel.NONE && profile().widgets.stream().noneMatch(widget -> widget.visible)) {
             String hint = "No widgets yet. Add one, or load a preset under Profiles.";
-            g.text(font, hint, (width - font.width(hint)) / 2, height / 2 - 4, 0xFFFFFFFF, true);
+            centred(g, hint, height / 2 - 4, 0xFFFFFFFF);
         }
         panelContent(g, mouseX, mouseY);
         toolbar(g, mouseX, mouseY);
@@ -160,6 +183,7 @@ public final class HudEditorScreen extends Screen {
     }
 
     private void centred(GuiGraphicsExtractor g, String text, int y, int colour) {
+        if (font.width(text) > width - 8) text = font.plainSubstrByWidth(text, width - 8 - font.width("…")) + "…";
         g.text(font, text, (width - font.width(text)) / 2, y, colour, true);
     }
 
@@ -200,7 +224,7 @@ public final class HudEditorScreen extends Screen {
         for (float each : widths) total += each + 3;
         // Shrinks to the window, so a large GUI scale does not cut buttons off.
         float fit = Math.min(1, (width - 4) / total);
-        float w = total * fit, x = (width - w) / 2f, y = height - BAR - 40;
+        float w = total * fit, x = (width - w) / 2f, y = toolbarY();
         Glass.rect(g, x, y, w, BAR, 6, 0xE0141619);
         surfaces.add(new Button(x, y, w, BAR, () -> { }));
         float bx = x + 4 * fit;
@@ -235,20 +259,30 @@ public final class HudEditorScreen extends Screen {
         dropBox();
     }
 
+    private int panelHeight() {
+        return switch (panel) {
+            case NONE -> 0;
+            case ADD -> 14 + ROW * 12;
+            case PROPERTIES -> 14 + ROW * 8;
+            case PROFILES -> 14 + ROW * 11;
+            case COMBAT -> 14 + ROW * 10;
+            default -> 14 + ROW * 7;
+        };
+    }
+
+    private int toolbarY() {
+        // Keep four pixels clear above the panel and between it and the toolbar at high GUI scales.
+        return Math.max(height - BAR - 40, panelHeight() + 8);
+    }
+
     private void panelContent(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         if (panel == Panel.PROPERTIES && selected == null) panel = Panel.NONE;
         if (panel == Panel.NONE) {
             dropBox();
             return;
         }
-        float w = 300, h = switch (panel) {
-            case ADD -> 12 + ROW * 13;
-            case PROPERTIES -> 14 + ROW * 8;
-            case PROFILES -> 14 + ROW * 11;
-            case COMBAT -> 14 + ROW * 10;
-            default -> 14 + ROW * 7;
-        };
-        float x = (width - w) / 2f, y = Math.max(36, height - BAR - 44 - h);
+        float w = Math.min(300, width - 8), h = panelHeight();
+        float x = (width - w) / 2f, y = toolbarY() - 4 - h;
         surfaces.add(new Button(x, y, w, h, () -> { }));
         Glass.rect(g, x, y, w, h, 8, 0xF0141619);
         Glass.outline(g, x, y, w, h, 8, 0x40FFFFFF, 0x14FFFFFF);
@@ -289,7 +323,7 @@ public final class HudEditorScreen extends Screen {
     private void properties(GuiGraphicsExtractor g, float x, float y, float w, int mouseX, int mouseY) {
         HudProfile.Widget widget = selected;
         float half = (w - 4) / 2;
-        g.text(font, widget.name, (int) x, (int) y + 3, 0xFFFFFFFF, true);
+        g.text(font, font.plainSubstrByWidth(widget.name, (int) w - 100), (int) x, (int) y + 3, 0xFFFFFFFF, true);
         button(g, x + w - 96, y, 20, "−", false, mouseX, mouseY, () -> resize(widget, -0.1f));
         g.text(font, Math.round(widget.scale * 100) + "%", (int) (x + w - 68), (int) y + 3, 0xFFFFFFFF, false);
         button(g, x + w - 34, y, 20, "+", false, mouseX, mouseY, () -> resize(widget, 0.1f));
@@ -401,7 +435,13 @@ public final class HudEditorScreen extends Screen {
             button(g, x, y + i * ROW, w - 60, "Load " + name, false, mouseX, mouseY, () -> {
                 remember();
                 selected = null;
-                if (HudRuntime.load(name)) { changed(); profileName = name; say("Loaded " + name + " · Undo brings the old one back."); }
+                if (HudRuntime.load(name)) {
+                    changed();
+                    profileName = name;
+                    dropBox();
+                    deleting = "";
+                    say("Loaded " + name + " · Undo brings the old one back.");
+                }
             });
             button(g, x + w - 56, y + i * ROW, 56, name.equals(deleting) ? "Sure?" : "Delete", false, mouseX, mouseY, () -> {
                 if (!name.equals(deleting)) { deleting = name; return; }
@@ -518,6 +558,7 @@ public final class HudEditorScreen extends Screen {
 
     private void dropBox() {
         if (box == null) return;
+        if (getFocused() == box) setFocused(null);
         removeWidget(box);
         box = null;
         boxPurpose = "";
@@ -538,19 +579,34 @@ public final class HudEditorScreen extends Screen {
         changed();
     }
 
-    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        double mx = event.x(), my = event.y();
-        if (box != null && box.isMouseOver(mx, my)) return super.mouseClicked(event, doubleClick);
-        if (box != null) box.setFocused(false);
-        setFocused(null);
-        for (int i = buttons.size() - 1; i >= 0; i--) {
-            Button button = buttons.get(i);
+    private boolean overPanel(double mx, double my) {
+        for (Button surface : surfaces) if (surface.contains(mx, my)) return true;
+        return false;
+    }
+
+    private static boolean press(List<Button> targets, double mx, double my) {
+        for (int i = targets.size() - 1; i >= 0; i--) {
+            Button button = targets.get(i);
             if (button.contains(mx, my)) {
                 button.action().run();
                 return true;
             }
         }
-        for (Button surface : surfaces) if (surface.contains(mx, my)) return true;
+        return false;
+    }
+
+    @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        double mx = event.x(), my = event.y();
+        boolean left = event.button() == InputConstants.MOUSE_BUTTON_LEFT;
+        if (!left && (dragging || event.button() != InputConstants.MOUSE_BUTTON_RIGHT)) return false;
+        if (dragging) finishDrag();
+        resizeSteps = 0;
+        if (box != null && box.isMouseOver(mx, my)) return super.mouseClicked(event, doubleClick);
+        if (box != null) box.setFocused(false);
+        setFocused(null);
+        if (left && press(buttons, mx, my)) return true;
+        if (overPanel(mx, my)) return true;
+        if (left && press(hideButtons, mx, my)) return true;
         HudWidgetView hit = hovered(mx, my);
         if (hit == null) {
             // Clicking outside closes what is open.
@@ -576,8 +632,9 @@ public final class HudEditorScreen extends Screen {
     }
 
     @Override public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
         HudWidgetView view = dragging && selected != null ? view(selected) : null;
-        if (view == null) return super.mouseDragged(event, dx, dy);
+        if (view == null || selected.locked) return super.mouseDragged(event, dx, dy);
         float[] r = rect(view);
         float x = (float) event.x() - grabX, y = (float) event.y() - grabY;
         guideX = guideY = Float.NaN;
@@ -616,21 +673,35 @@ public final class HudEditorScreen extends Screen {
         widget.y = HudLayout.offset(height, h, widget.anchor.fy, y);
     }
 
+    private void finishDrag() {
+        dragging = false;
+        guideX = guideY = Float.NaN;
+        HudRuntime.save();
+    }
+
     @Override public boolean mouseReleased(MouseButtonEvent event) {
-        if (dragging) {
-            dragging = false;
-            guideX = guideY = Float.NaN;
-            HudRuntime.save();
+        if (dragging && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            finishDrag();
             return true;
         }
         return super.mouseReleased(event);
     }
 
     @Override public boolean mouseScrolled(double mx, double my, double scrollX, double scrollY) {
+        if (scrollY == 0) return super.mouseScrolled(mx, my, scrollX, scrollY);
+        if (dragging || overPanel(mx, my)) return true;
         HudWidgetView hit = hovered(mx, my);
         if (hit == null || hit.widget.locked) return super.mouseScrolled(mx, my, scrollX, scrollY);
-        selected = hit.widget;
-        resize(hit.widget, (float) Math.signum(scrollY) * 0.05f);
+        if (selected != hit.widget) {
+            if (panel == Panel.PROPERTIES) dropBox();
+            selected = hit.widget;
+            resizeSteps = 0;
+        }
+        // Trackpads send fractional ticks and fast wheels may combine multiple ticks.
+        resizeSteps += scrollY;
+        int ticks = (int) resizeSteps;
+        resizeSteps -= ticks;
+        if (ticks != 0) resize(hit.widget, ticks * 0.05f);
         return true;
     }
 
@@ -639,6 +710,7 @@ public final class HudEditorScreen extends Screen {
         if (event.isEscape()) {
             if (panel != Panel.NONE) {
                 panel = Panel.NONE;
+                deleting = "";
                 dropBox();
             } else {
                 onClose();

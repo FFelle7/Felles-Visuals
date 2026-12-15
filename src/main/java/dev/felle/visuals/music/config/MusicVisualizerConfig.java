@@ -4,12 +4,9 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import dev.felle.visuals.SettingsFiles;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
@@ -145,11 +142,9 @@ public final class MusicVisualizerConfig {
 
     public static MusicVisualizerConfig load(Path file) {
         MusicVisualizerConfig result = new MusicVisualizerConfig();
-        if (!Files.exists(file)) return result;
-        try (var reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
-            JsonElement root = JsonParser.parseReader(reader);
-            if (!root.isJsonObject()) throw new IllegalArgumentException("Expected a settings object");
-            JsonObject json = root.getAsJsonObject();
+        try {
+            JsonObject json = SettingsFiles.readObject(file);
+            if (json == null) return result;
             read(json, "enabled", value -> result.enabled = bool(value));
             read(json, "source", value -> result.source = MusicSourcePreference.valueOf(value.getAsString()));
             read(json, "showLyrics", value -> result.showLyrics = bool(value));
@@ -180,7 +175,7 @@ public final class MusicVisualizerConfig {
             read(json, "reduceMotion", value -> result.reduceMotion = bool(value));
             result.normalize();
         } catch (IOException | RuntimeException error) {
-            LOGGER.log(Level.WARNING, "Could not read FellesVisuals music settings; using defaults: " + file, error);
+            LOGGER.warning("Could not read music settings (" + error.getClass().getSimpleName() + "). Using defaults.");
             return new MusicVisualizerConfig();
         }
         return result;
@@ -199,15 +194,8 @@ public final class MusicVisualizerConfig {
 
     public void save(Path file) {
         normalize();
-        Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
         try {
-            Path parent = file.toAbsolutePath().getParent();
-            if (parent != null) Files.createDirectories(parent);
-            Files.writeString(temporary, GSON.toJson(this) + System.lineSeparator(), StandardCharsets.UTF_8);
-            try { Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
-            catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-            }
+            SettingsFiles.write(file, GSON.toJson(this) + System.lineSeparator());
         } catch (IOException error) {
             LOGGER.log(Level.WARNING, "Could not save FellesVisuals music settings: " + file, error);
         }

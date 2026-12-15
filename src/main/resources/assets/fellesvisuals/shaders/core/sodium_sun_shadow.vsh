@@ -24,6 +24,9 @@ void main() {
     _vert_init();
     uvec3 section = (uvec3(_draw_id) >> uvec3(5,0,2)) & uvec3(7,3,7);
     vec3 pos = _vert_position + u_RegionOffset + vec3(section) * 16.0;
+#ifdef FELLES_CAMERA_OFFSET
+    pos -= u_CameraOffset;
+#endif
     shadowPosition = (ShadowProjection * vec4(pos,1.0)).xyz;
 #ifdef SHADOW_CASTER
     gl_Position = vec4(shadowPosition,1.0);

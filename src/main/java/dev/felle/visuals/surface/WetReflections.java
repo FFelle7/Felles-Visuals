@@ -43,13 +43,13 @@ public final class WetReflections {
     private static final RenderPipeline COMPOSITE = pipeline("wet_reflection_composite", new ColorTargetState(BlendFunction.TRANSLUCENT), true);
     /** One object per pass: the uniform storage skips a write when it is handed the same object twice. */
     private static final Data TRACE_DATA = new Data(), COMPOSITE_DATA = new Data();
+    private static final Data[] PASSES = {TRACE_DATA, COMPOSITE_DATA};
     private static final ByteBuffer GRID_BYTES = ByteBuffer.allocateDirect(SurfaceMemory.gridSide() * SurfaceMemory.gridSide() * 4);
     private static DynamicGpuDataStorage<Data> uniforms;
     private static GpuTexture half, grid;
     private static GpuTextureView halfView, gridView;
     private static int width, height;
     private static long uploadedVersion = -1;
-    private static boolean failed;
 
     private WetReflections() {}
 
@@ -72,7 +72,11 @@ public final class WetReflections {
 
     public static void render(LevelRenderContext context) {
         var s = FellesVisualsClient.settings();
-        if (failed || !s.wetReflections || !s.surfaceMemory || s.wetReflectionStrength <= 0f || SurfaceMemory.wetness() < 0.015f) return;
+        if (!s.wetReflections || !s.surfaceMemory || s.wetReflectionStrength <= 0f || SurfaceMemory.wetness() <= 0f) {
+            if (half != null) release();
+            return;
+        }
+        if (SurfaceMemory.wetness() < 0.015f) return;
         var camera = context.levelState().cameraRenderState;
         Matrix4f projection = PremiumSkyRenderer.arenaProjectionCopy();
         var target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
@@ -91,10 +95,11 @@ public final class WetReflections {
             }
             Matrix4f viewProjection = projection.mul(camera.viewRotationMatrix);
             float rain = Minecraft.getInstance().level == null ? 0f : Minecraft.getInstance().level.getRainLevel(1f);
-            float time = (System.nanoTime() % 1_000_000_000_000L) / 1e9f;
-            for (Data data : new Data[] {TRACE_DATA, COMPOSITE_DATA}) {
+            float time = (float) dev.felle.visuals.WorldEffectClock.seconds();
+            TRACE_DATA.inverse.set(viewProjection).invert();
+            COMPOSITE_DATA.inverse.set(TRACE_DATA.inverse);
+            for (Data data : PASSES) {
                 data.viewProjection.set(viewProjection);
-                data.inverse.set(viewProjection).invert();
                 data.gridX = (float) (camera.pos.x - SurfaceMemory.gridMinX());
                 data.gridY = (float) (camera.pos.y - SurfaceMemory.gridBaseY());
                 data.gridZ = (float) (camera.pos.z - SurfaceMemory.gridMinZ());
@@ -109,10 +114,6 @@ public final class WetReflections {
             COMPOSITE_DATA.outWidth = width; COMPOSITE_DATA.outHeight = height;
             draw(encoder, RenderSystem.getCompiledPipeline(TRACE), TRACE_DATA, target.getColorTextureView(), target.getDepthTextureView(), gridView, halfView);
             draw(encoder, RenderSystem.getCompiledPipeline(COMPOSITE), COMPOSITE_DATA, halfView, target.getDepthTextureView(), halfView, target.getColorTextureView());
-        } catch (RuntimeException error) {
-            failed = true;
-            release();
-            org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").error("Wet ground reflections disabled after an error", error);
         } finally {
             if (uniforms != null) uniforms.endFrame();
         }
@@ -155,7 +156,10 @@ public final class WetReflections {
     }
 
     /** Resource reload retries after a failure. */
-    public static void reset() { failed = false; release(); }
+    public static void reset() {
+        release();
+        if (uniforms != null) { uniforms.close(); uniforms = null; }
+    }
 
     private static final class Data implements DynamicGpuDataStorage.DynamicGpuData {
         final Matrix4f viewProjection = new Matrix4f(), inverse = new Matrix4f();

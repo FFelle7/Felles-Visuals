@@ -34,6 +34,11 @@ public final class HudStyleScreen extends LabShell<String> {
         this.index = index;
     }
 
+    @Override protected void init() {
+        super.init();
+        HudRuntime.preparePreview(minecraft);
+    }
+
     private HudProfile hud() { return HudRuntime.profile(); }
 
     private HudProfile.Widget widget() {
@@ -265,7 +270,6 @@ public final class HudStyleScreen extends LabShell<String> {
             preview.clear();
             for (HudProfile.Widget widget : shown) preview.add(new HudWidgetView(widget));
         }
-        HudData.INSTANCE.tick(minecraft);
         float y = st.y() + 14;
         if (only != null) y = st.y() + st.h() / 2;
         g.enableScissor(Math.round(st.x()), Math.round(st.y()), Math.round(st.x() + st.w()), Math.round(st.y() + st.h()));

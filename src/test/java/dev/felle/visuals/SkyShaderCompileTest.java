@@ -33,9 +33,15 @@ public final class SkyShaderCompileTest {
                 Path fragment = SHADERS.resolve("premium_sky.fsh");
                 compile(compiler, options, vertex.toString(), Files.readString(vertex), Shaderc.shaderc_vertex_shader, true);
                 String skySource = Files.readString(fragment);
+                checkStarPattern(skySource, 4);
+                checkStarPattern(skySource, 8);
                 compile(compiler, options, fragment.toString(), skySource, Shaderc.shaderc_fragment_shader, true);
                 compile(compiler, options, fragment + " ENVIRONMENT_MAP",
                     skySource.replace("#version 330", "#version 330\n#define ENVIRONMENT_MAP"), Shaderc.shaderc_fragment_shader, true);
+                compile(compiler, options, fragment + " shared projection",
+                    skySource.replace("#version 330", "#version 330\n#define SHARED_PROJECTION"), Shaderc.shaderc_fragment_shader, true);
+                compile(compiler, options, fragment + " shared projection cached",
+                    skySource.replace("#version 330", "#version 330\n#define SHARED_PROJECTION\n#define CLOUD_CACHE_READ"), Shaderc.shaderc_fragment_shader, true);
                 compile(compiler, options, fragment + " PLANAR_REFLECTION",
                     skySource.replace("#version 330", "#version 330\n#define PLANAR_REFLECTION"), Shaderc.shaderc_fragment_shader, true);
                 compile(compiler, options, fragment + " CLOUD_CACHE_WRITE",
@@ -105,6 +111,28 @@ public final class SkyShaderCompileTest {
             Shaderc.shaderc_compiler_release(compiler);
         }
         System.out.println("Sky shader compile tests passed (GLSL/SPIR-V parsing; no GPU pipeline validation)");
+    }
+
+    /** Every subpixel row and column should be used once, with the centroid on the pixel centre. */
+    private static void checkStarPattern(String source, int taps) {
+        int start = source.indexOf("const vec2 RGSS" + taps + "[");
+        if (start < 0) throw new AssertionError("Missing " + taps + "-tap star pattern");
+        var points = Pattern.compile("vec2\\(\\s*([-0-9.]+)\\s*,\\s*([-0-9.]+)\\s*\\)")
+            .matcher(source.substring(start, source.indexOf(");", start)));
+        int rows = 0, columns = 0, count = 0;
+        double sumX = 0, sumY = 0;
+        while (points.find()) {
+            double x = Double.parseDouble(points.group(1)), y = Double.parseDouble(points.group(2));
+            if (Math.abs(x) >= 0.5 || Math.abs(y) >= 0.5) throw new AssertionError("Tap outside pixel");
+            rows |= 1 << (int) ((0.5 + y) * taps);
+            columns |= 1 << (int) ((0.5 + x) * taps);
+            sumX += x;
+            sumY += y;
+            count++;
+        }
+        if (count != taps || Integer.bitCount(rows) != taps || Integer.bitCount(columns) != taps
+                || Math.abs(sumX) > 1e-6 || Math.abs(sumY) > 1e-6)
+            throw new AssertionError("Uneven " + taps + "-tap star pattern");
     }
 
     /** Resolve real engine include resources from the Minecraft runtime classpath, not test stubs. */

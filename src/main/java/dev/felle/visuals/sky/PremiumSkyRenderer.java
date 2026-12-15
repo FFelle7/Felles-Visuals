@@ -39,25 +39,46 @@ public final class PremiumSkyRenderer {
     /** The reflection texture includes a border for wave-normal distortion at screen edges. */
     public static final float REFLECTION_OVERSCAN = 1.4f;
 
+    // The style is already the fourth component of the per-draw Clock uniform.
+    // Projection is draw data. Preserve per-style full-screen shader specialization so
+    // high-sample skies never carry branches for the other styles. Only the periodically
+    // refreshed hemisphere pass shares a shader. Keep an escape hatch for replacement packs.
+    private static final boolean SPECIALIZE = Boolean.getBoolean("fellesvisuals.specializeSkyShaders");
+
     /** Each sky compiles only the features used by its render pass. */
     private enum SkyPass {
         DIRECT, CACHED, LAYER, REFLECTION, CACHED_REFLECTION;
 
         private final EnumMap<SkyStyle, RenderPipeline> pipelines = new EnumMap<>(SkyStyle.class);
 
+        private RenderPipeline shared;
+
+        private RenderPipeline pipeline(SkyStyle style) {
+            if (!SPECIALIZE) {
+                if (this == REFLECTION) return DIRECT.pipeline(style);
+                if (this == CACHED_REFLECTION) return CACHED.pipeline(style);
+                if (this == LAYER) {
+                    if (shared == null) shared = create(null);
+                    return shared;
+                }
+            }
+            return pipelines.computeIfAbsent(style, this::create);
+        }
+
         CompiledRenderPipeline compiled(SkyStyle style) {
-            return RenderSystem.getCompiledPipeline(pipelines.computeIfAbsent(style, this::create));
+            return RenderSystem.getCompiledPipeline(pipeline(style));
         }
 
         private RenderPipeline create(SkyStyle style) {
             var shader = Identifier.fromNamespaceAndPath("fellesvisuals", "core/premium_sky");
             var layout = BindGroupLayout.builder().withUniform("SkyData", UniformType.UNIFORM_BUFFER);
             var builder = RenderPipeline.builder()
-                .withLocation(Identifier.fromNamespaceAndPath("fellesvisuals", "pipeline/sky_" + ordinal() + "_" + style.ordinal()))
+                .withLocation(Identifier.fromNamespaceAndPath("fellesvisuals", "pipeline/sky_" + ordinal() + "_" + (style == null ? "shared" : style.ordinal())))
                 .withVertexShader(shader).withFragmentShader(shader)
-                .withShaderDefine("SKY_STYLE", style.ordinal())
                 .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                 .withDepthStencilState(Optional.empty()).withCull(false);
+            if (style != null) builder.withShaderDefine("SKY_STYLE", style.ordinal());
+            if (!SPECIALIZE && this != LAYER) builder.withShaderDefine("SHARED_PROJECTION");
             if (this == CACHED || this == CACHED_REFLECTION) {
                 builder.withShaderDefine("CLOUD_CACHE_READ");
                 layout.withUniform("CloudCache", UniformType.COMBINED_IMAGE_SAMPLER);
@@ -85,17 +106,28 @@ public final class PremiumSkyRenderer {
 
     /** Register the same pipeline objects used for drawing with the initial and subsequent resource loads. */
     public static void registerPipelines() {
-        for (SkyStyle style : SkyStyle.choices()) {
-            for (SkyPass pass : SkyPass.values()) {
+        boolean eager = Boolean.getBoolean("fellesvisuals.eagerPipelines");
+        var s = FellesVisualsClient.settings();
+        if (!eager && !s.enabled) return;
+        var styles = eager ? SkyStyle.choices() : java.util.List.of(s.style != null ? s.style : SkyStyle.AZURE);
+        for (SkyPass pass : SkyPass.values()) {
+            if (!SPECIALIZE) {
+                if (pass == SkyPass.REFLECTION || pass == SkyPass.CACHED_REFLECTION) continue;
+                if (pass == SkyPass.LAYER) {
+                    RenderPipelines.registerOptional(pass.pipeline(null));
+                    continue;
+                }
+            }
+            for (SkyStyle style : styles) {
                 if (pass != SkyPass.DIRECT && pass != SkyPass.REFLECTION && !style.usesSkyLayer(1f)) continue;
-                RenderPipelines.registerOptional(pass.pipelines.computeIfAbsent(style, pass::create));
+                RenderPipelines.registerOptional(pass.pipeline(style));
             }
         }
         RenderPipelines.registerOptional(RESOLVE_PIPELINE);
     }
 
     // mat4 plus thirteen vec4s, all naturally aligned for std140.
-    private static final int UNIFORM_BYTES = 64 + 13 * 16;
+    private static final int UNIFORM_BYTES = 64 + 14 * 16;
     private static DynamicGpuDataStorage<SkyData> uniforms;
     /** The hub's sky previews draw with slots of their own, never the world sky's. */
     private static DynamicGpuDataStorage<SkyData> thumbnailUniforms;
@@ -124,7 +156,21 @@ public final class PremiumSkyRenderer {
     private static final float RAINBOW_SECONDS = 90f, RAINBOW_FADE_SECONDS = 20f;
     private static float rainbowSeconds;
 
+    /** Between levels no prepared floor draw needs the old level's reflected sky. */
+    public static void resetLevel() {
+        CLOUD_CACHE.close();
+        lastAnimationNanos = 0;
+        rainbowSeconds = 0f;
+        activeThisFrame = environmentRequested = environmentContainsSky = environmentActiveThisFrame = false;
+        hasArenaProjection = false;
+        if (arenaSkyTexture != null) {
+            Minecraft.getInstance().getTextureManager().release(ARENA_SKY_TEXTURE);
+            arenaSkyTexture = null;
+        }
+    }
+
     public static void beginFrame() {
+        if (CLOUD_CACHE.ready() && (failed || !FellesVisualsClient.settings().enabled)) CLOUD_CACHE.close();
         activeThisFrame = false;
         environmentActiveThisFrame = false;
         hasArenaProjection = false;
@@ -276,8 +322,9 @@ public final class PremiumSkyRenderer {
         var state = client.gameRenderer.gameRenderState().levelRenderState;
         var camera = state.cameraRenderState;
         if (camera.fogType != FogType.NONE) return false;
-        var inverse = SkyViewProjection.inverse(camera);
         var target = client.gameRenderer.mainRenderTarget();
+        if (target.width < 1 || target.height < 1) return false;
+        var inverse = SkyViewProjection.inverse(camera);
         try {
             // Obtain the compiled shader before cancelling vanilla: a broken resource pack can fall back.
             if (uniforms == null) {
@@ -321,7 +368,7 @@ public final class PremiumSkyRenderer {
                 effectiveWidth, effectiveHeight, effectiveScale, skyColor, settings.auroraColor.ordinal(), moonAngle, sky.moonPhase.index(), starAngle,
                 settings.showMoon ? 1f : 0f, new Vector4f(camera.fogData.color).setComponent(3, tint[1]), weather, lightning, atmos, ambient, starsData, meteorsData,
                 new Vector4f(dev.felle.visuals.weather.WeatherController.snowfall(), dev.felle.visuals.weather.WeatherController.windDirX(),
-                    dev.felle.visuals.weather.WeatherController.windDirZ(), dev.felle.visuals.weather.WeatherController.blizzard()));
+                    dev.felle.visuals.weather.WeatherController.windDirZ(), dev.felle.visuals.weather.WeatherController.blizzard()), false);
             var encoder = RenderSystem.getDevice().createCommandEncoder();
             CompiledRenderPipeline mainPipeline;
             CloudCache clouds = null;
@@ -455,7 +502,7 @@ public final class PremiumSkyRenderer {
                 new Vector4f(0f, settings.stormCloudDepth, 0f, 0f),
                 new Vector4f(settings.starDensity, settings.starBrightness, settings.starColor, settings.starTwinkle),
                 new Vector4f(settings.meteorFrequency, settings.meteorLength, settings.meteorSpeed, settings.meteorColor),
-                new Vector4f());
+                new Vector4f(), false);
             drawSky(storage, RenderSystem.getDevice().createCommandEncoder(), pipeline, output, null, data);
             storage.endFrame();
             return true;
@@ -518,15 +565,15 @@ public final class PremiumSkyRenderer {
     record SkyData(Matrix4f inverse, float time, float sunAngle, float rain, float style,
                            float brightness, float coverage, float detail, float steps, float stars,
                            float width, float height, float resolutionScale, Vector3f skyColor, float auroraPalette, float moonAngle, float moonPhase,
-                           float starAngle, float moonVisible, Vector4f fogColor, Vector4f weather, Vector4f lightning, Vector4f atmos, Vector4f ambient, Vector4f starsData, Vector4f meteorsData, Vector4f deck)
+                           float starAngle, float moonVisible, Vector4f fogColor, Vector4f weather, Vector4f lightning, Vector4f atmos, Vector4f ambient, Vector4f starsData, Vector4f meteorsData, Vector4f deck, boolean reflected)
         implements DynamicGpuDataStorage.DynamicGpuData {
         private SkyData withResolution(float width, float height) {
             return new SkyData(inverse, time, sunAngle, rain, style, brightness, coverage, detail, steps, stars,
-                width, height, 1f, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck);
+                width, height, 1f, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck, reflected);
         }
         private SkyData withProjectionAndResolution(Matrix4f projectionInverse, float width, float height, float sampleScale) {
             return new SkyData(projectionInverse, time, sunAngle, rain, style, brightness, coverage, detail, steps, stars,
-                width, height, sampleScale, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck);
+                width, height, sampleScale, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck, true);
         }
         @Override public void write(ByteBuffer buffer) {
             Std140Builder.intoBuffer(buffer).putMat4f(inverse)
@@ -542,7 +589,8 @@ public final class PremiumSkyRenderer {
                 .putVec4(ambient)
                 .putVec4(starsData)
                 .putVec4(meteorsData)
-                .putVec4(deck);
+                .putVec4(deck)
+                .putVec4(reflected ? 1f : 0f, 0f, 0f, 0f);
         }
     }
 }

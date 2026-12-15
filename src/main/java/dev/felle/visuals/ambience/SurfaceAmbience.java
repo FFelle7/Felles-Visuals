@@ -32,6 +32,10 @@ public final class SurfaceAmbience {
 
     private SurfaceAmbience() {}
 
+    static void resetLevel() {
+        desert = swamp = cherry = polar = day = snow = winterNight = 0f;
+    }
+
     /** Cherry grove presence, 0..1. */
     public static float cherry() { return cherry; }
 

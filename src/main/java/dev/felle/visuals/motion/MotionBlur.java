@@ -4,7 +4,8 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import dev.felle.visuals.ambience.AmbiencePost;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import dev.felle.visuals.SettingsFiles;
+import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
@@ -128,8 +129,8 @@ public final class MotionBlur {
     public static final Config CONFIG = load();
     private static float lastYaw, lastPitch, smoothedTurn, smoothedYawRate, smoothedPitchRate, smoothedRadial;
     private static double lastX, lastY, lastZ;
-    private static Object lastLevel, lastView;
-    private static Engine lastEngine;
+    private static Object lastLevel;
+    private static final FrameSource source = new FrameSource();
     private static boolean tracked;
 
     private MotionBlur() {}
@@ -138,19 +139,29 @@ public final class MotionBlur {
     private static Path path() { return FabricLoader.getInstance().getConfigDir().resolve("fellesvisuals-motion.json"); }
 
     private static Config load() {
-        try {
-            Path path = path();
-            if (Files.exists(path)) {
-                Config c = GSON.fromJson(Files.readString(path), Config.class);
-                if (c != null) { c.normalize(); return c; }
-            }
-        } catch (Exception e) { org.slf4j.LoggerFactory.getLogger("FellesVisuals").warn("Could not load motion blur settings", e); }
+        // The standalone curve tests have no game or configuration directory.
+        if (!FabricLoader.getInstance().isModLoaded("minecraft")) return new Config();
+        try { return read(path()); }
+        catch (IOException | RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger("FellesVisuals").warn("Could not load motion blur settings ({})", e.getClass().getSimpleName());
+        }
         return new Config();
     }
 
+    static Config read(Path file) throws IOException {
+        Config c = SettingsFiles.read(file, text -> GSON.fromJson(text, Config.class));
+        if (c == null) return new Config();
+        c.normalize();
+        return c;
+    }
+
+    static void write(Path file, Config c) throws IOException {
+        c.normalize();
+        SettingsFiles.write(file, GSON.toJson(c));
+    }
+
     public static void save() {
-        CONFIG.normalize();
-        try { Path path = path(); Files.createDirectories(path.getParent()); Files.writeString(path, GSON.toJson(CONFIG)); }
+        try { write(path(), CONFIG); }
         catch (Exception e) { org.slf4j.LoggerFactory.getLogger("FellesVisuals").warn("Could not save motion blur settings", e); }
     }
 
@@ -236,6 +247,35 @@ public final class MotionBlur {
         return Math.abs(wrap(deltaYaw)) > 75 || Math.abs(deltaPitch) > 65;
     }
 
+    /** Never reproject a different camera or aspect ratio into the next frame.
+     * Keep only the entity id so the tracker cannot retain a previous level through its camera. */
+    static final class FrameSource {
+        private Object view;
+        private Engine engine;
+        private int entity, width, height;
+
+        boolean changed(Object view, Engine engine, int entity, int width, int height) {
+            boolean changed = view != this.view || engine != this.engine || entity != this.entity
+                || width != this.width || height != this.height;
+            this.view = view;
+            this.engine = engine;
+            this.entity = entity;
+            this.width = width;
+            this.height = height;
+            return changed;
+        }
+    }
+
+    public static boolean usesHistory(Config c) { return c.enabled && c.engine != Engine.DIRECTIONAL; }
+
+    public static boolean usesReprojection(Config c) { return c.enabled && c.engine != Engine.TEMPORAL; }
+
+    public static void reset() {
+        tracked = false;
+        lastLevel = null;
+        smoothedTurn = smoothedYawRate = smoothedPitchRate = smoothedRadial = 0;
+    }
+
     public static void update(AmbiencePost.Look look, float dt) {
         var client = Minecraft.getInstance();
         Config c = CONFIG;
@@ -250,9 +290,7 @@ public final class MotionBlur {
         look.softness = c.softness;
         var player = client.player;
         if (!c.enabled || player == null || client.level == null || dt <= 0 || dt >= 0.1f) {
-            tracked = false;
-            lastLevel = lastView = null;
-            smoothedTurn = smoothedYawRate = smoothedPitchRate = smoothedRadial = 0;
+            if (tracked) reset();
             return;
         }
         // Use the per-render-frame interpolated camera pose rather than 20 TPS player.getX/Y/Z
@@ -262,11 +300,11 @@ public final class MotionBlur {
         float yaw = cam.yRot(), pitch = cam.xRot();
         double x = camPos.x, y = camPos.y, z = camPos.z;
         // Teleports, respawns and new worlds start clean: no smear from where you were.
-        var view = client.options.getCameraType();
-        boolean jumped = !tracked || client.level != lastLevel || view != lastView || lastEngine != c.engine
+        var target = client.gameRenderer.mainRenderTarget();
+        int cameraId = cam.entity() == null ? Integer.MIN_VALUE : cam.entity().getId();
+        boolean changed = source.changed(client.options.getCameraType(), c.engine, cameraId, target.width, target.height);
+        boolean jumped = !tracked || client.level != lastLevel || changed
             || cameraCut(yaw - lastYaw, pitch - lastPitch) || Math.abs(x - lastX) + Math.abs(y - lastY) + Math.abs(z - lastZ) > 8;
-        lastView = view;
-        lastEngine = c.engine;
         float rawYawRate = jumped ? 0 : wrap(yaw - lastYaw) / dt;
         float rawPitchRate = jumped ? 0 : (pitch - lastPitch) / dt;
         double dx = jumped ? 0 : (x - lastX);
@@ -294,8 +332,7 @@ public final class MotionBlur {
         float r = response(c, smoothedTurn, moving, fighting);
         look.temporalMix = keep(c, r, dt);
         float fov = client.options.fov().get();
-        var window = client.getWindow();
-        float[] s = streak(c, r, smoothedYawRate, smoothedPitchRate, fov, window.getWidth() / (float) Math.max(1, window.getHeight()));
+        float[] s = streak(c, r, smoothedYawRate, smoothedPitchRate, fov, target.width / (float) Math.max(1, target.height));
         look.motionX = s[0];
         look.motionY = s[1];
         // Subtle forward radial zoom blur when moving forward in DIRECTIONAL/HYBRID modes (zero temporal lag).
