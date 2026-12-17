@@ -23,7 +23,7 @@ final class SoundEqPage {
 
     static HubPage create() {
         SoundEqConfig c = SoundEqEngine.CONFIG;
-        return new HubPage("sound_eq", "Sound Equalizer", "Bass boost and equalizer for game sounds",
+        return new HubPage("sound_eq", "Sound Equalizer", "Bass boost and equalizer for game sounds and menu videos",
                 Glass.ICON_MUSIC, ACCENT,
                 new ToggleControl(() -> c.enabled, v -> { c.enabled = v; SoundEqEngine.save(); }),
                 SoundEqEngine::statusLine, () -> sections(c));
@@ -42,7 +42,7 @@ final class SoundEqPage {
         }
         return List.of(
                         new Section("Presets",
-                                new Row("", "Pick a starting sound profile. Changes apply live to game audio.",
+                                new Row("", "Pick a starting sound profile. Changes apply live to game audio and menu videos.",
                                         new PresetCards<>(SoundEqConfig.presetNames(), name -> name, name -> Glass.ICON_MUSIC,
                                                 () -> SoundEqConfig.PRESETS.containsKey(c.preset) ? c.preset : null,
                                                 name -> { c.applyPreset(name); SoundEqEngine.save(); }))),

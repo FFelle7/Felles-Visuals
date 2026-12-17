@@ -37,7 +37,7 @@ public final class MenuSettings {
     public boolean loadingBackground = false;
     public boolean includeVideoAudio = false;
     /** Loudness of the background video's sound, 0..1. */
-    public float videoVolume = 1f;
+    public volatile float videoVolume = 1f;
     public boolean zoomToFill = false;
     public String mainMenuBackgroundFile = "";
     /** Time of day for the sky; AUTO uses the scene's own. */

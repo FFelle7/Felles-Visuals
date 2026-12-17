@@ -69,6 +69,40 @@ public final class SoundEqTests {
         } finally {
             Files.deleteIfExists(file);
         }
+        menuAudio();
         System.out.println("Sound Equalizer: math, presets, clamping and persistence passed");
+    }
+
+    private static void menuAudio() {
+        var config = new SoundEqConfig();
+        var eq = new MenuEqualizer();
+        byte[] tone = new byte[44100 * 4];
+        for (int i = 0; i < tone.length; i += 4) {
+            short sample = (short)(800 * Math.sin(2 * Math.PI * 60 * i / (44100*4)));
+            tone[i] = (byte)sample;
+            tone[i+1] = (byte)(sample >> 8);
+        }
+        byte[] original = tone.clone();
+        eq.configure(config);
+        eq.apply(tone, tone.length);
+        assert java.util.Arrays.equals(tone, original) : "Disabled EQ must be bit exact";
+        config.enabled = true;
+        config.bassBoost = 10;
+        config.preamp = 0;
+        eq.configure(config);
+        eq.apply(tone, tone.length);
+        int peak = 0;
+        for (int i = 0; i < tone.length; i += 4) {
+            peak = Math.max(peak, Math.abs((short)((tone[i]&255) | tone[i+1]<<8)));
+            assert tone[i+2] == 0 && tone[i+3] == 0 : "Stereo bleed";
+        }
+        assert peak > 1600 : "No bass gain";
+        eq.configure(config);
+        for (int i = 0; i < original.length; i += 2048) {
+            byte[] block = java.util.Arrays.copyOfRange(original, i, Math.min(i+2048, original.length));
+            eq.apply(block, block.length);
+            for (int j = 0; j < block.length; j++)
+                assert tone[i+j] == block[j] : "Filter reset at block boundary";
+        }
     }
 }

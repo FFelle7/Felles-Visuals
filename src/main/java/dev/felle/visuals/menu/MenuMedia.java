@@ -107,8 +107,31 @@ final class MenuMedia {
         private static final long HEAVY_PIXELS = 2560L * 1440L;
         final CompletableFuture<Void> ready = new CompletableFuture<>();
         private Process decoder, audioDecoder;
-        private SourceDataLine audioLine;
-        private boolean closed;
+        private volatile SourceDataLine audioLine;
+        private volatile boolean closed;
+        private final CompletableFuture<Void> firstUpload = new CompletableFuture<>();
+        private final CompletableFuture<Void> audioStarted = new CompletableFuture<>();
+        private long silentOrigin, lastPosition, advancedAt;
+
+        // Only the video thread reads this clock. Sound-card time excludes queued, unplayed samples.
+        private long position() {
+            long now = System.nanoTime();
+            SourceDataLine line = audioLine;
+            if (line != null && line.isOpen()) {
+                long played = line.getMicrosecondPosition() * 1000L;
+                if (played > lastPosition) {
+                    lastPosition = played;
+                    advancedAt = now;
+                }
+                if (now - advancedAt < 1_000_000_000L) {
+                    silentOrigin = now - lastPosition;
+                    return lastPosition;
+                }
+                // A disconnected device must not freeze the menu.
+                line.close();
+            }
+            return now - silentOrigin;
+        }
         private Frame frame;
         private volatile String quality = "";
 
@@ -147,20 +170,22 @@ final class MenuMedia {
                 synchronized (this) {
                     if (closed) return;
                     if (includeAudio) Thread.startVirtualThread(() -> decodeAudio(file, ffmpeg));
+                    else audioStarted.complete(null);
                 }
                 int[] size = VideoProbe.coverSize(probe.width(), probe.height(), Math.max(2, outWidth), Math.max(2, outHeight), limit);
                 double fps = Math.min(probe.fps(), (long) size[0] * size[1] > HEAVY_PIXELS ? 30 : 60);
-                long origin = System.nanoTime();
+                long offset = 0;
                 double start = 0;
                 // Each pass decodes until it falls too far behind, then the next starts lighter at the same moment.
                 for (int attempt = 0; ; attempt++) {
                     quality = size[0] + "x" + size[1] + " at " + Math.round(fps) + " fps";
-                    double behind = play(ffmpeg, file, size, fps, start, origin, limit);
+                    double behind = play(ffmpeg, file, size, fps, start, offset, limit);
                     if (behind < 0) return;
                     if (attempt >= 4) throw new IOException("This computer can't decode the video fast enough");
                     if (fps > 24) fps = Math.max(24, fps / 2);
                     else size = new int[] {Math.max(2, (int) (size[0] * 0.7) & ~1), Math.max(2, (int) (size[1] * 0.7) & ~1)};
-                    double elapsed = (System.nanoTime() - origin) / 1e9;
+                    offset = position();
+                    double elapsed = offset / 1e9;
                     start = probe.seconds() > 0.5 ? elapsed % probe.seconds() : 0;
                 }
             } catch (IOException | RuntimeException error) {
@@ -174,7 +199,7 @@ final class MenuMedia {
          * Shows frames on time until closed (returns -1) or until the decoder has fallen a second behind the clock
          * (returns how far behind). Frames that arrive late are skipped rather than shown late.
          */
-        private double play(String ffmpeg, Path file, int[] size, double fps, double start, long origin, int limit) throws IOException {
+        private double play(String ffmpeg, Path file, int[] size, double fps, double start, long offset, int limit) throws IOException {
             Process process;
             // Frames travel over a loopback socket: a Windows process pipe moves only ~50 MB/s (4 KB at a time),
             // which held a 1080p video to six frames a second and caused the old slow motion. Loopback moves >1 GB/s.
@@ -184,10 +209,10 @@ final class MenuMedia {
                     var command = new java.util.ArrayList<>(java.util.List.of(ffmpeg, "-nostdin", "-v", "error",
                             // Hardware decoding when the GPU offers it; FFmpeg falls back to the CPU by itself.
                             "-hwaccel", "auto", "-stream_loop", "-1"));
-                    if (start > 0.05) command.addAll(java.util.List.of("-ss", String.format(Locale.ROOT, "%.3f", start)));
+                    if (start > 0.001) command.addAll(java.util.List.of("-ss", String.format(Locale.ROOT, "%.3f", start)));
                     command.addAll(java.util.List.of("-protocol_whitelist", "file", "-i", file.toAbsolutePath().toString(),
                             "-map", "0:v:0", "-an", "-sn",
-                            "-vf", String.format(Locale.ROOT, "fps=%.3f,scale=%d:%d:flags=bilinear", fps, size[0], size[1]),
+                            "-vf", String.format(Locale.ROOT, "fps=fps=%.6f:start_time=0,scale=%d:%d:flags=bilinear", fps, size[0], size[1]),
                             "-pix_fmt", "rgba", "-c:v", "pam", "-f", "image2pipe",
                             "tcp://127.0.0.1:" + server.getLocalPort()));
                     try {
@@ -207,7 +232,7 @@ final class MenuMedia {
                     throw new IOException("FFmpeg could not open the video");
                 }
                 try (socket; var input = new java.io.BufferedInputStream(socket.getInputStream(), 1 << 20)) {
-                    return receive(input, process, fps, limit);
+                    return receive(input, process, fps, limit, offset);
                 }
             } catch (IOException error) {
                 synchronized (this) { if (closed) return -1; }
@@ -215,22 +240,27 @@ final class MenuMedia {
             }
         }
 
-        private double receive(java.io.InputStream input, Process process, double fps, int limit) throws IOException {
+        private double receive(java.io.InputStream input, Process process, double fps, int limit, long offset) throws IOException {
             long interval = (long) (1e9 / fps);
-            long first = 0, shownAt = 0;
+            long shownAt = 0;
             int lateRun = 0;
             byte[] pixels = null;
             for (long index = 0; ; index++) {
                 Size decoded = readHeader(input, limit);
                 if (pixels == null || pixels.length != decoded.bytes()) pixels = new byte[decoded.bytes()];
                 if (input.readNBytes(pixels, 0, pixels.length) != pixels.length) throw new EOFException("Incomplete video frame");
-                long now = System.nanoTime();
-                if (first == 0) first = now;
-                long due = first + index * interval;
-                if (now < due) {
-                    java.util.concurrent.locks.LockSupport.parkNanos(due - now);
-                    lateRun = 0;
-                } else if (now - due > 2 * interval) {
+                if (index == 1 && offset == 0) {
+                    firstUpload.join();
+                    audioStarted.completeOnTimeout(null, 2, TimeUnit.SECONDS).join();
+                    silentOrigin = advancedAt = System.nanoTime();
+                }
+                long due = offset + Math.round(index * 1e9 / fps);
+                long now = index == 0 && offset == 0 ? 0 : position();
+                while (!closed && now < due) {
+                    java.util.concurrent.locks.LockSupport.parkNanos(Math.min(due - now, 5_000_000L));
+                    now = position();
+                }
+                if (now - due > 2 * interval) {
                     // Behind the clock: a whole second behind means this size or rate is too heavy for the computer.
                     if (++lateRun > Math.max(8, fps) && now - due > 1_000_000_000L) {
                         synchronized (this) { if (closed) return -1; }
@@ -238,7 +268,7 @@ final class MenuMedia {
                         return (now - due) / 1e9;
                     }
                     // Skip late frames to catch up, but never leave the picture frozen for long.
-                    if (frame != null && now - shownAt < 100_000_000L) continue;
+                    if (now - shownAt < 100_000_000L) continue;
                 } else lateRun = 0;
                 synchronized (this) {
                     if (closed) return -1;
@@ -246,7 +276,7 @@ final class MenuMedia {
                     frame = new Frame(decoded, pixels);
                     pixels = previous == null || previous.rgba().length != pixels.length ? null : previous.rgba();
                 }
-                shownAt = System.nanoTime();
+                shownAt = now;
                 ready.complete(null);
             }
         }
@@ -256,51 +286,60 @@ final class MenuMedia {
                 Process process;
                 synchronized (this) {
                     if (closed) return;
-                    audioDecoder = new ProcessBuilder(ffmpeg, "-nostdin", "-v", "error", "-stream_loop", "-1", "-re",
+                    audioDecoder = new ProcessBuilder(ffmpeg, "-nostdin", "-v", "error", "-stream_loop", "-1",
                             "-protocol_whitelist", "file", "-i", file.toAbsolutePath().toString(),
-                            "-map", "0:a:0?", "-vn", "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "2", "-ar", "44100", "pipe:1")
+                            "-map", "0:a:0", "-vn", // Correct AAC priming gaps at each wrap instead of accumulating 100 ms of skew.
+                            "-af", "aresample=44100:async=1:first_pts=0:min_hard_comp=0.001", "-f", "s16le", "-acodec", "pcm_s16le", "-ac", "2", "-ar", "44100", "pipe:1")
                             .redirectError(ProcessBuilder.Redirect.DISCARD).start();
                     process = audioDecoder;
                 }
                 AudioFormat format = new AudioFormat(44100f, 16, 2, true, false);
-                SourceDataLine line = AudioSystem.getSourceDataLine(format);
-                line.open(format, 16384);
-                synchronized (this) {
-                    if (closed) {
-                        line.close();
-                        return;
-                    }
-                    audioLine = line;
-                }
-                line.start();
                 try (var input = process.getInputStream()) {
-                    byte[] buf = new byte[4096];
-                    int read;
-                    // Whole blocks keep samples intact; a line rejects a write that splits a stereo frame.
-                    while (!closed && (read = input.readNBytes(buf, 0, buf.length)) > 0) {
-                        applyVolume(buf, read, MenuSettings.get().videoVolume);
-                        line.write(buf, 0, read & ~3);
+                    byte[] buf = new byte[2048];
+                    int read = input.readNBytes(buf, 0, buf.length);
+                    if (read < 4 || closed) return;
+                    var eq = new dev.felle.visuals.audio.MenuEqualizer();
+                    try (SourceDataLine line = AudioSystem.getSourceDataLine(format)) {
+                        line.open(format, 8192);
+                        // Decode ahead, but do not start a pending track over the previous background.
+                        firstUpload.join();
+                        synchronized (this) {
+                            if (closed || audioStarted.isDone()) return;
+                            audioLine = line;
+                            line.start();
+                        }
+                        do {
+                            eq.process(buf, read);
+                            applyVolume(buf, read, MenuSettings.get().videoVolume);
+                            if (line.write(buf, 0, read & ~3) <= 0) break;
+                            audioStarted.complete(null);
+                        } while (!closed && (read = input.readNBytes(buf, 0, buf.length)) >= 4);
                     }
                 }
-            } catch (IOException | LineUnavailableException | IllegalArgumentException ignored) {
+            } catch (IOException | LineUnavailableException | IllegalArgumentException | IllegalStateException ignored) {
                 // Silent fallback if no audio device or no audio stream.
+            } finally {
+                audioLine = null;
+                audioStarted.complete(null);
+                if (audioDecoder != null) audioDecoder.destroyForcibly();
             }
         }
 
         synchronized void show(java.util.function.Consumer<Frame> consumer, Frame previous) {
-            if (frame != null && frame != previous) consumer.accept(frame);
+            if (frame != null && frame != previous) {
+                consumer.accept(frame);
+                firstUpload.complete(null);
+            }
         }
-
-        /** Stops the current decoder but keeps the audio; used when it is replaced by a lighter one. */
 
         @Override public synchronized void close() {
             closed = true;
+            firstUpload.complete(null);
+            audioStarted.complete(null);
             if (decoder != null) decoder.destroyForcibly();
             if (audioDecoder != null) audioDecoder.destroyForcibly();
-            if (audioLine != null) {
-                audioLine.stop();
-                audioLine.close();
-            }
+            SourceDataLine line = audioLine;
+            if (line != null) line.close();
             frame = null;
             ready.completeExceptionally(new IOException("Animation closed"));
         }

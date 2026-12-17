@@ -126,6 +126,9 @@ public final class SoundEqEngine {
         REVISION.incrementAndGet();
     }
 
+    /** Acquire slider changes before copying settings on the menu audio thread. */
+    public static int revision() { return REVISION.get(); }
+
     public static void changed() {
         CONFIG.sanitize();
         REVISION.incrementAndGet();
