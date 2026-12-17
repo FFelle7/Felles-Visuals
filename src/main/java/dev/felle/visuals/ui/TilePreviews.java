@@ -34,7 +34,9 @@ public final class TilePreviews {
     /** A tile is redrawn at most this often: plenty for a small turning figure. */
     private static final long REFRESH_NANOS = 33_000_000L;
     /** Tiles drawn for the first time per frame at most: a new row fills in over two or three frames. */
-    private static final int NEW_PER_FRAME = 4;
+    private static final int NEW_PER_FRAME = 6;
+    /** Extra tiles just outside the view drawn ahead per frame, so scrolling reveals finished pictures. */
+    private static final int AHEAD_PER_FRAME = 4;
     /** A tile not shown for this long gives its picture back. */
     private static final long FORGET_NANOS = 3_000_000_000L;
     /** A tile counts as on screen if it was asked for this recently. */
@@ -50,7 +52,8 @@ public final class TilePreviews {
 
     private static final class Slot {
         Picture picture;
-        long renderedAt, seenAt;
+        /** seenAt: asked for, on screen or just off it (keeps the picture); shownAt: actually on screen. */
+        long renderedAt, seenAt, shownAt;
         int width, height, guiScale;
         float scale;
         /** A picture of the current size exists. */
@@ -59,9 +62,12 @@ public final class TilePreviews {
         boolean turn;
     }
 
-    /** One tile this frame. {@code entity} is null when the tile shows the picture it already has. */
+    /**
+     * One tile this frame. {@code entity} is null when the tile shows the picture it already has. A {@code hidden}
+     * tile is just outside the view: its picture is drawn ahead of time but not shown.
+     */
     private record Tile(Object key, EntityRenderState entity, Vector3fc translation, int x0, int y0, int x1, int y1, float scale,
-                        ScreenRectangle scissorArea, ScreenRectangle bounds) implements PictureInPictureRenderState {}
+                        ScreenRectangle scissorArea, ScreenRectangle bounds, boolean hidden) implements PictureInPictureRenderState {}
 
     /** Hooks the tiles into the GUI renderer; call once while the mod starts. */
     public static void register() {
@@ -84,7 +90,7 @@ public final class TilePreviews {
             if (now - slot.seenAt > FORGET_NANOS) {
                 if (slot.picture != null) slot.picture.close();
                 slots.remove();
-            } else if (slot.drawn && now - slot.seenAt < VISIBLE_NANOS && now - slot.renderedAt >= REFRESH_NANOS) due.add(slot);
+            } else if (slot.drawn && now - slot.shownAt < VISIBLE_NANOS && now - slot.renderedAt >= REFRESH_NANOS) due.add(slot);
         }
         due.sort(Comparator.comparingLong(slot -> slot.renderedAt));
         int turns = Math.min(refreshesPerFrame(), due.size());
@@ -112,7 +118,7 @@ public final class TilePreviews {
         if (bounds == null) return;
         long now = System.nanoTime();
         Slot slot = SLOTS.computeIfAbsent(key, k -> new Slot());
-        slot.seenAt = now;
+        slot.seenAt = slot.shownAt = now;
         int width = x1 - x0, height = y1 - y0, guiScale = Minecraft.getInstance().getWindow().getGuiScale();
         boolean usable = slot.drawn && slot.width == width && slot.height == height && slot.guiScale == guiScale && slot.scale == scale;
         boolean render = priority || slot.turn;
@@ -131,7 +137,29 @@ public final class TilePreviews {
             slot.renderedAt = now; slot.turn = false; slot.drawn = true;
             slot.width = width; slot.height = height; slot.guiScale = guiScale; slot.scale = scale;
         }
-        g.guiRenderState.addPicturesInPictureState(new Tile(key, figure, translation, x0, y0, x1, y1, scale, scissor, bounds));
+        g.guiRenderState.addPicturesInPictureState(new Tile(key, figure, translation, x0, y0, x1, y1, scale, scissor, bounds, false));
+    }
+
+    /**
+     * A tile just outside the view: drawn ahead of time (a few a frame) and kept, so a fast scroll shows finished
+     * pictures instead of empty or flickering tiles. Nothing is shown for it.
+     */
+    static void drawAhead(GuiGraphicsExtractor g, Object key, int x0, int y0, int x1, int y1, float scale, Supplier<EntityRenderState> entity) {
+        long now = System.nanoTime();
+        Slot slot = SLOTS.computeIfAbsent(key, k -> new Slot());
+        slot.seenAt = now;
+        int width = x1 - x0, height = y1 - y0, guiScale = Minecraft.getInstance().getWindow().getGuiScale();
+        boolean usable = slot.drawn && slot.width == width && slot.height == height && slot.guiScale == guiScale && slot.scale == scale;
+        if (usable || created >= NEW_PER_FRAME + AHEAD_PER_FRAME) return;
+        ScreenRectangle bounds = PictureInPictureRenderState.getBounds(x0, y0, x1, y1, null);
+        if (bounds == null) return;
+        created++;
+        EntityRenderState figure = entity.get();
+        figure.lightCoords = 15728880;
+        Vector3fc translation = UPRIGHT.transform(new Vector3f(0f, figure.boundingBoxHeight / 2f, 0f)).negate();
+        slot.renderedAt = now; slot.turn = false; slot.drawn = true;
+        slot.width = width; slot.height = height; slot.guiScale = guiScale; slot.scale = scale;
+        g.guiRenderState.addPicturesInPictureState(new Tile(key, figure, translation, x0, y0, x1, y1, scale, null, bounds, true));
     }
 
     /** Gives every picture back, when the library closes. */
@@ -160,6 +188,10 @@ public final class TilePreviews {
     /** One tile's picture: redrawn when the tile brings a figure, shown as it is otherwise. */
     private static final class Picture extends PictureInPictureRenderer<Tile> {
         @Override protected boolean textureIsReadyToBlit(Tile tile) { return tile.entity() == null; }
+
+        @Override protected void blitTexture(Tile tile, GuiRenderState gui) {
+            if (!tile.hidden()) super.blitTexture(tile, gui);
+        }
 
         @Override protected void renderToTexture(Tile tile, PoseStack pose, SubmitNodeCollector collector) {
             // Without a figure there is nothing to draw; that only happens if the picture was lost, and the tile

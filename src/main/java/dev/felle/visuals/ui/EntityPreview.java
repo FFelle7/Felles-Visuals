@@ -70,6 +70,13 @@ public final class EntityPreview {
             ((FabricRenderState) living).setData(dev.felle.visuals.cosmetics.ClothCapeRenderer.PREVIEW, true);
             if (loadout != null) ((FabricRenderState) living).setData(CosmeticLoadout.KEY, loadout);
         }
+        // Previews are for cosmetics: a worn elytra would hide every cape behind the same folded wings.
+        if (state instanceof net.minecraft.client.renderer.entity.state.HumanoidRenderState humanoid) {
+            var equippable = humanoid.chestEquipment.get(net.minecraft.core.component.DataComponents.EQUIPPABLE);
+            if (equippable != null && equippable.assetId().isPresent()
+                    && equippable.assetId().get().equals(net.minecraft.world.item.equipment.EquipmentAssets.ELYTRA))
+                humanoid.chestEquipment = net.minecraft.world.item.ItemStack.EMPTY;
+        }
         return state;
     }
 

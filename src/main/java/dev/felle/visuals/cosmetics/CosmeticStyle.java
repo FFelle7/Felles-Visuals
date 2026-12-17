@@ -30,7 +30,9 @@ public enum CosmeticStyle {
     EMBER_PETAL(21, false),
     NIGHTSHADE(22, false),
     /** Black velvet and gold thread; its set wears the bundled Black Velvet image cape. */
-    BLACK_VELVET(23, false);
+    BLACK_VELVET(23, false),
+    /** The FClient cape from the trailer: the logo's slanted F, lit in the colour you pick. A cape only. */
+    FCLIENT(24, true);
 
     final int id;
     final boolean recolorable;
@@ -39,6 +41,9 @@ public enum CosmeticStyle {
         this.id = id;
         this.recolorable = recolorable;
     }
+
+    /** A look made only for the cape (the FClient logo cape): no wings, headband or set. */
+    public boolean capeOnly() { return this == FCLIENT; }
 
     /** Whether this look exists for the headband and capes as well as the wings. */
     public boolean onBody() { return this != SERAPH; }
@@ -61,6 +66,7 @@ public enum CosmeticStyle {
 
     /** "Divine Gold" for DIVINE_GOLD: the name shown in menus. */
     public static String label(CosmeticStyle style) {
+        if (style == FCLIENT) return "FClient";
         String name = style.name().replace('_', ' ').toLowerCase(java.util.Locale.ROOT);
         StringBuilder out = new StringBuilder();
         for (String word : name.split(" ")) out.append(out.isEmpty() ? "" : " ").append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));
@@ -77,6 +83,7 @@ public enum CosmeticStyle {
             case GALAXY -> 0x8A4DFF;
             case STORM -> 0x4D9DFF;
             case NEON -> 0x19E6FF;
+            case FCLIENT -> 0xA884FF;
             default -> -1;
         };
     }

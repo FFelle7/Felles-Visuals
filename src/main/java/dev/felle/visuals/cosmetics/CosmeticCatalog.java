@@ -83,10 +83,10 @@ public final class CosmeticCatalog {
     public static boolean retiredCapeTheme(String theme) { return RETIRED_THEMES.contains(theme == null ? "" : theme); }
     public static boolean retiredHat(String id) { return RETIRED_HATS.contains(id == null ? "" : id); }
     public static boolean retiredWing(String name) { return RETIRED_WINGS.contains(name == null ? "" : name); }
-    public static boolean selectableWing(String name) { return !retiredWing(name) && CosmeticStyle.exists(name); }
+    public static boolean selectableWing(String name) { return !retiredWing(name) && CosmeticStyle.exists(name) && !CosmeticStyle.of(name).capeOnly(); }
     public static boolean retiredHeadband(String name) { return RETIRED_HEADBANDS.contains(name == null ? "" : name); }
     public static boolean selectableHeadband(String name) {
-        return !retiredHeadband(name) && CosmeticStyle.exists(name) && CosmeticStyle.of(name).onBody();
+        return !retiredHeadband(name) && CosmeticStyle.exists(name) && CosmeticStyle.of(name).onBody() && !CosmeticStyle.of(name).capeOnly();
     }
     /** The bundled image cape a set wears, or null when the set wears its own themed cape. */
     public static String setCapeFile(String style) { return style == null ? null : SET_IMAGE_CAPES.get(style); }

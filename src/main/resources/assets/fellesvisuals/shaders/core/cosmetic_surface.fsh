@@ -48,6 +48,7 @@ layout(location = 0) out vec4 fragColor;
 #define S_EMBER_PETAL 21
 #define S_NIGHTSHADE 22
 #define S_BLACK_VELVET 23
+#define S_FCLIENT 24
 
 #define P_MEMBRANE 0
 #define P_BONE 1
@@ -2455,10 +2456,58 @@ Mat darknessCape(vec2 uv, float t) {
 
 // The cape is the wing leaf laid flat: the style's membrane fills it, centred so its feature (spiral, moon) sits
 // between the shoulders, inside a trim in the wings' bone finish. The thin side and bottom edges are all trim.
+// Signed distance to a box of half size b centred on the origin.
+float boxDistance(vec2 p, vec2 b) {
+    vec2 d = abs(p) - b;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+// The FClient cape: the logo's slanted F lit in the chosen colour on midnight violet, crossed by the logo's faint
+// diagonal light streaks, with a thin glowing trim. uv: across (0..1, as seen from behind) and down the cape.
+Mat fclientCape(vec2 uv, vec3 tint, float t) {
+    vec3 hue = emissiveTint(tint);
+    vec2 p = vec2(uv.x * 10.0, uv.y * 16.0);
+    vec3 base = mix(vec3(0.030, 0.034, 0.080), vec3(0.085, 0.045, 0.150), smoothstep(0.0, 1.0, uv.y));
+    base = mix(base, base + hue * 0.035, 0.6);
+    // Diagonal streaks of light, drifting slowly downwards, as on the logo's background.
+    float diagonal = p.x * 0.55 + p.y;
+    float streaks = pow(0.5 + 0.5 * sin(diagonal * 1.7 - t * 0.6), 18.0) * 0.55
+                  + pow(0.5 + 0.5 * sin(diagonal * 0.63 + 1.3 - t * 0.35), 30.0) * 0.4;
+    streaks *= smoothstep(0.0, 0.25, uv.y) * (0.6 + 0.4 * uv.x);
+    // The F: a stem, a long top bar and a shorter middle bar, leaning right like the logo.
+    vec2 q = p - vec2(5.05, 7.0);
+    q.x += q.y * 0.27;
+    float stem = boxDistance(q - vec2(-1.85, 0.0), vec2(0.78, 3.7));
+    float top = boxDistance(q - vec2(0.0, -2.95), vec2(2.62, 0.75));
+    float middle = boxDistance(q - vec2(-0.38, 0.12), vec2(2.25, 0.68));
+    float f = min(stem, min(top, middle));
+    float aa = max(fwidth(f), 0.02);
+    float letter = 1.0 - smoothstep(-aa, aa, f);
+    float halo = exp(-max(f, 0.0) * 1.6);
+    // A soft light runs up the letter now and then.
+    float offset = fract(t * 0.08) * 22.0 - 4.0 - (16.0 - p.y) * 0.25;
+    float sweep = exp(-0.5 * offset * offset);
+    float side = min(uv.x, 1.0 - uv.x) * 10.0, end = min(uv.y, 1.0 - uv.y) * 16.0;
+    float trim = 1.0 - smoothstep(0.28, 0.55, min(side, end));
+    vec3 face = mix(hue, vec3(1.0), 0.55);
+    Mat m = mat(mix(base, face * 0.35, letter));
+    m.env = vec3(0.035);
+    m.spec = vec3(0.22);
+    m.gloss = 36.0;
+    m.glow = letter * face * (1.05 + sweep * 0.6) + halo * (1.0 - letter) * hue * 0.22
+           + streaks * hue * 0.16 + trim * hue * 0.45;
+    return m;
+}
+
 Mat cape(int style, vec2 uv, vec3 tint, float t, float ndv) {
     vec2 px = uv * vec2(64.0, 32.0);
     bool outside = px.x >= 1.0 && px.x <= 11.0, inside = px.x >= 12.0 && px.x <= 22.0;
     if (px.y < 1.0 || !(outside || inside)) {
+        if (style == S_FCLIENT) {
+            Mat edge = mat(vec3(0.03, 0.03, 0.06));
+            edge.glow = emissiveTint(tint) * 0.22;
+            return edge;
+        }
         // Cape edge faces stay clean and matte instead of rendering a noisy luminous bar.
         if (style == S_FIRE) return mat(vec3(0.022, 0.015, 0.018));
         if (style == S_STORM) return mat(vec3(0.014, 0.018, 0.036));
@@ -2481,6 +2530,7 @@ Mat cape(int style, vec2 uv, vec3 tint, float t, float ndv) {
     if (style == S_DARKNESS) return darknessCape(vec2(u, v), t);
     // The vanilla cape's outward face runs its horizontal UV opposite the flat artwork.
     if (selectedSet(style)) return selectedCape(style, vec2(1.0 - u, v), t);
+    if (style == S_FCLIENT) return fclientCape(vec2(1.0 - u, v), tint, t);
     // Distance to the nearest edge in cape pixels; the trim is a pixel wide.
     float side = min(u, 1.0 - u) * 10.0, end = min(v, 1.0 - v) * 16.0;
     float d = min(side, end);

@@ -368,7 +368,7 @@ public final class PremiumSkyRenderer {
             var data = new SkyData(inverse, time, sunAngle, rain,
                 settings.style.ordinal(), settings.brightness, settings.cloudsEnabled && settings.style.hasClouds() ? settings.cloudCoverage : 0f,
                 settings.quality.detailLevel(), settings.quality.cloudSteps(), sky.starBrightness,
-                effectiveWidth, effectiveHeight, effectiveScale, skyColor, settings.auroraColor.ordinal(), moonAngle, sky.moonPhase.index(), starAngle,
+                effectiveWidth, effectiveHeight, upscaling ? 0 : effectiveScale, skyColor, settings.auroraColor.ordinal(), moonAngle, sky.moonPhase.index(), starAngle,
                 settings.showMoon ? 1f : 0f, new Vector4f(camera.fogData.color).setComponent(3, tint[1]), weather, lightning, atmos, ambient, starsData, meteorsData,
                 new Vector4f(dev.felle.visuals.weather.WeatherController.snowfall(), dev.felle.visuals.weather.WeatherController.windDirX(),
                     dev.felle.visuals.weather.WeatherController.windDirZ(), dev.felle.visuals.weather.WeatherController.blizzard()), false);

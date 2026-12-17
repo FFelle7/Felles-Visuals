@@ -82,6 +82,8 @@ final class WingEffects {
             case EMBER_PETAL -> new int[] {0xAC341C, 0x6A1721};
             case NIGHTSHADE -> new int[] {0x7328A0, 0x451366};
             case BLACK_VELVET -> new int[] {0xB8902E, 0x6E5520};
+            // A cape-only look: never on wings, listed for completeness.
+            case FCLIENT -> new int[] {mix(tint, 0x0A0A18, 0.5f), mix(tint, 0x1A1030, 0.5f)};
         };
         float[] n = normal(w, side);
         fx.polyline(trailing(w, side, 0.003f), 0.0055f, n, EDGE, 0, colours[0], 0.9f);

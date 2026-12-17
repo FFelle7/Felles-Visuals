@@ -53,6 +53,9 @@ float gCoverage;
 float gStorm;
 // Per-direction star density scale: quieter styles thin the field and gather it into clusters.
 float gStarScale=1.0;
+// The 0x sky (Screen.w 0) is drawn at half size, so every star covers four times the area once stretched back up.
+// It keeps a tenth of the stars instead: about as many lit pixels as the native sky, and far cheaper.
+float starCount() { return Screen.w < 0.5 ? 0.1 : 1.0; }
 // Aurora palette chosen by a picture sky (-1: the one picked in the settings).
 int gAuroraPalette=-1;
 // Cloud colours (display) of the painted sky being drawn, which tint its volumetric clouds.
@@ -282,7 +285,7 @@ vec3 starLayer(vec2 uv, vec2 footprint, float face, float scale, float density, 
             // hash33(p).x is hash13(p): decide from that alone, and only hash the other two for the few cells that pass.
             vec3 hp=vec3(cell,face*57.3+salt);
             float sx=hash13(hp);
-            if (sx>density*Stars.x*gStarScale) continue;
+            if (sx>density*Stars.x*gStarScale*starCount()) continue;
             vec3 seed=vec3(sx,hash13(hp+vec3(17.13,31.71,9.2)),hash13(hp+vec3(61.7,2.8,43.1)));
             vec2 delta=grid-(cell+0.2+seed.yz*0.6);
             float energy=exp(-0.5*dot(delta*delta,inverseSpread));
@@ -308,6 +311,7 @@ vec3 starChart(vec2 uv, vec2 footprint, float face, float time, float band) {
     // Neighbouring cells also contribute, so halos do not end at a cell's edge.
     vec2 grid=uv*34.0, origin=floor(grid-0.5);
     float rare=0.9965-0.002*(Stars.x*min(gStarScale*1.4,1.0)-1.0);
+    rare=1.0-(1.0-rare)*starCount();
     for (int j=0; j<2; ++j) {
         for (int i=0; i<2; ++i) {
             vec2 cell=origin+vec2(float(i),float(j));

@@ -201,7 +201,10 @@ final class CosmeticsLibrary {
         for (CosmeticStyle style : CosmeticStyle.values()) if (CosmeticCatalog.selectableHeadband(style.name())) out.add(new Entry(Kind.HEADBAND, style.name(), CosmeticStyle.label(style)));
         for (String hat : Hats.all()) out.add(new Entry(Kind.HAT, hat, Hats.name(hat)));
         for (AuraRenderer.Look look : AuraRenderer.LOOKS) out.add(new Entry(Kind.AURA, look.name(), look.name()));
-        for (CosmeticStyle style : CosmeticStyle.values()) if (style.hasThemedCape()) out.add(new Entry(Kind.THEME_CAPE, style.name(), CosmeticStyle.label(style)));
+        // The FClient cape leads the shader capes.
+        out.add(new Entry(Kind.THEME_CAPE, CosmeticStyle.FCLIENT.name(), CosmeticStyle.label(CosmeticStyle.FCLIENT)));
+        for (CosmeticStyle style : CosmeticStyle.values())
+            if (style.hasThemedCape() && style != CosmeticStyle.FCLIENT) out.add(new Entry(Kind.THEME_CAPE, style.name(), CosmeticStyle.label(style)));
         for (PortalSettings.Look look : PortalSettings.Look.values()) if (!CosmeticCatalog.retiredCapeTheme(Portals.CAPE_PREFIX + look.name()))
             out.add(new Entry(Kind.THEME_CAPE, Portals.CAPE_PREFIX + look.name(), "Portal " + look.label));
         for (String file : CapeManager.includedNames()) out.add(new Entry(Kind.BUILTIN_CAPE, file, stripExtension(file)));
@@ -452,7 +455,12 @@ final class CosmeticsLibrary {
     private void drawTile(UiContext ui, Entry e, SkySettings s, float tx, float ty, float tw, boolean over, float top, float bottom) {
         boolean isWorn = worn(e, s);
         int accent = ui.accent();
-        if (ty + tileH < top || ty > bottom) return;
+        if (ty + tileH < top || ty > bottom) {
+            // Up to most of a view above and below is drawn ahead, so scrolling never shows unfinished tiles.
+            float ahead = Math.max(2 * tileH, (bottom - top) * 0.75f);
+            if (ty + tileH >= top - ahead && ty <= bottom + ahead) drawPreviewAhead(e, s, tx + 2, ty + 2, tw - 4, previewH - 4, ui);
+            return;
+        }
         Glass.gradient(ui.g(), tx, ty, tw, tileH, 8, ui.c(isWorn ? 0x3958CAD9 : 0x25FFFFFF), ui.c(isWorn ? 0x28439AAF : 0x14FFFFFF));
         Glass.outline(ui.g(), tx, ty, tw, tileH, 10,
                 ui.c(isWorn ? Glass.withAlpha(accent, 0xA0) : over ? 0x40FFFFFF : 0x20FFFFFF), ui.c(0x0AFFFFFF));
@@ -497,6 +505,17 @@ final class CosmeticsLibrary {
         float scale = h / (e.kind() == Kind.WINGS && WIDE_WINGS.contains(e.value()) ? 2.75f : 2.2f);
         SkySettings loadout = loadoutFor(e, s);
         TilePreviews.draw(ui.g(), e, live, Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), scale,
+                () -> player == null ? EntityPreview.offlineState(yaw, loadout)
+                        : EntityPreview.state(player, yaw, 0f, DeathMotion.VANILLA, loadout));
+    }
+
+    /** The picture of a tile just outside the view, drawn ahead of time and not shown. */
+    private void drawPreviewAhead(Entry e, SkySettings s, float x, float y, float w, float h, UiContext ui) {
+        var player = Minecraft.getInstance().player;
+        float yaw = HubLook.get().tilePreviewYaw(e.cape());
+        float scale = h / (e.kind() == Kind.WINGS && WIDE_WINGS.contains(e.value()) ? 2.75f : 2.2f);
+        SkySettings loadout = loadoutFor(e, s);
+        TilePreviews.drawAhead(ui.g(), e, Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), scale,
                 () -> player == null ? EntityPreview.offlineState(yaw, loadout)
                         : EntityPreview.state(player, yaw, 0f, DeathMotion.VANILLA, loadout));
     }
