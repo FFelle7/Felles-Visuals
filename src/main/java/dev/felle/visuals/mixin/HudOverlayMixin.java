@@ -38,6 +38,15 @@ abstract class HudOverlayMixin {
         if (!HudEffects.shapedCrosshair(g)) original.call(g, pipeline, sprite, x, y, width, height);
     }
 
+    /** Minecraft's crosshair attack indicator stands down while one of ours is chosen. */
+    @WrapOperation(method = "extractCrosshair", require = 0, at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/client/OptionInstance;get()Ljava/lang/Object;"))
+    private Object fellesvisuals$attackIndicator(net.minecraft.client.OptionInstance<?> option, Operation<Object> original) {
+        Object value = original.call(option);
+        return value == net.minecraft.client.AttackIndicatorStatus.CROSSHAIR && dev.felle.visuals.uilab.hud.AttackIndicator.replacesVanilla()
+                ? net.minecraft.client.AttackIndicatorStatus.OFF : value;
+    }
+
     @Inject(method = "extractCrosshair", at = @At("TAIL"))
     private void fellesvisuals$crosshair(GuiGraphicsExtractor g, DeltaTracker delta, CallbackInfo ci) {
         HudEffects.crosshair(g);

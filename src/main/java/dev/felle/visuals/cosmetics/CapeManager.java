@@ -94,6 +94,7 @@ public final class CapeManager {
 
     public static String pixelationLabel(String name) {
         int[] cached = SOURCE_DIMENSIONS.get(name);
+        if (cached == null && CapeImages.video(name)) SOURCE_DIMENSIONS.put(name, cached = new int[] {CapeImages.VIDEO_WIDTH, CapeImages.VIDEO_HEIGHT});
         if (cached != null) { int[] size = CapeImages.pixelatedDimensions(cached[0], cached[1], pixelation(name));
             return size[0] + "x" + size[1] + (pixelation(name) >= 0.999f ? " (Original)" : ""); }
         try (var input = Files.newInputStream(file(name));
@@ -180,9 +181,14 @@ public final class CapeManager {
         return label.isEmpty() ? "" : label + " - " + loadedName;
     }
 
-    /** True when the selected file is a GIF (the Animate option applies). */
+    /** True when the selected file is a GIF or a video (the Animate option applies). */
     public static boolean selectedIsGif() {
-        return FellesVisualsClient.settings().capeName.toLowerCase(Locale.ROOT).endsWith(".gif");
+        return CapeImages.animated(FellesVisualsClient.settings().capeName);
+    }
+
+    /** True when the selected cape is a video. */
+    public static boolean selectedIsVideo() {
+        return CapeImages.video(FellesVisualsClient.settings().capeName);
     }
 
     public static boolean active() { return active(FellesVisualsClient.settings()); }
@@ -198,6 +204,18 @@ public final class CapeManager {
     /** Themed capes are drawn by the cosmetic shader; their "texture" is a plain white marker the cape layer recognises. */
     private static final Identifier THEMED = Identifier.fromNamespaceAndPath("fellesvisuals", "textures/cosmetics/wings_white.png");
     private static final ClientAsset.ResourceTexture THEMED_ASSET = new ClientAsset.ResourceTexture(THEMED, THEMED);
+
+    /** Stands for "Minecraft's own elytra" on a skin, so the elytra does not fall back to the cape's texture. */
+    private static final Identifier PLAIN_ELYTRA = Identifier.fromNamespaceAndPath("fellesvisuals", "elytra/plain");
+    private static final ClientAsset.ResourceTexture PLAIN_ELYTRA_ASSET = new ClientAsset.ResourceTexture(PLAIN_ELYTRA, PLAIN_ELYTRA);
+
+    /**
+     * The texture the vanilla wings layer should use: markers become null, which is Minecraft's own elytra texture.
+     * A shader cape's elytra is drawn by {@link ThemedElytra} before this is asked, so the white marker never shows.
+     */
+    public static Identifier elytraTexture(Identifier chosen) {
+        return PLAIN_ELYTRA.equals(chosen) || THEMED.equals(chosen) ? null : chosen;
+    }
 
     /** The selected themed cape's style, or null when the cape is a custom image. */
     public static CosmeticStyle themedStyle() {
@@ -216,11 +234,14 @@ public final class CapeManager {
     /** Copies an image into the capes folder after checking it can be read, selects it, and returns an error or "". */
     public static String importFile(Path source) {
         String name = source.getFileName().toString();
-        if (!CapeImages.supported(name)) return lastError = "Use a PNG, JPG, BMP or GIF image";
+        if (!CapeImages.supported(name)) return lastError = "Use a PNG, JPG, BMP or GIF image, or an MP4, WEBM, MOV or MKV video";
         try {
-            CapeImages.read(source);
+            // A video is checked when it loads, off the render thread: decoding it here could freeze the game.
+            if (CapeImages.video(name)) {
+                if (Files.size(source) > CapeImages.MAX_VIDEO_BYTES) throw new IOException("Videos can be at most 1 GB");
+            } else CapeImages.read(source);
         } catch (IOException | RuntimeException error) {
-            return lastError = "Could not read that image" + (error.getMessage() == null ? "" : ": " + error.getMessage());
+            return lastError = "Could not read that file" + (error.getMessage() == null ? "" : ": " + error.getMessage());
         }
         try {
             String safeName = name.replaceAll("[^A-Za-z0-9._ -]", "_");
@@ -244,13 +265,13 @@ public final class CapeManager {
             reload();
             return lastError;
         } catch (IOException error) {
-            return lastError = "Could not copy the image into the capes folder";
+            return lastError = "Could not copy the file into the capes folder";
         }
     }
 
     /** Opens the native image picker. */
     public static void pickFile() {
-        dev.felle.visuals.FileDialogs.open("Images", "png;jpg;jpeg;gif;bmp", folder(), false,
+        dev.felle.visuals.FileDialogs.open("Images and videos", "png;jpg;jpeg;gif;bmp;mp4;webm;mov;mkv;m4v", folder(), false,
                 paths -> importFile(paths.getFirst()), CapeManager::openFolder);
     }
 
@@ -315,7 +336,8 @@ public final class CapeManager {
         Minecraft.getInstance().getTextureManager().register(TEXTURE, texture);
         asset = new ClientAsset.ResourceTexture(TEXTURE, TEXTURE);
         loadedName = ready.name(); loadedAnimate = ready.animate(); loadedPixelation = ready.pixelation(); animated = frameCount > 1;
-        label = ready.picture().gif() ? "GIF on cape - " + frameCount + " frames" : "Picture on cape - " + ready.picture().width() + "x" + ready.picture().height();
+        label = ready.picture().video() ? "Video on cape - " + frameCount + " frames"
+                : ready.picture().gif() ? "GIF on cape - " + frameCount + " frames" : "Picture on cape - " + ready.picture().width() + "x" + ready.picture().height();
         frame = 0; frameStartedMs = System.currentTimeMillis();
     }
 
@@ -323,15 +345,18 @@ public final class CapeManager {
     private static NativeImage renderFrame(CapeImages.Picture picture, CapeFormat layout, int index, float amount, boolean animation) {
         if (layout != null) {
             int cw = layout.canvasWidth(), ch = cw / 2;
-            NativeImage canvas = new NativeImage(cw, ch, true);
+            int[] argb = new int[cw * ch];
             int[] pixels = picture.frames().getFirst();
             int fw = layout.frameWidth(), fh = layout.frameHeight();
             int[] dims = CapeImages.pixelatedDimensions(fw, fh, amount);
-            for (int y = 0; y < fh; y++) for (int x = 0; x < fw; x++) {
+            for (int y = 0; y < fh && y < ch; y++) for (int x = 0; x < fw && x < cw; x++) {
                 int sx = (x * dims[0] / fw) * fw / dims[0];
                 int sy = (y * dims[1] / fh) * fh / dims[1];
-                canvas.setPixel(x, y, pixels[(index * fh + sy) * picture.width() + sx]);
+                argb[y * cw + x] = pixels[(index * fh + sy) * picture.width() + sx];
             }
+            CapeImages.repairElytra(argb, cw);
+            NativeImage canvas = new NativeImage(cw, ch, true);
+            for (int y = 0; y < ch; y++) for (int x = 0; x < cw; x++) canvas.setPixel(x, y, argb[y * cw + x]);
             return canvas;
         }
         int[] dims = CapeImages.pixelatedDimensions(picture.width(), picture.height(), amount);
@@ -441,11 +466,13 @@ public final class CapeManager {
 
     private static PlayerSkin apply(PlayerSkin skin, SkySettings s, boolean worn) {
         if (!active(s)) return skin;
-        // A themed cape has no artwork to put on an elytra, so the elytra keeps its own.
-        if (!s.capeTheme.isEmpty()) return new PlayerSkin(skin.body(), THEMED_ASSET, skin.elytra(), skin.model(), skin.secure());
+        // Minecraft paints a missing elytra texture with the cape's, so "plain" must be said explicitly.
+        ClientAsset.Texture plain = skin.elytra() != null ? skin.elytra() : PLAIN_ELYTRA_ASSET;
+        // A themed cape's elytra wears the cape's shader (ThemedElytra), or the plain elytra with "Also on elytra" off.
+        if (!s.capeTheme.isEmpty()) return new PlayerSkin(skin.body(), THEMED_ASSET, s.capeElytra ? THEMED_ASSET : plain, skin.model(), skin.secure());
         ClientAsset.ResourceTexture chosen = s == FellesVisualsClient.settings() ? asset
             : worn ? CapeTiles.wornAsset(s.capeName) : CapeTiles.asset(s.capeName);
         if (chosen == null) return skin;
-        return new PlayerSkin(skin.body(), chosen, s.capeElytra ? chosen : skin.elytra(), skin.model(), skin.secure());
+        return new PlayerSkin(skin.body(), chosen, s.capeElytra ? chosen : plain, skin.model(), skin.secure());
     }
 }

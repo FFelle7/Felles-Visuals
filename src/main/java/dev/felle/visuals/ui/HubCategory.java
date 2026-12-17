@@ -25,7 +25,7 @@ enum HubCategory {
             case "sky", "weather" -> ENVIRONMENT;
             case "pvp" -> GAMEPLAY;
             case "interface", "hud" -> INTERFACE;
-            case "music" -> AUDIO;
+            case "music", "radio" -> AUDIO;
             default -> VISUALS;
         };
     }

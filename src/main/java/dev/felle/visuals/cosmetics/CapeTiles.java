@@ -155,13 +155,17 @@ public final class CapeTiles {
             int[] delays;
             if (layout != null && layout.valid()) {
                 for (int f = 0; f < layout.frames(); f++) {
-                    int cw = layout.canvasWidth(); NativeImage canvas = new NativeImage(cw, cw / 2, true);
+                    int cw = layout.canvasWidth(), ch = cw / 2;
+                    int[] argb = new int[cw * ch];
                     int[] pixels = picture.frames().getFirst();
                     int fw = layout.frameWidth(), fh = layout.frameHeight();
                     int[] dims = CapeImages.pixelatedDimensions(fw, fh, amount);
-                    for (int y = 0; y < layout.frameHeight() && y < cw / 2; y++)
+                    for (int y = 0; y < layout.frameHeight() && y < ch; y++)
                         for (int x = 0; x < layout.frameWidth() && x < cw; x++)
-                            canvas.setPixel(x, y, pixels[(f * fh + (y * dims[1] / fh) * fh / dims[1]) * picture.width() + (x * dims[0] / fw) * fw / dims[0]]);
+                            argb[y * cw + x] = pixels[(f * fh + (y * dims[1] / fh) * fh / dims[1]) * picture.width() + (x * dims[0] / fw) * fw / dims[0]];
+                    CapeImages.repairElytra(argb, cw);
+                    NativeImage canvas = new NativeImage(cw, ch, true);
+                    for (int y = 0; y < ch; y++) for (int x = 0; x < cw; x++) canvas.setPixel(x, y, argb[y * cw + x]);
                     frames.add(canvas);
                 }
                 delays = new int[frames.size()]; java.util.Arrays.fill(delays, 100);

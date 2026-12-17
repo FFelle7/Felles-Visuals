@@ -38,7 +38,9 @@ public final class SkySettingsTest {
             copy.save(file);
             copy = SkySettings.load(file);
             assert copy.cloudsEnabled && copy.cloudCoverage == 0.7f : "Restoring clouds should retain coverage";
-            assert SkyQuality.ULTRA.next() == SkyQuality.REAL && SkyQuality.REAL.next() == SkyQuality.BALANCED;
+            assert SkyQuality.ULTRA.next() == SkyQuality.REAL && SkyQuality.REAL.next() == SkyQuality.POOR;
+            assert SkyQuality.POOR.next() == SkyQuality.BALANCED;
+            assert SkyQuality.POOR.cloudSteps() < SkyQuality.BALANCED.cloudSteps() && SkyQuality.POOR.detailLevel() < SkyQuality.BALANCED.detailLevel();
             assert SkyQuality.REAL.cloudSteps() > SkyQuality.ULTRA.cloudSteps();
             assert SkyQuality.REAL.detailLevel() > SkyQuality.ULTRA.detailLevel();
             Files.writeString(file, "{\"enabled\":false,\"style\":\"UNKNOWN\",\"quality\":null,\"brightness\":99,\"cloudCoverage\":-1,\"animationSpeed\":\"NaN\"}");

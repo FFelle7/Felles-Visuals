@@ -40,8 +40,14 @@ final class MenuMedia {
             ImageReader reader = readers.next();
             try {
                 reader.setInput(stream, true);
-                Size size = checkedSize(reader.getWidth(0), reader.getHeight(0), limit);
-                BufferedImage image = reader.read(0);
+                int sourceWidth = reader.getWidth(0), sourceHeight = reader.getHeight(0);
+                // 4K and larger pictures load at full detail up to the GPU's limit; beyond it they are read at a
+                // fraction of their pixels instead of being refused.
+                int step = subsampling(sourceWidth, sourceHeight, limit);
+                var param = reader.getDefaultReadParam();
+                if (step > 1) param.setSourceSubsampling(step, step, 0, 0);
+                BufferedImage image = reader.read(0, param);
+                Size size = checkedSize(image.getWidth(), image.getHeight(), limit);
                 byte[] pixels = new byte[size.bytes()];
                 var rgba = ByteBuffer.wrap(pixels).asIntBuffer();
                 int[] row = new int[size.width()];
@@ -56,6 +62,16 @@ final class MenuMedia {
         }
     }
 
+    /** How many source pixels to step over so a picture fits the texture limit and 40 megapixels. */
+    static int subsampling(int width, int height, int limit) {
+        if (width < 1 || height < 1) return 1;
+        int step = Math.max(1, Math.max(ceilDiv(width, limit), ceilDiv(height, limit)));
+        while ((long) (width / step) * (height / step) > 40_000_000L) step++;
+        return step;
+    }
+
+    private static int ceilDiv(int value, int by) { return by <= 0 ? 1 : (value + by - 1) / by; }
+
     private static Size checkedSize(int width, int height, int limit) throws IOException {
         if (width < 1 || height < 1 || width > limit || height > limit || (long) width * height > 40_000_000L)
             throw new IOException("Background exceeds the supported texture size");
@@ -64,26 +80,8 @@ final class MenuMedia {
 
     // FFmpeg emits a PAM header before every RGBA frame, including after video rotation.
     static Size readHeader(InputStream input, int limit) throws IOException {
-        if (!line(input).equals("P7")) throw new IOException("Invalid video frame header");
-        int width = 0, height = 0;
-        for (int i = 0; i < 10; i++) {
-            String field = line(input);
-            if (field.equals("ENDHDR")) return checkedSize(width, height, limit);
-            if (field.startsWith("WIDTH ")) width = Integer.parseInt(field.substring(6));
-            if (field.startsWith("HEIGHT ")) height = Integer.parseInt(field.substring(7));
-        }
-        throw new IOException("Invalid video frame header");
-    }
-
-    private static String line(InputStream input) throws IOException {
-        StringBuilder text = new StringBuilder();
-        for (int i = 0; i < 80; i++) {
-            int value = input.read();
-            if (value == -1) throw new EOFException("Could not decode animation");
-            if (value == '\n') return text.toString();
-            text.append((char) value);
-        }
-        throw new IOException("Invalid video frame header");
+        int[] size = PamFrames.readHeader(input, limit);
+        return checkedSize(size[0], size[1], limit);
     }
 
     /** Scales 16-bit little-endian samples in place. The slider value is squared so that it sounds even. */
@@ -99,59 +97,157 @@ final class MenuMedia {
         }
     }
 
+    /**
+     * A looping video, decoded by FFmpeg at the size it is shown at and paced by the clock. When the computer cannot
+     * decode fast enough, it lowers the frame rate and then the resolution and carries on from the same moment,
+     * so the video never falls into slow motion.
+     */
     static final class Playback implements AutoCloseable {
+        /** Above this many pixels a frame, 60 fps costs more to copy than it shows; the rate is capped at 30. */
+        private static final long HEAVY_PIXELS = 2560L * 1440L;
         final CompletableFuture<Void> ready = new CompletableFuture<>();
         private Process decoder, audioDecoder;
         private SourceDataLine audioLine;
         private boolean closed;
         private Frame frame;
+        private volatile String quality = "";
 
-        Playback(Path file, int limit, boolean includeAudio) {
-            Thread.startVirtualThread(() -> decode(file, limit, includeAudio));
+        /** Where the FFmpeg command comes from; tests pass one on PATH instead of the game's own. */
+        interface Ffmpeg { String command() throws IOException; }
+
+        private final Ffmpeg ffmpegSource;
+
+        Playback(Path file, int limit, boolean includeAudio, int outWidth, int outHeight) {
+            this(file, limit, includeAudio, outWidth, outHeight, FfmpegInstaller::command);
         }
 
-        private void decode(Path file, int limit, boolean includeAudio) {
+        Playback(Path file, int limit, boolean includeAudio, int outWidth, int outHeight, Ffmpeg ffmpeg) {
+            this.ffmpegSource = ffmpeg;
+            Thread.startVirtualThread(() -> decode(file, limit, includeAudio, outWidth, outHeight));
+        }
+
+        /** The size and rate being decoded, for the settings page. */
+        String quality() { return quality; }
+
+        private void decode(Path file, int limit, boolean includeAudio, int outWidth, int outHeight) {
             try {
                 if (!Files.isRegularFile(file)) throw new IOException("Background file is missing");
                 // May download FFmpeg first, so the open timeout only starts afterwards.
-                String ffmpeg = FfmpegInstaller.command();
+                String ffmpeg = ffmpegSource.command();
                 CompletableFuture.delayedExecutor(20, TimeUnit.SECONDS).execute(() -> {
                     if (ready.completeExceptionally(new IOException("Animation took too long to open"))) close();
                 });
-                Process process;
+                VideoProbe probe;
+                try {
+                    probe = VideoProbe.of(ffmpeg, file);
+                } catch (IOException error) {
+                    // Some containers (an animated GIF on an old build) describe themselves oddly; decode at the window size.
+                    probe = new VideoProbe(Math.max(2, outWidth), Math.max(2, outHeight), VideoProbe.FALLBACK_FPS, 0);
+                }
                 synchronized (this) {
                     if (closed) return;
                     if (includeAudio) Thread.startVirtualThread(() -> decodeAudio(file, ffmpeg));
-                    try {
-                        decoder = new ProcessBuilder(ffmpeg, "-nostdin", "-v", "error", "-stream_loop", "-1", "-re",
-                                "-protocol_whitelist", "file", "-i", file.toAbsolutePath().toString(),
-                                "-map", "0:v:0", "-an", "-fps_mode", "passthrough",
-                                "-pix_fmt", "rgba", "-c:v", "pam", "-f", "image2pipe", "pipe:1")
-                                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
-                    } catch (IOException error) {
-                        throw new IOException("Animation requires FFmpeg on PATH", error);
-                    }
-                    process = decoder;
                 }
-                try (var input = new java.io.BufferedInputStream(process.getInputStream(), 64 * 1024)) {
-                    byte[] pixels = null;
-                    while (true) {
-                        Size size = readHeader(input, limit);
-                        if (pixels == null || pixels.length != size.bytes()) pixels = new byte[size.bytes()];
-                        if (input.readNBytes(pixels, 0, pixels.length) != pixels.length) throw new EOFException("Incomplete video frame");
-                        synchronized (this) {
-                            if (closed) return;
-                            Frame previous = frame;
-                            frame = new Frame(size, pixels);
-                            pixels = previous == null ? null : previous.rgba();
-                        }
-                        ready.complete(null);
-                    }
+                int[] size = VideoProbe.coverSize(probe.width(), probe.height(), Math.max(2, outWidth), Math.max(2, outHeight), limit);
+                double fps = Math.min(probe.fps(), (long) size[0] * size[1] > HEAVY_PIXELS ? 30 : 60);
+                long origin = System.nanoTime();
+                double start = 0;
+                // Each pass decodes until it falls too far behind, then the next starts lighter at the same moment.
+                for (int attempt = 0; ; attempt++) {
+                    quality = size[0] + "x" + size[1] + " at " + Math.round(fps) + " fps";
+                    double behind = play(ffmpeg, file, size, fps, start, origin, limit);
+                    if (behind < 0) return;
+                    if (attempt >= 4) throw new IOException("This computer can't decode the video fast enough");
+                    if (fps > 24) fps = Math.max(24, fps / 2);
+                    else size = new int[] {Math.max(2, (int) (size[0] * 0.7) & ~1), Math.max(2, (int) (size[1] * 0.7) & ~1)};
+                    double elapsed = (System.nanoTime() - origin) / 1e9;
+                    start = probe.seconds() > 0.5 ? elapsed % probe.seconds() : 0;
                 }
             } catch (IOException | RuntimeException error) {
                 ready.completeExceptionally(error);
             } finally {
                 close();
+            }
+        }
+
+        /**
+         * Shows frames on time until closed (returns -1) or until the decoder has fallen a second behind the clock
+         * (returns how far behind). Frames that arrive late are skipped rather than shown late.
+         */
+        private double play(String ffmpeg, Path file, int[] size, double fps, double start, long origin, int limit) throws IOException {
+            Process process;
+            // Frames travel over a loopback socket: a Windows process pipe moves only ~50 MB/s (4 KB at a time),
+            // which held a 1080p video to six frames a second and caused the old slow motion. Loopback moves >1 GB/s.
+            try (var server = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress())) {
+                synchronized (this) {
+                    if (closed) return -1;
+                    var command = new java.util.ArrayList<>(java.util.List.of(ffmpeg, "-nostdin", "-v", "error",
+                            // Hardware decoding when the GPU offers it; FFmpeg falls back to the CPU by itself.
+                            "-hwaccel", "auto", "-stream_loop", "-1"));
+                    if (start > 0.05) command.addAll(java.util.List.of("-ss", String.format(Locale.ROOT, "%.3f", start)));
+                    command.addAll(java.util.List.of("-protocol_whitelist", "file", "-i", file.toAbsolutePath().toString(),
+                            "-map", "0:v:0", "-an", "-sn",
+                            "-vf", String.format(Locale.ROOT, "fps=%.3f,scale=%d:%d:flags=bilinear", fps, size[0], size[1]),
+                            "-pix_fmt", "rgba", "-c:v", "pam", "-f", "image2pipe",
+                            "tcp://127.0.0.1:" + server.getLocalPort()));
+                    try {
+                        decoder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD)
+                                .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+                    } catch (IOException error) {
+                        throw new IOException("Animation requires FFmpeg on PATH", error);
+                    }
+                    process = decoder;
+                }
+                server.setSoTimeout(15_000);
+                java.net.Socket socket;
+                try {
+                    socket = server.accept();
+                } catch (java.net.SocketTimeoutException timeout) {
+                    synchronized (this) { if (closed) return -1; }
+                    throw new IOException("FFmpeg could not open the video");
+                }
+                try (socket; var input = new java.io.BufferedInputStream(socket.getInputStream(), 1 << 20)) {
+                    return receive(input, process, fps, limit);
+                }
+            } catch (IOException error) {
+                synchronized (this) { if (closed) return -1; }
+                throw error;
+            }
+        }
+
+        private double receive(java.io.InputStream input, Process process, double fps, int limit) throws IOException {
+            long interval = (long) (1e9 / fps);
+            long first = 0, shownAt = 0;
+            int lateRun = 0;
+            byte[] pixels = null;
+            for (long index = 0; ; index++) {
+                Size decoded = readHeader(input, limit);
+                if (pixels == null || pixels.length != decoded.bytes()) pixels = new byte[decoded.bytes()];
+                if (input.readNBytes(pixels, 0, pixels.length) != pixels.length) throw new EOFException("Incomplete video frame");
+                long now = System.nanoTime();
+                if (first == 0) first = now;
+                long due = first + index * interval;
+                if (now < due) {
+                    java.util.concurrent.locks.LockSupport.parkNanos(due - now);
+                    lateRun = 0;
+                } else if (now - due > 2 * interval) {
+                    // Behind the clock: a whole second behind means this size or rate is too heavy for the computer.
+                    if (++lateRun > Math.max(8, fps) && now - due > 1_000_000_000L) {
+                        synchronized (this) { if (closed) return -1; }
+                        process.destroyForcibly();
+                        return (now - due) / 1e9;
+                    }
+                    // Skip late frames to catch up, but never leave the picture frozen for long.
+                    if (frame != null && now - shownAt < 100_000_000L) continue;
+                } else lateRun = 0;
+                synchronized (this) {
+                    if (closed) return -1;
+                    Frame previous = frame;
+                    frame = new Frame(decoded, pixels);
+                    pixels = previous == null || previous.rgba().length != pixels.length ? null : previous.rgba();
+                }
+                shownAt = System.nanoTime();
+                ready.complete(null);
             }
         }
 
@@ -194,6 +290,8 @@ final class MenuMedia {
         synchronized void show(java.util.function.Consumer<Frame> consumer, Frame previous) {
             if (frame != null && frame != previous) consumer.accept(frame);
         }
+
+        /** Stops the current decoder but keeps the audio; used when it is replaced by a lighter one. */
 
         @Override public synchronized void close() {
             closed = true;

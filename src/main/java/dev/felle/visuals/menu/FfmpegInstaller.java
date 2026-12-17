@@ -18,8 +18,8 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import net.fabricmc.loader.api.FabricLoader;
 
-/** Supplies FFmpeg for animated backgrounds: the one on PATH, or a pinned Windows build downloaded once. */
-final class FfmpegInstaller {
+/** Supplies FFmpeg for animated backgrounds, video capes and the radio: the one on PATH, or a pinned Windows build downloaded once. */
+public final class FfmpegInstaller {
     // gyan.dev's release, the same project winget installs. Update the URL and checksum together.
     private static final URI SOURCE = URI.create(
             "https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip");
@@ -29,10 +29,10 @@ final class FfmpegInstaller {
     private FfmpegInstaller() {}
 
     /** Download percentage, or -1 when nothing is downloading. */
-    static int progress() { return progress; }
+    public static int progress() { return progress; }
 
     /** The command that starts FFmpeg. Blocks while downloading, so never call it on the render thread. */
-    static String command() throws IOException {
+    public static String command() throws IOException {
         Path dir = FabricLoader.getInstance().getConfigDir().resolve("fellesvisuals").resolve("ffmpeg");
         boolean windows = System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows")
                 && System.getProperty("os.arch").contains("64");

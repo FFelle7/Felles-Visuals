@@ -516,7 +516,7 @@ vec3 aurora(vec3 rd, float time, float footprint) {
     if (rd.y<0.004) return vec3(0.0);
     vec3 edgeColor, bodyColor, crownColor;
     auroraPalette(edgeColor,bodyColor,crownColor);
-    int samples=Settings.z>2.5 ? 40 : Settings.z>0.5 ? 32 : 24;
+    int samples=Settings.z>2.5 ? 40 : Settings.z>0.5 ? 32 : Settings.z<-0.5 ? 14 : 24;
     float bend=rd.y+0.14;
     vec3 light=vec3(0.0);
     for (int i=0; i<samples; ++i) {
@@ -944,11 +944,12 @@ vec4 clouds(vec3 rd, vec3 sun, vec3 moon, float time, float day, float moonUp, v
     float start=1.4/rd.y, finish=min(2.35/rd.y,24.0);
     if (finish<=start) return vec4(0.0);
     // Steps follow the path length through the layer: steep rays need far fewer samples.
-    steps=max(14,int(float(steps)*clamp((finish-start)/7.0,0.22,1.0)));
+    // The Poor tier lets steep rays go down to 8 samples; the jittered start hides the coarser steps.
+    steps=max(Settings.z<-0.5 ? 8 : 14,int(float(steps)*clamp((finish-start)/7.0,0.22,1.0)));
     int themeCloudStyle = skyStyle();
     bool softThemeClouds = themeCloudStyle==6 || themeCloudStyle==8;
     // Stable, sufficiently dense integration prevents the stippling visible in light clouds.
-    if (softThemeClouds) steps=max(steps,48);
+    if (softThemeClouds) steps=max(steps,Settings.z<-0.5 ? 24 : 48);
     float dt=(finish-start)/float(steps), transmission=1.0;
     // A continuous phase on the sky keeps the illuminated edges coherent across frames and reflections.
     float jitter=softThemeClouds ? 0.5 : 0.30+0.40*noise3(rd*19.0);

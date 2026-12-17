@@ -226,6 +226,18 @@ public final class HudTests {
         check(symmetric(circle) && circle.contains("6,0") && circle.contains("0,-6") && !circle.contains("0,0") && !circle.contains("3,0"),
                 "a ring of radius six");
         check(HudCrosshair.shape(HudProfile.CrosshairStyle.VANILLA, 5, 2, 1).length == 0, "vanilla draws nothing of ours");
+        var crossDot = pixels(HudCrosshair.shape(HudProfile.CrosshairStyle.CROSS_DOT, 4, 2, 1));
+        check(crossDot.contains("0,0") && !crossDot.contains("2,0") && crossDot.contains("3,0") && symmetric(crossDot), "cross with a centre dot");
+        var x = pixels(HudCrosshair.shape(HudProfile.CrosshairStyle.X, 4, 1, 1));
+        check(x.size() == 16 && x.contains("2,2") && x.contains("-5,-5") && !x.contains("1,1") && !x.contains("0,0") && symmetric(x), "four diagonal arms");
+        var t = pixels(HudCrosshair.shape(HudProfile.CrosshairStyle.T, 4, 2, 1));
+        check(t.contains("0,3") && !t.contains("0,-3") && t.contains("3,0") && t.contains("-3,0"), "a T has no top arm");
+        var square = pixels(HudCrosshair.shape(HudProfile.CrosshairStyle.SQUARE, 5, 0, 1));
+        check(symmetric(square) && square.contains("5,5") && square.contains("0,5") && !square.contains("0,0") && !square.contains("4,0"), "a hollow square");
+        var arrow = pixels(HudCrosshair.shape(HudProfile.CrosshairStyle.CHEVRON, 4, 0, 1));
+        check(arrow.contains("2,2") && arrow.contains("-2,2") && !arrow.contains("2,-2"), "an arrow points up from below");
+        check(pixels(HudCrosshair.withDot(HudCrosshair.shape(HudProfile.CrosshairStyle.CIRCLE, 6, 0, 1), 1)).contains("0,0"), "a ring can carry a dot");
+        check(HudCrosshair.shape(HudProfile.CrosshairStyle.IMAGE, 5, 2, 1).length == 0, "the picture is drawn, not filled");
         var brackets = pixels(HudCrosshair.brackets(8, 3));
         check(symmetric(brackets) && brackets.contains("8,8") && brackets.contains("6,8") && !brackets.contains("5,8")
                 && !brackets.contains("0,8"), "four corners, open sides");

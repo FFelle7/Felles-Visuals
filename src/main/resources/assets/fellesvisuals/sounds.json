@@ -1,0 +1,7 @@
+{
+  "radio": {
+    "sounds": [
+      { "name": "fellesvisuals:radio/stream", "stream": true }
+    ]
+  }
+}

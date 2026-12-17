@@ -44,7 +44,7 @@ final class HubPages {
         pages.add(weather());
         // Color Correction and HDR Tuning are not listed (see RetiredModules).
         pages.addAll(List.of(StretchPage.create(),
-                StudioPages.motion(hub), pvp(hub), StudioPages.ui(hub), StudioPages.hud(hub), cosmetics(hub), music(), SoundEqPage.create()));
+                StudioPages.motion(hub), pvp(hub), StudioPages.ui(hub), StudioPages.hud(hub), cosmetics(hub), music(), SoundEqPage.create(), RadioPage.create()));
         return List.copyOf(pages);
     }
 
@@ -110,10 +110,11 @@ final class HubPages {
                                         new SwatchControl(new int[][] {{0x9AA4B5, 0xEEF2FF}, {0xFFFFFF, 0x8CC8FF}, {0xFFFFFF, 0xFFC86B}, {0xFFFFFF, 0x72FF9E}, {0xFFFFFF, 0xFF8CD2}, {0xFFFFFF, 0xB88CFF}},
                                                 () -> Math.round(s.meteorColor), i -> s.meteorColor = i), () -> s.meteorFrequency > 0)),
                         new Section("Quality",
-                                new Row("Detail", "Cloud ray-march steps and noise detail. REAL is the most demanding.",
+                                new Row("Detail", "Cloud ray-march steps and noise detail. Poor is the lightest, REAL the most demanding.",
                                         new SegmentedControl<>(List.of(SkyQuality.values()), q -> q.label, () -> s.quality, v -> s.quality = v)),
-                                new Row("Resolution", "Supersampling of the sky only; the world stays at native resolution.",
-                                        new SegmentedControl<>(List.of(1, 2, 4), r -> r + "×", () -> s.skyResolutionScale, v -> s.skyResolutionScale = v))),
+                                new Row("Resolution", "0× draws the sky at half size and smooths it back up: a quarter of the cost and "
+                                        + "nearly identical, often more FPS than any other setting. 2× and 4× supersample the stars. The world stays native.",
+                                        new SegmentedControl<>(List.of(0, 1, 2, 4), r -> r + "×", () -> s.skyResolutionScale, v -> s.skyResolutionScale = v))),
                 ShareRows.section(dev.felle.visuals.share.SharedLook.SKY)));
     }
 
@@ -338,18 +339,19 @@ final class HubPages {
                         () -> hats.enabled && !dev.felle.visuals.cosmetics.hat.Hats.all().isEmpty()));
     }
 
-    /** Cape options that do not pick a cape: the GIF, the library, the picture, the folder and elytra. */
+    /** Cape options that do not pick a cape: animation, the library, the picture or video, the folder and elytra. */
     private static Section cosmeticTools(FellesHubScreen hub) {
         SkySettings s = FellesVisualsClient.settings();
         return new Section("Cape tools",
-                new Row("Animate GIF", "Play the GIF on your cape, on loop, with its own timing. Off shows the first frame.",
+                new Row("Animate GIF / video", "Play the GIF or video on your cape, on loop, with its own timing. Off shows the first frame.",
                         toggle(() -> s.capeAnimate, v -> s.capeAnimate = v), dev.felle.visuals.cosmetics.CapeManager::selectedIsGif),
                 new Row("Cape library", "All your capes as thumbnails: search, favourites, rename, and a trash you can restore from.",
                         new ButtonControl("Open library", true,
                                 () -> net.minecraft.client.Minecraft.getInstance().gui.setScreen(new dev.felle.visuals.cosmetics.CapeLibraryScreen(hub)))),
-                new Row("Add a cape", "Any picture is stretched onto the cape; real 64x32 cape textures are used as drawn.",
-                        new ButtonControl("Choose image...", true, dev.felle.visuals.cosmetics.CapeManager::pickFile)),
-                new Row("Capes folder", "Open the folder; any PNG you put there shows up in the list.",
+                new Row("Add a cape", "Any picture is stretched onto the cape; real 64x32 cape textures are used as drawn. "
+                        + "MP4, WEBM, MOV and MKV videos play on the cape, cropped to its shape (first 12 seconds, up to 20 fps).",
+                        new ButtonControl("Choose image or video...", true, dev.felle.visuals.cosmetics.CapeManager::pickFile)),
+                new Row("Capes folder", "Open the folder; any picture or video you put there shows up in the list.",
                         new ButtonControl("Open folder", false, dev.felle.visuals.cosmetics.CapeManager::openFolder)),
                 new Row("Also on elytra", "Use the cape's art on your elytra too, like real capes.",
                         toggle(() -> s.capeElytra, v -> s.capeElytra = v)));

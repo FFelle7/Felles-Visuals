@@ -1,6 +1,8 @@
 {
   "key.fellesvisuals.settings": "Open FellesVisuals",
   "key.fellesvisuals.stretch": "Toggle Stretch",
+  "key.fellesvisuals.radio_toggle": "Radio: play / pause",
+  "key.fellesvisuals.radio_next": "Radio: next song",
   "key.fellesvisuals.hud_editor": "Open HUD editor",
   "key.fellesvisuals.hud_hide": "Hide HUD widgets",
   "key.category.fellesvisuals.general": "FellesVisuals"

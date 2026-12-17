@@ -32,7 +32,9 @@ public final class CustomMenuBackground {
 
     public static String status() {
         int progress = FfmpegInstaller.progress();
-        return opening && progress >= 0 ? "Downloading FFmpeg… " + progress + "%" : status;
+        if (opening && progress >= 0) return "Downloading FFmpeg… " + progress + "%";
+        String quality = quality();
+        return quality.isEmpty() ? status : status + " · " + quality;
     }
 
     public static void choose() {
@@ -76,7 +78,9 @@ public final class CustomMenuBackground {
         status = "Opening…";
         int limit = RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSize();
         if (MenuMedia.animated(file)) {
-            MenuMedia.Playback next = new MenuMedia.Playback(file, limit, MenuSettings.get().includeVideoAudio);
+            var window = client.getWindow();
+            MenuMedia.Playback next = new MenuMedia.Playback(file, limit, MenuSettings.get().includeVideoAudio,
+                    window.getWidth(), window.getHeight());
             pending = next;
             next.ready.whenComplete((unused, error) -> client.execute(() -> {
                 if (generation != request) return;
@@ -118,6 +122,9 @@ public final class CustomMenuBackground {
         }
         status = file.getFileName().toString();
     }
+
+    /** The size and frame rate the background video decodes at, or "" for a picture or nothing. */
+    public static String quality() { return playback == null ? "" : playback.quality(); }
 
     private static void clear() {
         if (playback != null) playback.close();

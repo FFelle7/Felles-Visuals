@@ -280,6 +280,30 @@ public final class WeatherTest {
         require(cape[(1 * k) * 64 * k + 1 * k] == 0xFFFFFFFF, "The picture's corner lands on the cape's outside corner");
         int inside = cape[(1 * k) * 64 * k + 21 * k + k - 1];
         require(((inside >> 16) & 255) < 255 && ((inside >> 16) & 255) > 100, "The inside is the mirrored picture, darker");
+        // The elytra is a thin wing like Minecraft's: the outer face in the wing's shape, nothing else of the slab.
+        int row = 64 * k;
+        require((cape[(10 * k) * row + 40 * k] >>> 24) == 255, "The outer face of the wing carries the picture");
+        require((cape[(10 * k) * row + 28 * k] >>> 24) == 0, "The elytra's underside slab is clear, as in vanilla");
+        require((cape[(21 * k) * row + 37 * k] >>> 24) == 0, "Outside the vanilla wing shape is clear");
+        require((cape[(15 * k) * row + 22 * k] >>> 24) == 255, "The wing's rim matches vanilla's");
+        int[] solid = new int[64 * 32];
+        java.util.Arrays.fill(solid, 0xFF336699);
+        dev.felle.visuals.cosmetics.CapeImages.repairElytra(solid, 64);
+        require((solid[10 * 64 + 28] >>> 24) == 0 && (solid[10 * 64 + 40] >>> 24) == 255 && (solid[5 * 64 + 5] >>> 24) == 255,
+                "A cape file painted solid gets the wing shape; the cape itself is untouched");
+        int[] classic = new int[64 * 32];
+        for (int y = 0; y < 17; y++) for (int x = 0; x < 22; x++) classic[y * 64 + x] = 0xFF884422;
+        dev.felle.visuals.cosmetics.CapeImages.repairElytra(classic, 64);
+        require((classic[10 * 64 + 40] & 0xFFFFFF) == 0x884422 && (classic[10 * 64 + 28] >>> 24) == 0,
+                "A classic cape without elytra art wears its own face on the elytra instead of an invisible one");
+        int[] drawn = new int[64 * 32];
+        drawn[10 * 64 + 40] = 0xFFFFFFFF;
+        drawn[10 * 64 + 28] = 0xFF00FF00;
+        dev.felle.visuals.cosmetics.CapeImages.repairElytra(drawn, 64);
+        require(drawn[10 * 64 + 28] == 0xFF00FF00, "Elytra art drawn by hand stays exactly as drawn");
+        require(dev.felle.visuals.cosmetics.CapeImages.supported("clip.MP4") && dev.felle.visuals.cosmetics.CapeImages.video("a.webm")
+                && dev.felle.visuals.cosmetics.CapeImages.animated("a.gif") && !dev.felle.visuals.cosmetics.CapeImages.video("a.gif"),
+                "Videos are accepted as animated capes");
         require(dev.felle.visuals.cosmetics.CapeImages.scaleFor(1024, 1536, 12) == 103, "Animated artwork keeps source detail");
         require(dev.felle.visuals.cosmetics.CapeImages.scaleFor(1172, 1920, 12) == 120, "Full-size portrait artwork keeps source detail");
         require(dev.felle.visuals.cosmetics.CapeImages.animatedScaleFor(1172, 1920) == 32, "Animated capes cap upload size");

@@ -24,11 +24,24 @@ import org.w3c.dom.Node;
  * Pure Java (ImageIO), so it is testable without Minecraft.
  */
 public final class CapeImages {
-    public static final List<String> EXTENSIONS = List.of(".png", ".jpg", ".jpeg", ".gif", ".bmp");
+    public static final List<String> IMAGE_EXTENSIONS = List.of(".png", ".jpg", ".jpeg", ".gif", ".bmp");
+    /** Videos play on the cape like a GIF, decoded small by FFmpeg. */
+    public static final List<String> VIDEO_EXTENSIONS = List.of(".mp4", ".webm", ".mov", ".mkv", ".m4v");
+    public static final List<String> EXTENSIONS = java.util.stream.Stream.concat(IMAGE_EXTENSIONS.stream(), VIDEO_EXTENSIONS.stream()).toList();
     public static final int MAX_FRAMES = 120, MAX_BYTES = 25 * 1024 * 1024, MAX_SCALE = 410;
+    /**
+     * A video cape is cropped to the cape's own 10:16 shape and decoded at this size: sharp on the cape, about
+     * 15 MB for a full clip in memory, and small enough to upload.
+     */
+    public static final int VIDEO_WIDTH = 100, VIDEO_HEIGHT = 160, VIDEO_MAX_FPS = 20, VIDEO_MAX_SECONDS = 12;
+    public static final long MAX_VIDEO_BYTES = 1024L * 1024 * 1024;
 
-    /** ARGB frames of equal size; {@code delays} in milliseconds. */
-    public record Picture(int width, int height, List<int[]> frames, int[] delays, boolean gif) {}
+    /** ARGB frames of equal size; {@code delays} in milliseconds. {@code gif} means animated frames (a GIF or a video). */
+    public record Picture(int width, int height, List<int[]> frames, int[] delays, boolean gif, boolean video) {
+        public Picture(int width, int height, List<int[]> frames, int[] delays, boolean gif) {
+            this(width, height, frames, delays, gif, false);
+        }
+    }
 
     private CapeImages() {}
 
@@ -37,7 +50,21 @@ public final class CapeImages {
         return EXTENSIONS.stream().anyMatch(lower::endsWith);
     }
 
+    public static boolean video(String fileName) {
+        String lower = fileName.toLowerCase(Locale.ROOT);
+        return VIDEO_EXTENSIONS.stream().anyMatch(lower::endsWith);
+    }
+
+    /** GIFs and videos: the files the Animate option applies to. */
+    public static boolean animated(String fileName) {
+        return video(fileName) || fileName.toLowerCase(Locale.ROOT).endsWith(".gif");
+    }
+
     public static Picture read(Path file) throws IOException {
+        if (video(file.getFileName().toString())) {
+            if (Files.size(file) > MAX_VIDEO_BYTES) throw new IOException("Videos can be at most 1 GB");
+            return readVideo(file, dev.felle.visuals.menu.FfmpegInstaller.command());
+        }
         if (Files.size(file) > MAX_BYTES) throw new IOException("Images can be at most 25 MB");
         if (file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".gif")) return readGif(file);
         try (InputStream input = Files.newInputStream(file);
@@ -52,6 +79,102 @@ public final class CapeImages {
                 return new Picture(image.getWidth(), image.getHeight(), List.of(argb(image)), new int[] {100}, false);
             } finally { reader.dispose(); }
         }
+    }
+
+    /**
+     * The FFmpeg filter that crops a video to the cape's 10:16 shape around its centre, then scales and paces it.
+     * Shared with the upload, so a synced cape looks exactly like the local one.
+     */
+    public static String videoFilter(double fps) {
+        return String.format(Locale.ROOT, "crop=w='min(iw,ih*10/16)':h='min(ih,iw*16/10)',fps=%.3f,scale=%d:%d:flags=area",
+                fps, VIDEO_WIDTH, VIDEO_HEIGHT);
+    }
+
+    /** The first {@link #VIDEO_MAX_SECONDS} seconds of a video as cape frames, at most {@link #VIDEO_MAX_FPS} a second. */
+    public static Picture readVideo(Path file, String ffmpeg) throws IOException {
+        double fps;
+        try {
+            fps = Math.min(VIDEO_MAX_FPS, dev.felle.visuals.menu.VideoProbe.of(ffmpeg, file).fps());
+        } catch (IOException unknown) {
+            fps = VIDEO_MAX_FPS;
+        }
+        int maxFrames = (int) Math.ceil(fps * VIDEO_MAX_SECONDS);
+        Process process = new ProcessBuilder(ffmpeg, "-nostdin", "-v", "error", "-protocol_whitelist", "file",
+                "-i", file.toAbsolutePath().toString(), "-t", Integer.toString(VIDEO_MAX_SECONDS),
+                "-map", "0:v:0", "-an", "-sn", "-vf", videoFilter(fps), "-frames:v", Integer.toString(maxFrames),
+                "-pix_fmt", "rgba", "-c:v", "pam", "-f", "image2pipe", "pipe:1")
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        List<int[]> frames = new ArrayList<>();
+        try (var input = new java.io.BufferedInputStream(process.getInputStream(), 1 << 16)) {
+            byte[] rgba = null;
+            while (frames.size() < maxFrames) {
+                int[] size;
+                try {
+                    size = dev.felle.visuals.menu.PamFrames.readHeader(input, 4096);
+                } catch (java.io.EOFException end) {
+                    break;
+                }
+                int pixels = size[0] * size[1];
+                if (size[0] != VIDEO_WIDTH || size[1] != VIDEO_HEIGHT) throw new IOException("Unexpected video frame size");
+                if (rgba == null) rgba = new byte[pixels * 4];
+                if (input.readNBytes(rgba, 0, rgba.length) != rgba.length) break;
+                int[] argb = new int[pixels];
+                for (int i = 0, o = 0; i < pixels; i++, o += 4)
+                    argb[i] = (rgba[o + 3] & 0xFF) << 24 | (rgba[o] & 0xFF) << 16 | (rgba[o + 1] & 0xFF) << 8 | rgba[o + 2] & 0xFF;
+                frames.add(argb);
+            }
+        } finally {
+            process.destroyForcibly();
+        }
+        if (frames.isEmpty()) throw new IOException("FFmpeg could not read this video");
+        int[] delays = new int[frames.size()];
+        java.util.Arrays.fill(delays, (int) Math.max(20, Math.round(1000 / fps)));
+        return new Picture(VIDEO_WIDTH, VIDEO_HEIGHT, frames, delays, true, true);
+    }
+
+    /** Synced video capes are at most this large after {@link #compactVideo}; the server refuses larger files. */
+    public static final int MAX_SYNCED_VIDEO_BYTES = 3 * 1024 * 1024;
+
+    /**
+     * Writes the small copy of a video cape that is shared with other players: cropped and scaled exactly as it
+     * is shown, silent, at most 12 seconds, as H.264 MP4. A typical clip is a few hundred kilobytes instead of
+     * megabytes. Falls back to MPEG-4 Part 2 when the FFmpeg build has no H.264 encoder.
+     */
+    public static void compactVideo(Path source, Path target, String ffmpeg) throws IOException {
+        double fps;
+        try {
+            fps = Math.min(VIDEO_MAX_FPS, dev.felle.visuals.menu.VideoProbe.of(ffmpeg, source).fps());
+        } catch (IOException unknown) {
+            fps = VIDEO_MAX_FPS;
+        }
+        List<List<String>> encoders = List.of(
+                List.of("-c:v", "libx264", "-preset", "slow", "-crf", "27", "-pix_fmt", "yuv420p", "-profile:v", "main"),
+                List.of("-c:v", "mpeg4", "-q:v", "7", "-pix_fmt", "yuv420p"));
+        IOException last = null;
+        for (List<String> encoder : encoders) {
+            List<String> command = new ArrayList<>(List.of(ffmpeg, "-nostdin", "-v", "error", "-y",
+                    "-protocol_whitelist", "file", "-i", source.toAbsolutePath().toString(),
+                    "-t", Integer.toString(VIDEO_MAX_SECONDS), "-map", "0:v:0", "-an", "-sn", "-dn",
+                    "-map_metadata", "-1", "-vf", videoFilter(fps)));
+            command.addAll(encoder);
+            command.addAll(List.of("-movflags", "+faststart", "-f", "mp4", target.toAbsolutePath().toString()));
+            Process process = new ProcessBuilder(command).redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            try {
+                if (!process.waitFor(120, java.util.concurrent.TimeUnit.SECONDS)) throw new IOException("Making the small copy took too long");
+                if (process.exitValue() == 0 && Files.isRegularFile(target) && Files.size(target) > 0) {
+                    if (Files.size(target) > MAX_SYNCED_VIDEO_BYTES) throw new IOException("The video is still over 3 MB after shrinking");
+                    return;
+                }
+                last = new IOException("FFmpeg could not shrink the video");
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while shrinking the video");
+            } finally {
+                process.destroyForcibly();
+            }
+        }
+        throw last;
     }
 
     private static Picture readGif(Path file) throws IOException {
@@ -162,8 +285,46 @@ public final class CapeImages {
     }
 
     /**
-     * The vanilla elytra layout: each wing is a 10x20 panel with a 2-thick rim. The whole picture goes on each panel,
-     * cropped to the panel's shape rather than squeezed, so it keeps its proportions on the wing.
+     * Minecraft's own elytra texture is mostly transparent: only a wing-shaped part of the outer face and a few edge
+     * pixels are drawn, and the model renders without back-face culling, so the wing reads as one thin shaped sheet.
+     * These rows are that shape over the elytra area (x 22..45, y 0..21 of the 64x32 layout). Filling the whole area
+     * instead turned the elytra into a thick rectangular slab.
+     */
+    private static final String[] ELYTRA_SHAPE = {
+            ".........#########......",
+            "..........##............",
+            "............########....",
+            "............#########...",
+            ".............#########..",
+            ".............#########..",
+            ".............#########..",
+            ".............##########.",
+            ".............##########.",
+            ".............##########.",
+            ".............##########.",
+            "#.............##########",
+            "#.............##########",
+            "#.............##########",
+            "#.............##########",
+            "#.............##########",
+            "#..............#########",
+            "#..............#########",
+            "#..............#########",
+            "#...............########",
+            "#...............########",
+            "#................#######"};
+    public static final int ELYTRA_X = 22, ELYTRA_WIDTH = 24, ELYTRA_HEIGHT = 22;
+
+    /** Whether the 64x32-layout pixel (x, y) is part of the vanilla wing shape. */
+    public static boolean elytraPixel(int x, int y) {
+        int column = x - ELYTRA_X;
+        return y >= 0 && y < ELYTRA_HEIGHT && column >= 0 && column < ELYTRA_WIDTH && ELYTRA_SHAPE[y].charAt(column) == '#';
+    }
+
+    /**
+     * The elytra: the whole picture goes on the outer face, cropped to the panel's shape rather than squeezed, the
+     * rim in the border colour, and everything outside the vanilla wing shape left clear, so it is as thin as
+     * Minecraft's own.
      */
     private static void elytra(int[] out, int cw, int[] src, int w, int h, int k, int edge, boolean pixelated) {
         // Taller panels than the picture: trim the sides; wider ones: trim the top and bottom.
@@ -171,9 +332,40 @@ public final class CapeImages {
         int startX = (w - cropW) / 2, startY = (h - cropH) / 2;
         int[] crop = new int[cropW * cropH];
         for (int y = 0; y < cropH; y++) System.arraycopy(src, (startY + y) * w + startX, crop, y * cropW, cropW);
-        fill(out, cw, 22 * k, 0, 24 * k, 22 * k, edge);
-        blit(out, cw, crop, cropW, cropH, 24 * k, 2 * k, 10 * k, 20 * k, true, 0.62f, pixelated); // underside
-        blit(out, cw, crop, cropW, cropH, 36 * k, 2 * k, 10 * k, 20 * k, false, 1f, pixelated);   // outer face
+        fill(out, cw, ELYTRA_X * k, 0, ELYTRA_WIDTH * k, ELYTRA_HEIGHT * k, edge);
+        blit(out, cw, crop, cropW, cropH, 36 * k, 2 * k, 10 * k, 20 * k, false, 1f, pixelated); // outer face
+        maskElytra(out, cw, k);
+    }
+
+    /** Clears every pixel of the elytra area outside the vanilla wing shape; {@code k} canvas pixels per layout pixel. */
+    public static void maskElytra(int[] argb, int cw, int k) {
+        for (int y = 0; y < ELYTRA_HEIGHT * k; y++)
+            for (int x = ELYTRA_X * k; x < (ELYTRA_X + ELYTRA_WIDTH) * k; x++)
+                if (!elytraPixel(x / k, y / k)) argb[y * cw + x] = 0;
+    }
+
+    /**
+     * Real cape files are used as drawn, with two repairs for the elytra: an area painted solid edge to edge gets
+     * the vanilla wing shape (else it is a thick slab), and an empty one (classic 22x17 capes have none, so the
+     * elytra was invisible) gets the cape's outside face, like a picture cape.
+     */
+    public static void repairElytra(int[] argb, int cw) {
+        int k = cw / 64, ch = argb.length / Math.max(1, cw);
+        if (k < 1 || ch < ELYTRA_HEIGHT * k) return;
+        boolean solid = true, empty = true;
+        for (int y = 0; y < ELYTRA_HEIGHT * k; y++)
+            for (int x = ELYTRA_X * k; x < (ELYTRA_X + ELYTRA_WIDTH) * k; x++) {
+                if ((argb[y * cw + x] >>> 24) == 0) solid = false;
+                else empty = false;
+            }
+        if (solid) maskElytra(argb, cw, k);
+        else if (empty) {
+            int w = 10 * k, h = 16 * k;
+            int[] face = new int[w * h];
+            for (int y = 0; y < h; y++) System.arraycopy(argb, (k + y) * cw + k, face, y * w, w);
+            for (int i = 0; i < face.length; i++) face[i] |= 0xFF000000;
+            elytra(argb, cw, face, w, h, k, shade(average(face, w, h), 0.8f), true);
+        }
     }
 
     private static void blit(int[] out, int cw, int[] src, int w, int h, int x0, int y0, int bw, int bh, boolean mirror, float light, boolean pixelated) {

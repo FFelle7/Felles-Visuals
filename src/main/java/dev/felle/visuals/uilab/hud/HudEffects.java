@@ -83,28 +83,21 @@ public final class HudEffects {
         return client.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof LivingEntity living && living.isAlive();
     }
 
-    private static int[][] shape = new int[0][];
-    private static long shapeKey = -1;
-
     /** Draws the chosen crosshair where vanilla's sprite goes; false leaves vanilla's. */
     public static boolean shapedCrosshair(GuiGraphicsExtractor g) {
         if (!HudRuntime.enabled()) return false;
         HudProfile profile = HudRuntime.profile();
-        if (profile.crosshairStyle == HudProfile.CrosshairStyle.VANILLA || otherCrosshairMod() != null) return false;
-        long key = profile.crosshairStyle.ordinal() | (long) profile.crosshairSize << 8 | (long) profile.crosshairGap << 16
-                | (long) profile.crosshairThickness << 24;
-        if (key != shapeKey) {
-            shape = HudCrosshair.shape(profile.crosshairStyle, profile.crosshairSize, profile.crosshairGap, profile.crosshairThickness);
-            shapeKey = key;
-        }
+        if (otherCrosshairMod() != null) return false;
         Minecraft client = Minecraft.getInstance();
+        // With "Crosshair fills" as the attack indicator, even Minecraft's own crosshair charges up.
+        CrosshairArt.Charge charge = AttackIndicator.crosshairCharge(client, profile);
+        boolean vanilla = profile.crosshairStyle == HudProfile.CrosshairStyle.VANILLA;
+        if (vanilla && charge == CrosshairArt.Charge.FULL) return false;
         int colour = profile.crosshairHighlight && onTarget(client) ? profile.crosshairColor : profile.crosshairShapeColor;
-        // The centre pixel of vanilla's 15x15 sprite.
-        int cx = (g.guiWidth() - 15) / 2 + 7, cy = (g.guiHeight() - 15) / 2 + 7;
-        if (profile.crosshairOutline) {
-            for (int[] r : shape) g.fill(cx + r[0] - 1, cy + r[1] - 1, cx + r[2] + 1, cy + r[3] + 1, 0xC0000000);
-        }
-        for (int[] r : shape) g.fill(cx + r[0], cy + r[1], cx + r[2], cy + r[3], 0xFF000000 | colour);
+        // The centre pixel of vanilla's 15x15 sprite, or the exact screen centre when drawn in screen pixels.
+        boolean crisp = profile.crosshairCrisp && !vanilla;
+        float cx = crisp ? g.guiWidth() / 2f : (g.guiWidth() - 15) / 2 + 7, cy = crisp ? g.guiHeight() / 2f : (g.guiHeight() - 15) / 2 + 7;
+        CrosshairArt.draw(g, profile, profile.crosshairStyle, colour, cx, cy, client.getWindow().getGuiScale(), charge);
         return true;
     }
 
@@ -113,6 +106,7 @@ public final class HudEffects {
     /** Drawn over the crosshair: the target colour on vanilla's, brackets on a target, and the hit marker. */
     public static void crosshair(GuiGraphicsExtractor g) {
         if (!HudRuntime.enabled()) return;
+        AttackIndicator.draw(g);
         HudProfile profile = HudRuntime.profile();
         if (!profile.crosshairHighlight && !profile.targetBrackets && !profile.hitMarkers) return;
         Minecraft client = Minecraft.getInstance();

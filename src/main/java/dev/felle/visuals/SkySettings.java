@@ -301,7 +301,7 @@ public final class SkySettings {
         if (shadowQuality == null) shadowQuality = dev.felle.visuals.lighting.ShadowQuality.BALANCED;
         if (quality == null) quality = SkyQuality.HIGH;
         if (weather == null) weather = dev.felle.visuals.weather.WeatherMode.WORLD;
-        if (skyResolutionScale != 1 && skyResolutionScale != 2 && skyResolutionScale != 4) skyResolutionScale = 1;
+        if (skyResolutionScale != 0 && skyResolutionScale != 1 && skyResolutionScale != 2 && skyResolutionScale != 4) skyResolutionScale = 1;
         brightness = bound(brightness, 0.3f, 1.8f, 1f);
         skyHour = bound(skyHour, 0f, 24f, 0f);
         cloudCoverage = bound(cloudCoverage, 0f, 1f, 0.55f);
@@ -594,8 +594,8 @@ public final class SkySettings {
         if (!value.isJsonPrimitive() || !value.getAsJsonPrimitive().isNumber())
             throw new IllegalArgumentException("Expected a sky resolution multiplier");
         int result = value.getAsInt();
-        if (value.getAsDouble() != result || (result != 1 && result != 2 && result != 4))
-            throw new IllegalArgumentException("Expected 1, 2 or 4");
+        if (value.getAsDouble() != result || (result != 0 && result != 1 && result != 2 && result != 4))
+            throw new IllegalArgumentException("Expected 0, 1, 2 or 4");
         return result;
     }
 

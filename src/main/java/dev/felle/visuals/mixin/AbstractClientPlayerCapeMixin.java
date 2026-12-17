@@ -20,6 +20,12 @@ abstract class AbstractClientPlayerCapeMixin {
         if (self == null) return;
         var player = (AbstractClientPlayer) (Object) this;
         if (!((Object) this == self || player.getUUID().equals(self.getUUID()))) {
+            // A cape handed in by an integration (FClient's owner video capes) comes first.
+            var handed = dev.felle.visuals.cosmetics.RemoteCapes.forPlayer(player.getUUID());
+            if (handed != null) {
+                cir.setReturnValue(CapeManager.applyWorn(cir.getReturnValue(), handed));
+                return;
+            }
             var synced = CosmeticSync.forPlayer(player);
             if (synced != null) cir.setReturnValue(CapeManager.applyWorn(cir.getReturnValue(), synced.settings()));
             return;

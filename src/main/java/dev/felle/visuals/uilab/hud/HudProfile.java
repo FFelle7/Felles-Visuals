@@ -172,6 +172,37 @@ public final class HudProfile {
     public CrosshairStyle crosshairStyle = CrosshairStyle.VANILLA;
     public int crosshairShapeColor = 0xFFFFFF, crosshairSize = 4, crosshairGap = 2, crosshairThickness = 1;
     public boolean crosshairOutline = true;
+    /** Opacity of the drawn crosshair, 10..100 %, and the outline's colour, opacity (0..100 %) and width (1..3). */
+    public int crosshairOpacity = 100, crosshairOutlineColor = 0x000000, crosshairOutlineOpacity = 75, crosshairOutlineWidth = 1;
+    /** A dot in the middle of the cross, ring and square shapes. */
+    public boolean crosshairDot = false;
+    /** Drawn in screen pixels instead of GUI pixels (razor thin at any GUI scale), turned 45° for bridging. */
+    public boolean crosshairCrisp = false, crosshairRotate45 = false;
+    /** Minecraft's own trick: the crosshair inverts what is behind it, so it reads on any background. */
+    public boolean crosshairInvert = false;
+    /** The picture used by the Image crosshair, and its size in GUI pixels (8..64). */
+    public String crosshairImage = "";
+    public int crosshairImageSize = 15;
+    /** Replaces Minecraft's attack indicator under the crosshair; VANILLA keeps Minecraft's own. */
+    public AttackIndicatorStyle attackIndicator = AttackIndicatorStyle.VANILLA;
+    public int attackIndicatorColor = 0xFFFFFF, attackIndicatorReadyColor = 0x6CE1C6;
+    /** Brightness of the image indicator while it charges, 0..100 %; full brightness once charged. */
+    public int attackIndicatorDim = 35;
+    /** Size (50..300 %) and distance below the crosshair (-24..40 GUI pixels; 9 is Minecraft's). */
+    public int attackIndicatorScale = 100, attackIndicatorOffset = 9;
+    public String attackIndicatorImage = "";
+    /** The image lights up from the bottom as it charges; off dims the whole image until it is ready. */
+    public boolean attackIndicatorFill = true;
+    /** Stays visible (at full brightness) once charged; off hides it like Minecraft unless you aim at a mob. */
+    public boolean attackIndicatorShowReady = true;
+
+    public enum AttackIndicatorStyle {
+        VANILLA("Minecraft's"), CLASSIC("Classic HD"), BAR("Sleek bar"), RING("Ring"), CROSSHAIR("Crosshair fills"), IMAGE("Image");
+
+        public final String label;
+
+        AttackIndicatorStyle(String label) { this.label = label; }
+    }
     /** Combat additions, all off until chosen. */
     public boolean targetBrackets = false, hitMarkers = false, tntTimers = false, teamMarkers = false;
     public int hitMarkerColor = 0xFFFFFF;
@@ -179,7 +210,8 @@ public final class HudProfile {
     public int gridSize = 0;
 
     public enum CrosshairStyle {
-        VANILLA("Vanilla"), DOT("Dot"), CROSS("Cross"), CIRCLE("Circle");
+        VANILLA("Vanilla"), DOT("Dot"), CROSS("Cross"), CIRCLE("Circle"), CROSS_DOT("Cross + dot"),
+        X("X"), T("T"), SQUARE("Square"), CHEVRON("Arrow"), IMAGE("Image");
 
         public final String label;
 
@@ -256,6 +288,19 @@ public final class HudProfile {
         crosshairGap = Math.clamp(crosshairGap, 0, 10);
         crosshairThickness = Math.clamp(crosshairThickness, 1, 5);
         gridSize = Math.clamp(gridSize, 0, 32);
+        crosshairOpacity = Math.clamp(crosshairOpacity, 10, 100);
+        crosshairOutlineColor &= 0xFFFFFF;
+        crosshairOutlineOpacity = Math.clamp(crosshairOutlineOpacity, 0, 100);
+        crosshairOutlineWidth = Math.clamp(crosshairOutlineWidth, 1, 3);
+        if (crosshairImage == null) crosshairImage = "";
+        crosshairImageSize = Math.clamp(crosshairImageSize, 8, 64);
+        if (attackIndicator == null) attackIndicator = AttackIndicatorStyle.VANILLA;
+        attackIndicatorColor &= 0xFFFFFF;
+        attackIndicatorReadyColor &= 0xFFFFFF;
+        attackIndicatorDim = Math.clamp(attackIndicatorDim, 0, 100);
+        attackIndicatorScale = Math.clamp(attackIndicatorScale, 50, 300);
+        attackIndicatorOffset = Math.clamp(attackIndicatorOffset, -24, 40);
+        if (attackIndicatorImage == null) attackIndicatorImage = "";
         return this;
     }
 

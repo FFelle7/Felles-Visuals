@@ -27,6 +27,7 @@
     "LivingEntityPoofMixin",
     "LyricsGlyphRenderTypesMixin",
     "WingsLayerMixin",
+    "ThemedElytraMixin",
     "AuraLayerMixin",
     "TrimGlowMixin",
     "StretchCameraMixin",

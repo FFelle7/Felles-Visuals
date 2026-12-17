@@ -25,7 +25,43 @@ public final class HudCrosshair {
                             {gap + 1, from, gap + 1 + size, to}, {-gap - size, from, -gap, to},
                             {from, gap + 1, to, gap + 1 + size}, {from, -gap - size, to, -gap}};
             case CIRCLE -> ring(size, thickness);
+            case CROSS_DOT -> join(shape(HudProfile.CrosshairStyle.CROSS, size, Math.max(gap, thickness), thickness),
+                    shape(HudProfile.CrosshairStyle.DOT, size, gap, thickness));
+            case X -> diagonals(size, gap, thickness, true);
+            case T -> gap <= 0
+                    ? new int[][] {{-size, from, size + 1, to}, {from, to, to, size + 1}}
+                    : new int[][] {{gap + 1, from, gap + 1 + size, to}, {-gap - size, from, -gap, to}, {from, gap + 1, to, gap + 1 + size}};
+            case SQUARE -> new int[][] {
+                    {-size, -size, size + 1, -size + wide}, {-size, size + 1 - wide, size + 1, size + 1},
+                    {-size, -size + wide, -size + wide, size + 1 - wide}, {size + 1 - wide, -size + wide, size + 1, size + 1 - wide}};
+            case CHEVRON -> diagonals(size, gap, thickness, false);
+            case IMAGE -> new int[0][];
         };
+    }
+
+    /** A dot added to the middle of a shape that has an open centre. */
+    public static int[][] withDot(int[][] shape, int thickness) {
+        return join(shape, shape(HudProfile.CrosshairStyle.DOT, 1, 0, thickness));
+    }
+
+    private static int[][] join(int[][] a, int[][] b) {
+        int[][] out = java.util.Arrays.copyOf(a, a.length + b.length);
+        System.arraycopy(b, 0, out, a.length, b.length);
+        return out;
+    }
+
+    /** Four diagonal arms (an X), or only the two lower ones (an upward arrow), as squares along each arm. */
+    private static int[][] diagonals(int size, int gap, int thickness, boolean all) {
+        List<int[]> runs = new ArrayList<>();
+        int wide = thickness | 1, half = wide / 2;
+        for (int i = gap + 1; i <= gap + size; i++) {
+            for (int[] d : new int[][] {{-1, 1}, {1, 1}, {-1, -1}, {1, -1}}) {
+                if (!all && d[1] < 0) continue;
+                int x = d[0] * i, y = d[1] * i;
+                runs.add(new int[] {x - half, y - half, x - half + wide, y - half + wide});
+            }
+        }
+        return runs.toArray(int[][]::new);
     }
 
     /** The ring as horizontal runs, so it costs a few fills rather than one per pixel. */

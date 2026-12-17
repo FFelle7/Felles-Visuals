@@ -3,11 +3,17 @@
 
 uniform sampler2D SkyTexture;
 layout(std140) uniform SkyResolveData {
-    vec4 ResolveSize; // native width, native height, integer sky resolution scale, reserved
+    vec4 ResolveSize; // native width, native height, integer sky resolution scale (0: upscale a half-size sky), reserved
 };
 layout(location = 0) out vec4 fragColor;
 
 void main() {
+    // Scale 0 is the 0x mode: the sky was drawn at half size and is stretched back with bilinear filtering.
+    // A sky is soft gradients and clouds, so this costs a quarter of the shading for almost no visible change.
+    if (ResolveSize.z < 0.5) {
+        fragColor = vec4(texture(SkyTexture, gl_FragCoord.xy / ResolveSize.xy).rgb, 1.0);
+        return;
+    }
     int scale = int(ResolveSize.z + 0.5);
     // RenderPearl keeps fragment and texture pixel origins consistent on both backends.
     // Integer fetches cover every high-resolution sample once, including viewport edges.

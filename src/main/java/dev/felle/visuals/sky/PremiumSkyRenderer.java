@@ -137,6 +137,8 @@ public final class PremiumSkyRenderer {
     private static GpuTextureView supersampledView;
     private static int layoutWidth = -1, layoutHeight = -1, layoutRequestedScale = -1;
     private static int effectiveScale = 1, effectiveWidth, effectiveHeight;
+    /** True in the 0x mode: {@link #supersampledView} holds a half-size sky that the resolve pass stretches back up. */
+    private static boolean upscaling;
     private static boolean failed;
     private static boolean activeThisFrame;
     private static final CloudCache CLOUD_CACHE = new CloudCache();
@@ -264,7 +266,8 @@ public final class PremiumSkyRenderer {
     }
 
     /** Actual rendered scale, including any GPU-size/allocation fallback; updated during sky rendering. */
-    public static int effectiveResolutionScale() { return effectiveScale; }
+    /** Actual rendered scale; 0 while the 0x mode draws a half-size sky. */
+    public static int effectiveResolutionScale() { return upscaling ? 0 : effectiveScale; }
     public static int effectiveRenderWidth() { return effectiveWidth; }
     public static int effectiveRenderHeight() { return effectiveHeight; }
 
@@ -395,11 +398,12 @@ public final class PremiumSkyRenderer {
                 try {
                     drawSky(encoder, mainPipeline, supersampledView == null ? target.getColorTextureView() : supersampledView, clouds, data);
                     if (supersampledView != null) {
-                        var resolveBuffer = resolveUniforms.writeData(new ResolveData(target.width, target.height, effectiveScale));
+                        var resolveBuffer = resolveUniforms.writeData(new ResolveData(target.width, target.height, upscaling ? 0 : effectiveScale));
                         try (var pass = encoder.createRenderPass(() -> "FellesVisuals sky supersample resolve",
                             target.getColorTextureView(), Optional.empty())) {
                             pass.setPipeline(resolvePipeline);
-                            pass.setUniform("SkyTexture", supersampledView, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+                            pass.setUniform("SkyTexture", supersampledView,
+                                RenderSystem.getSamplerCache().getClampToEdge(upscaling ? FilterMode.LINEAR : FilterMode.NEAREST));
                             pass.setUniform("SkyResolveData", resolveBuffer);
                             pass.draw(3, 1, 0, 0);
                         }
@@ -443,6 +447,7 @@ public final class PremiumSkyRenderer {
         environmentActiveThisFrame = environmentFailed = false;
         environmentGenerations = 0;
         layoutWidth = layoutHeight = layoutRequestedScale = -1;
+        upscaling = false;
         effectiveScale = 1;
         effectiveWidth = effectiveHeight = 0;
         failed = false;
@@ -533,6 +538,26 @@ public final class PremiumSkyRenderer {
         layoutWidth = width;
         layoutHeight = height;
         layoutRequestedScale = requestedScale;
+        upscaling = false;
+        if (requestedScale == 0) {
+            // 0x: the sky is drawn into a half-size texture (a quarter of the pixels) and stretched back over the
+            // screen with bilinear filtering by the resolve pass.
+            int halfWidth = Math.max(1, (width + 1) / 2), halfHeight = Math.max(1, (height + 1) / 2);
+            try {
+                var device = RenderSystem.getDevice();
+                supersampledTexture = device.createTexture("FellesVisuals half-size sky",
+                    GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.RGBA8_UNORM, halfWidth, halfHeight, 1, 1);
+                supersampledView = device.createTextureView(supersampledTexture);
+                upscaling = true;
+                effectiveScale = 1;
+                effectiveWidth = halfWidth;
+                effectiveHeight = halfHeight;
+                return;
+            } catch (RuntimeException error) {
+                fallBackToNative(width, height, error);
+                return;
+            }
+        }
         var plan = SkyRenderDimensions.nativeSamples(width, height, requestedScale);
         // High-frequency features (stars, sun/moon rims, meteors) are supersampled in linear HDR space directly
         // inside premium_sky.fsh using Screen.w = effectiveScale, while smooth band-limited gradients/clouds run
@@ -544,6 +569,7 @@ public final class PremiumSkyRenderer {
 
     private static void fallBackToNative(int width, int height, RuntimeException error) {
         closeSupersampledTexture();
+        upscaling = false;
         effectiveScale = 1;
         effectiveWidth = width;
         effectiveHeight = height;

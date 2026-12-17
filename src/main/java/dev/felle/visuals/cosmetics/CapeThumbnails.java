@@ -49,7 +49,7 @@ public final class CapeThumbnails {
                     float unit = layout.kind() == CapeFormat.Kind.CLASSIC ? layout.frameWidth() / 22f : layout.frameWidth() / 64f;
                     sx = Math.round(unit); sy = Math.round(unit); cw = Math.round(10 * unit); ch = Math.round(16 * unit);
                     label = layout.kind() == CapeFormat.Kind.ANIMATED ? "Animated cape" : "Cape";
-                } else label = picture.gif() ? "GIF · " + picture.frames().size() + " frames" : "Picture";
+                } else label = picture.video() ? "Video · " + picture.frames().size() + " frames" : picture.gif() ? "GIF · " + picture.frames().size() + " frames" : "Picture";
                 int[] out = new int[WIDTH * HEIGHT];
                 for (int y = 0; y < HEIGHT; y++)
                     for (int x = 0; x < WIDTH; x++) {

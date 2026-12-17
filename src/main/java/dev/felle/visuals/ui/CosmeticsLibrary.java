@@ -523,7 +523,7 @@ final class CosmeticsLibrary {
             out.add(new Prop("Ground circle", () -> s.auraGround, v -> s.auraGround = v));
         }
         if (e.imageCape()) {
-            if (e.value().toLowerCase(Locale.ROOT).endsWith(".gif")) out.add(new Prop("Animate GIF", () -> s.capeAnimate, v -> s.capeAnimate = v));
+            if (dev.felle.visuals.cosmetics.CapeImages.animated(e.value())) out.add(new Prop(dev.felle.visuals.cosmetics.CapeImages.video(e.value()) ? "Play video" : "Animate GIF", () -> s.capeAnimate, v -> s.capeAnimate = v));
             out.add(new Prop("Also on elytra", () -> s.capeElytra, v -> s.capeElytra = v));
         }
         return out;

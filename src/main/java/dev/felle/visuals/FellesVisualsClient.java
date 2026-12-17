@@ -104,6 +104,16 @@ public final class FellesVisualsClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(dev.felle.visuals.lighting.SunShadows::tick);
         ClientTickEvents.END_CLIENT_TICK.register(dev.felle.visuals.weather.WeatherController::tick);
         ClientTickEvents.END_CLIENT_TICK.register(client -> dev.felle.visuals.audio.SoundEqEngine.tick());
+        // Radio: unbound by default; set keys under Controls.
+        KeyMapping radioToggle = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.fellesvisuals.radio_toggle", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), keyCategory));
+        KeyMapping radioNext = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.fellesvisuals.radio_next", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), keyCategory));
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (radioToggle.consumeClick()) dev.felle.visuals.audio.Radio.toggle();
+            while (radioNext.consumeClick()) dev.felle.visuals.audio.Radio.next();
+            dev.felle.visuals.audio.Radio.tick(client);
+        });
         dev.felle.visuals.menu.MenuHooks.register();
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((level, chunk) ->
                 dev.felle.visuals.lighting.ColorLightField.queueChunk(level, chunk.getPos().x(), chunk.getPos().z()));
