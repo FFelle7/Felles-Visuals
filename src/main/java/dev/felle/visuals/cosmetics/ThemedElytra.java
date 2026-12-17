@@ -60,12 +60,16 @@ public final class ThemedElytra {
         for (float[] q : LEFT_WING) {
             float x0 = q[0] * mirror / 16f, x1 = q[1] * mirror / 16f, y0 = q[2] / 16f, y1 = q[3] / 16f, z0 = q[4] / 16f, z1 = q[5] / 16f;
             boolean outer = q[10] == 0;
+            // The vanilla mapping shows the cape's artwork mirrored on the left wing (as seen from behind); turn it
+            // round there, so a logo or lettering reads the right way on both wings instead of mirroring across the back.
+            float u0 = q[6], u1 = q[7];
+            if (mirror > 0 && outer) { u0 = 12f / 64f - q[6]; u1 = 12f / 64f - q[7]; }
             float nx = outer ? 0 : mirror, nz = outer ? 1 : 0;
             if (outer) {
-                vertex(pose, out, x0, y0, z0, q[6], q[8], color, overlay, light, nx, nz);
-                vertex(pose, out, x1, y0, z0, q[7], q[8], color, overlay, light, nx, nz);
-                vertex(pose, out, x1, y1, z0, q[7], q[9], color, overlay, light, nx, nz);
-                vertex(pose, out, x0, y1, z0, q[6], q[9], color, overlay, light, nx, nz);
+                vertex(pose, out, x0, y0, z0, u0, q[8], color, overlay, light, nx, nz);
+                vertex(pose, out, x1, y0, z0, u1, q[8], color, overlay, light, nx, nz);
+                vertex(pose, out, x1, y1, z0, u1, q[9], color, overlay, light, nx, nz);
+                vertex(pose, out, x0, y1, z0, u0, q[9], color, overlay, light, nx, nz);
             } else {
                 vertex(pose, out, x0, y0, z0, q[6], q[8], color, overlay, light, nx, nz);
                 vertex(pose, out, x0, y0, z1, q[7], q[8], color, overlay, light, nx, nz);
