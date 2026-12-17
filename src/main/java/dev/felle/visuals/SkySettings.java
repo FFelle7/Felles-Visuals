@@ -57,6 +57,7 @@ public final class SkySettings {
     public boolean wetReflections = true;
     public float wetReflectionStrength = 0.65f;
     /** A glowing outline around you; every effect below can be combined with the others. */
+    public String collectionAura = "";
     public boolean auraEnabled = false, auraFlames = true, auraLightning = false, auraPulse = false, auraEmbers = true, auraOrbit = false, auraGround = false;
     public int auraColor = 0xFF2E4D, auraColor2 = 0xFFB347;
     public float auraSize = 1f, auraIntensity = 1f;
@@ -280,8 +281,8 @@ public final class SkySettings {
         if (arenaStyle == null) arenaStyle = dev.felle.visuals.pvp.ArenaStyle.DARK_WATER;
         if (style == null || !style.selectable()) style = SkyStyle.AZURE;
         if (dev.felle.visuals.cosmetics.CosmeticCatalog.retiredWing(wingsPattern)) { wingsEnabled = false; wingsPattern = "SOLID"; }
-        if (!dev.felle.visuals.cosmetics.CosmeticStyle.exists(wingsPattern)) wingsPattern = "SOLID";
-        if (!validBodyStyle(bandanaPattern)) bandanaPattern = "SOLID";
+        if (!dev.felle.visuals.cosmetics.FounderEffects.special(wingsPattern) && !dev.felle.visuals.cosmetics.CosmeticStyle.exists(wingsPattern)) wingsPattern = "SOLID";
+        if (!dev.felle.visuals.cosmetics.FounderEffects.FOUNDER.equals(bandanaPattern) && !validBodyStyle(bandanaPattern)) bandanaPattern = "SOLID";
         if (dev.felle.visuals.cosmetics.CosmeticCatalog.retiredHeadband(bandanaPattern)) { bandanaEnabled = false; bandanaPattern = "SOLID"; }
         wingsColor &= 0xFFFFFF; bandanaColor &= 0xFFFFFF;
         if (dev.felle.visuals.cosmetics.CosmeticCatalog.retiredCapeTheme(capeTheme)) { capeEnabled = false; capeTheme = ""; }
@@ -467,6 +468,7 @@ public final class SkySettings {
             read(json, "rainTint", value -> result.rainTint = value.getAsFloat());
             read(json, "rainStreakOpacity", value -> result.rainStreakOpacity = value.getAsFloat());
             read(json, "wetReflections", value -> result.wetReflections = bool(value));
+            read(json, "collectionAura", value -> result.collectionAura = value.getAsString());
             read(json, "auraEnabled", value -> result.auraEnabled = bool(value));
             read(json, "auraFlames", value -> result.auraFlames = bool(value));
             read(json, "auraLightning", value -> result.auraLightning = bool(value));

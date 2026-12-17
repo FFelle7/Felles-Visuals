@@ -342,12 +342,18 @@ mat3x2 starFootprint(vec3 s) {
 }
 
 vec3 stars(vec3 s, vec3 rd, float time, float band, mat3x2 widths) {
+    if (rd.y <= -0.02 || Stars.y <= 0.0) return vec3(0.0);
     // Overlapping, smoothly weighted projections cover the sphere. Selecting just the
     // largest axis used to switch to an unrelated star field along every cube edge;
     // fwidth across that UV jump also drew a bright/dark strip. Each chart and its
     // derivatives are now continuous, and it fades to zero before its axis can flip.
     vec3 a=abs(s);
     vec3 weights=smoothstep(vec3(0.35),vec3(0.9),a);
+    // At half resolution keep a soft seam but avoid sampling three charts across broad regions.
+    if (Screen.w < 0.5) {
+        float dominant = max(a.x, max(a.y,a.z));
+        weights *= smoothstep(vec3(dominant-0.12),vec3(dominant),a);
+    }
     weights*=weights;
     weights/=weights.x+weights.y+weights.z;
     vec2 uvX=s.yz/max(a.x,0.35), uvY=s.xz/max(a.y,0.35), uvZ=s.xy/max(a.z,0.35);

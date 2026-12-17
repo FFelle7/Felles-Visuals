@@ -22,6 +22,7 @@ public final class WingsRenderer {
     /** Whether this state wears wings: your own player, or a preview carrying its own loadout. */
     public static boolean shouldRender(net.minecraft.client.renderer.entity.state.AvatarRenderState state, SkySettings settings) {
         if (CosmeticLoadout.hidden(state, CosmeticCategory.WINGS)) return false;
+        if (FounderEffects.special(settings.wingsPattern) && !(OfflineAvatar.isYou(state) && FounderEffects.allowed())) return false;
         return !state.isInvisible && OfflineAvatar.wears(state) && settings.wingsEnabled && !settings.hideWings
             && !CosmeticCatalog.retiredWing(settings.wingsPattern) && !CosmeticCatalog.concealedWing(settings, settings.wingsPattern);
     }
@@ -31,6 +32,14 @@ public final class WingsRenderer {
         pose.pushPose();
         pose.scale(0.82f, 0.82f, 0.82f);
         try {
+            if (FounderEffects.special(settings.wingsPattern)) {
+                if (!FounderEffects.allowed()) return;
+                float time = FxWriter.seconds();
+                boolean prism = FounderEffects.PRISM.equals(settings.wingsPattern);
+                collector.submitCustomGeometry(pose, CosmeticPipelines.FX,
+                    (p, out) -> FounderEffects.wings(new FxWriter(p, out), time, prism));
+                return;
+            }
             CosmeticStyle style = CosmeticStyle.of(settings.wingsPattern);
             if (style == CosmeticStyle.SERAPH) {
                 SeraphWings.submit(pose, collector, light, settings.wingsAura);

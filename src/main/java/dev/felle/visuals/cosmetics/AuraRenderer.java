@@ -37,6 +37,14 @@ public final class AuraRenderer {
      */
     public static void submit(PoseStack pose, SubmitNodeCollector collector, HumanoidModel<AvatarRenderState> model, AvatarRenderState state,
                               SkySettings s, HumanoidModel<AvatarRenderState> capeModel, boolean capeShown, boolean chestplate) {
+        if (FounderEffects.special(s.collectionAura)) {
+            if (!FounderEffects.allowed() || !OfflineAvatar.isYou(state)) return;
+            boolean prism = FounderEffects.PRISM.equals(s.collectionAura);
+            float time = FxWriter.seconds();
+            collector.submitCustomGeometry(pose, CosmeticPipelines.FX,
+                (p, out) -> FounderEffects.aura(new FxWriter(p, out), time, prism));
+            return;
+        }
         float radius = BASE_RADIUS * s.auraSize;
         int flags = (s.auraFlames ? FLAMES : 0) | (s.auraLightning ? LIGHTNING : 0) | (s.auraPulse ? PULSE : 0);
         int color = FxWriter.argb(s.auraColor, Math.min(1f, s.auraIntensity * 0.5f));
@@ -80,7 +88,7 @@ public final class AuraRenderer {
         model.setupAnim(state);
         boolean armour = !state.chestEquipment.isEmpty();
         if (capeShown && !ClothCapeRenderer.behindCamera(state)) cape(out, model, state, s, armour, chestplate);
-        if (WingsRenderer.shouldRender(state, s) && CosmeticStyle.of(s.wingsPattern) != CosmeticStyle.SERAPH) {
+        if (WingsRenderer.shouldRender(state, s) && !FounderEffects.special(s.wingsPattern) && CosmeticStyle.of(s.wingsPattern) != CosmeticStyle.SERAPH) {
             PoseStack local = new PoseStack();
             model.body.translateAndRotate(local);
             local.translate(0, 0, armour ? 0.25f : 0.21f);

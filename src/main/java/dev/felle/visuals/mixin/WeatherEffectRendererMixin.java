@@ -134,6 +134,18 @@ abstract class WeatherEffectRendererMixin {
         int radius = type == Biome.Precipitation.SNOW ? fellesvisuals$snowRadius : fellesvisuals$rainRadius;
         if (Math.abs(pos.getX() - Mth.floor(fellesvisuals$camX)) > radius
                 || Math.abs(pos.getZ() - Mth.floor(fellesvisuals$camZ)) > radius) return Biome.Precipitation.NONE;
+        // Match the zero-alpha boundary in PrecipitationBuilder before lighting and allocation.
+        var settings = FellesVisualsClient.settings();
+        if ((type == Biome.Precipitation.RAIN && settings.premiumPrecipitation)
+                || (type == Biome.Precipitation.SNOW && settings.snowDrift > 0f)) {
+            double dx = pos.getX() + 0.5 - fellesvisuals$camX, dz = pos.getZ() + 0.5 - fellesvisuals$camZ;
+            double edge = radius + (type == Biome.Precipitation.RAIN ? 0.5 : 1.0);
+            double distance2 = dx * dx + dz * dz;
+            if (distance2 >= edge * edge) return Biome.Precipitation.NONE;
+            if (type == Biome.Precipitation.RAIN && (distance2 <= settings.rainClearRadius * settings.rainClearRadius
+                    || !PrecipitationBuilder.rainVisible(pos.getX(), pos.getZ(), settings.rainAmount)))
+                return Biome.Precipitation.NONE;
+        }
         return type;
     }
 

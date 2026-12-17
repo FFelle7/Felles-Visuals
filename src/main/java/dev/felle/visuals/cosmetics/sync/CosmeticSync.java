@@ -225,7 +225,7 @@ public final class CosmeticSync {
             worn.addProperty("bandanaColor", own.bandanaColor);
             worn.addProperty("bandanaAura", own.bandanaAura);
         }
-        if (own.auraEnabled && !own.hideAuras) {
+        if (own.auraEnabled && !own.hideAuras && !dev.felle.visuals.cosmetics.FounderEffects.special(own.collectionAura)) {
             worn.addProperty("auraEnabled", true);
             worn.addProperty("auraColor", own.auraColor);
             worn.addProperty("auraColor2", own.auraColor2);

@@ -98,7 +98,7 @@ void main() {
     // For every part: walk the ray and find where it passes closest. The nearest part of all sets the glow, so the
     // parts join into one field around the silhouette instead of each drawing a halo of its own.
     float d = 1e3, along = 0.0;
-    for (int part = 0; part < 6; part++) {
+    for (int part = 0; part < 6 && d > -0.016; part++) {
         if ((shown & (1 << part)) == 0) continue;
         vec3 half_ = HALF[part];
         if (slim && (part == 2 || part == 3)) half_.x = SLIM_ARM_HALF;
@@ -112,38 +112,74 @@ void main() {
             offset[axis] = b.y;
         }
         vec3 from = turn * localPosition + offset, dir = turn * toEye;
-        float reach = length(half_) + radius, centre = dot(-from, dir);
-        float lo = max(centre - reach, 0.0), hi = max(centre + reach, 0.0);
+        // Intersect the expanded box first. Most rays miss most limbs, especially with wings.
+        vec3 inv = 1.0 / mix(vec3(1e-7), dir, greaterThan(abs(dir), vec3(1e-7)));
+        vec3 mid = -from * inv;
+        vec3 span = (half_ + max(0.0, min(d, radius)) + 0.002) * abs(inv);
+        vec3 enter = mid - span, leave = mid + span;
+        float lo = max(0.0, max(enter.x, max(enter.y, enter.z)));
+        float hi = min(leave.x, min(leave.y, leave.z));
+        if (hi < lo) continue;
+        // A ray crossing the inset box is fully masked even at maximum edge AA.
+        vec3 inner = (half_ - 0.017) * abs(inv);
+        enter = mid - inner; leave = mid + inner;
+        if (max(0.0, max(enter.x, max(enter.y, enter.z))) < min(leave.x, min(leave.y, leave.z))) {
+            d = -0.017;
+            break;
+        }
+        // Golden-section search reuses one distance at each step.
+        float a = mix(lo, hi, 0.381966), b = mix(lo, hi, 0.618034);
+        float da = sdBox(from + dir*a, half_), db = sdBox(from + dir*b, half_);
         for (int i = 0; i < 9; i++) {
-            float a = mix(lo, hi, 0.382), b = mix(lo, hi, 0.618);
-            if (sdBox(from + dir * a, half_) < sdBox(from + dir * b, half_)) hi = b; else lo = a;
+            bool left = da < db;
+            if (left) { hi = b; b = a; db = da; }
+            else { lo = a; a = b; da = db; }
+            float nextAt = mix(lo, hi, left ? 0.381966 : 0.618034);
+            float nextD = sdBox(from + dir*nextAt, half_);
+            if (left) { a = nextAt; da = nextD; }
+            else { b = nextAt; db = nextD; }
         }
         float at = (lo + hi) * 0.5, here = sdBox(from + dir * at, half_);
         if (here < d) { d = here; along = at; }
     }
     // Worn cosmetics: quads (or rounded solids) in the same space. A ray through one is inside the silhouette.
     int quads = min(int(raw16(QUAD_BASE, row).x), MAX_QUADS);
-    for (int q = 0; q < quads && d > -0.016; q++) {
-        int x = QUAD_BASE + 1 + q * TEXELS_PER_QUAD;
-        vec2 s0 = fixed2(raw16(x, row), vec2(OFFSET_RANGE)), s1 = fixed2(raw16(x + 1, row), vec2(OFFSET_RANGE));
-        vec3 to = vec3(s0, s1.x) - localPosition;
-        // Skip a quad whose bounding sphere cannot come closer than what is already found.
-        if (length(to - toEye * max(dot(to, toEye), 0.0)) - s1.y >= min(d, radius)) continue;
-        vec2 p0 = fixed2(raw16(x + 2, row), vec2(OFFSET_RANGE)), p1 = fixed2(raw16(x + 3, row), vec2(OFFSET_RANGE));
-        vec2 p2 = fixed2(raw16(x + 4, row), vec2(OFFSET_RANGE)), p3 = fixed2(raw16(x + 5, row), vec2(OFFSET_RANGE));
-        vec2 p4 = fixed2(raw16(x + 6, row), vec2(OFFSET_RANGE)), p5 = fixed2(raw16(x + 7, row), vec2(OFFSET_RANGE));
-        vec3 a = vec3(p0, p1.x), b = vec3(p1.y, p2), c = vec3(p3, p4.x), e = vec3(p4.y, p5);
-        float thick = fixed2(raw16(x + 8, row), vec2(OFFSET_RANGE)).x;
-        if (rayTriangle(localPosition, toEye, a, b, c) || rayTriangle(localPosition, toEye, a, c, e)) { d = -1.0; break; }
-        float t0, t1, t2, t3;
-        float g0 = raySegment2(localPosition, toEye, a, b, t0), g1 = raySegment2(localPosition, toEye, b, c, t1);
-        float g2 = raySegment2(localPosition, toEye, c, e, t2), g3 = raySegment2(localPosition, toEye, e, a, t3);
-        float g = g0, t = t0;
-        if (g1 < g) { g = g1; t = t1; }
-        if (g2 < g) { g = g2; t = t2; }
-        if (g3 < g) { g = g3; t = t3; }
-        float here = sqrt(g) - thick;
-        if (here < d) { d = here; along = t; }
+    const int GROUP_BASE = QUAD_BASE + 1 + MAX_QUADS * TEXELS_PER_QUAD;
+    vec3 invEye = 1.0 / mix(vec3(1e-7), toEye, greaterThan(abs(toEye), vec3(1e-7)));
+    for (int first = 0; first < quads && d > -0.016; first += 8) {
+        int base = GROUP_BASE + (first / 8) * 3;
+        vec2 gx = fixed2(raw16(base, row), vec2(OFFSET_RANGE));
+        vec2 gy = fixed2(raw16(base+1, row), vec2(OFFSET_RANGE));
+        vec2 gz = fixed2(raw16(base+2, row), vec2(OFFSET_RANGE));
+        float pad = max(0.0, min(d, radius));
+        vec3 a0 = (vec3(gx.x, gy.x, gz.x) - pad - localPosition) * invEye;
+        vec3 a1 = (vec3(gx.y, gy.y, gz.y) + pad - localPosition) * invEye;
+        vec3 nearT = min(a0,a1), farT = max(a0,a1);
+        if (max(0.0,max(nearT.x,max(nearT.y,nearT.z))) > min(farT.x,min(farT.y,farT.z))) continue;
+        for (int q = first; q < min(first+8,quads) && d > -0.016; q++) {
+            int x = QUAD_BASE + 1 + q * TEXELS_PER_QUAD;
+            vec2 s0 = fixed2(raw16(x, row), vec2(OFFSET_RANGE)), s1 = fixed2(raw16(x + 1, row), vec2(OFFSET_RANGE));
+            vec3 to = vec3(s0, s1.x) - localPosition;
+            // Skip a quad whose bounding sphere cannot come closer than what is already found.
+            vec3 nearest = to - toEye * max(dot(to, toEye), 0.0);
+            float limit = s1.y + min(d, radius);
+            if (limit <= 0.0 || dot(nearest, nearest) >= limit * limit) continue;
+            vec2 p0 = fixed2(raw16(x + 2, row), vec2(OFFSET_RANGE)), p1 = fixed2(raw16(x + 3, row), vec2(OFFSET_RANGE));
+            vec2 p2 = fixed2(raw16(x + 4, row), vec2(OFFSET_RANGE)), p3 = fixed2(raw16(x + 5, row), vec2(OFFSET_RANGE));
+            vec2 p4 = fixed2(raw16(x + 6, row), vec2(OFFSET_RANGE)), p5 = fixed2(raw16(x + 7, row), vec2(OFFSET_RANGE));
+            vec3 a = vec3(p0, p1.x), b = vec3(p1.y, p2), c = vec3(p3, p4.x), e = vec3(p4.y, p5);
+            float thick = fixed2(raw16(x + 8, row), vec2(OFFSET_RANGE)).x;
+            if (rayTriangle(localPosition, toEye, a, b, c) || rayTriangle(localPosition, toEye, a, c, e)) { d = -1.0; break; }
+            float t0, t1, t2, t3;
+            float g0 = raySegment2(localPosition, toEye, a, b, t0), g1 = raySegment2(localPosition, toEye, b, c, t1);
+            float g2 = raySegment2(localPosition, toEye, c, e, t2), g3 = raySegment2(localPosition, toEye, e, a, t3);
+            float g = g0, t = t0;
+            if (g1 < g) { g = g1; t = t1; }
+            if (g2 < g) { g = g2; t = t2; }
+            if (g3 < g) { g = g3; t = t3; }
+            float here = sqrt(g) - thick;
+            if (here < d) { d = here; along = t; }
+        }
     }
     // Cover the silhouette to subpixel precision. Padding all six boxes creates an empty ring around bare skin.
     float aa = clamp(fwidth(d), 0.001, 0.016);

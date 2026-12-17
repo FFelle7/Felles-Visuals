@@ -216,6 +216,16 @@ void main() {
         halo = rim*(0.28+0.22*p.y)+0.2*glint;
         core = 0.65*glint;
         veil = rim*0.56;
+    } else if (shape == 17) {
+        // Split crystal vane. A travelling reflection runs along the bevel.
+        float ridge = abs(p.x + 0.18*p.y);
+        float edge = ridge + 0.52*abs(p.y + 0.3);
+        float aa = clamp(fwidth(edge), 0.004, 0.16);
+        float face = 1.0 - smoothstep(0.79-aa,0.79+aa,edge);
+        float flash = max(0.0,1.0-abs(p.y+1.4-2.8*fract(t*0.42-seed*0.035))*4.0);
+        veil = face;
+        halo = face*(0.14+0.29*step(0.0,p.x+0.18*p.y)+0.23*flash);
+        core = face*(0.65*smoothstep(0.66-aa,0.76,edge)+0.32*flash+0.23*max(0.0,1.0-ridge*14.0));
     } else if (shape == SH_SHARD) {
         float facet = abs(p.x)*1.4+abs(p.y);
         float aa = clamp(fwidth(facet),0.04,0.24);

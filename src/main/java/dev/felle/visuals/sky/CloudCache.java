@@ -24,7 +24,7 @@ final class CloudCache {
                 DynamicGpuDataStorage<PremiumSkyRenderer.SkyData> storage, PremiumSkyRenderer.SkyData data,
                 int height, long now, float hertz) {
         // Higher tiers preserve finer cloud edges. Bound the refresh cost independently of 4K output and SSAA.
-        int requested = Math.clamp(height, 384, 640 + 256 * (int)data.detail());
+        int requested = Math.clamp(height, 384, 544 + 224 * (int)data.detail());
         int side = Math.min(requested, RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSize());
         if (size != side) allocate(side);
         boolean refreshNow = snapshot == null || data.style() != snapshot.style() || data.steps() != snapshot.steps()

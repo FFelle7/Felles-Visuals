@@ -379,7 +379,7 @@ public final class PremiumSkyRenderer {
                 try {
                     var cachedPipeline = SkyPass.CACHED.compiled(settings.style);
                     CLOUD_CACHE.update(encoder, SkyPass.LAYER.compiled(settings.style), uniforms,
-                        data, target.height, now, settings.cloudRefreshRate);
+                        data, upscaling ? Math.min(effectiveHeight, 512) : target.height, now, settings.cloudRefreshRate);
                     mainPipeline = cachedPipeline;
                     clouds = CLOUD_CACHE;
                 } catch (RuntimeException cacheError) {

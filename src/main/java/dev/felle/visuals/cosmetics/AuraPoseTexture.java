@@ -18,7 +18,8 @@ final class AuraPoseTexture {
     private static final int HEADER_TEXELS = 7, TEXELS_PER_PART = 6, PARTS = 6;
     /** The quad count, then per quad: bounding sphere (2 texels), four corners (6) and thickness (1). */
     private static final int QUAD_BASE = HEADER_TEXELS + PARTS * TEXELS_PER_PART, TEXELS_PER_QUAD = 9;
-    private static final int WIDTH = QUAD_BASE + 1 + AuraSilhouette.MAX * TEXELS_PER_QUAD, ROWS = 32;
+    private static final int GROUP = 8, GROUP_BASE = QUAD_BASE + 1 + AuraSilhouette.MAX * TEXELS_PER_QUAD;
+    private static final int WIDTH = GROUP_BASE + 3 * ((AuraSilhouette.MAX + GROUP - 1) / GROUP), ROWS = 32;
     /** Mirrored by aura.fsh. */
     private static final float AXIS_RANGE = 2f, OFFSET_RANGE = 8f;
 
@@ -61,6 +62,21 @@ final class AuraPoseTexture {
                 int x = HEADER_TEXELS + part * TEXELS_PER_PART + axis * 2;
                 image.setPixel(x, 0, texel(fixed(line.x, AXIS_RANGE), fixed(line.y, AXIS_RANGE)));
                 image.setPixel(x + 1, 0, texel(fixed(line.z, AXIS_RANGE), fixed(line.w, OFFSET_RANGE)));
+            }
+        }
+        // Adjacent faces usually share a wing or hat. Bound eight at once for ray rejection.
+        for (int first = 0; first < cosmetics.count(); first += GROUP) {
+            for (int axis = 0; axis < 3; axis++) {
+                float lo = OFFSET_RANGE, hi = -OFFSET_RANGE;
+                for (int q = first; q < Math.min(first + GROUP, cosmetics.count()); q++) {
+                    float padding = cosmetics.thickness(q) + 0.001f;
+                    for (int corner = 0; corner < 4; corner++) {
+                        float at = cosmetics.corner(q, corner, axis);
+                        lo = Math.min(lo, at - padding);
+                        hi = Math.max(hi, at + padding);
+                    }
+                }
+                image.setPixel(GROUP_BASE + first / GROUP * 3 + axis, 0, texel(fixed(lo, OFFSET_RANGE), fixed(hi, OFFSET_RANGE)));
             }
         }
         image.setPixel(QUAD_BASE, 0, texel(cosmetics.count(), 0));

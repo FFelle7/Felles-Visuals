@@ -1,5 +1,7 @@
 package dev.felle.visuals.ui;
 
+import dev.felle.visuals.cosmetics.FounderEffects;
+
 import dev.felle.visuals.cosmetics.CosmeticCategory;
 import dev.felle.visuals.cosmetics.CosmeticCatalog;
 
@@ -163,12 +165,13 @@ final class CosmeticsLibrary {
         return look != null ? "Portal " + look.label : CosmeticStyle.label(CosmeticStyle.of(theme));
     }
 
-    private static List<Entry> entries(SkySettings s) {
+    static List<Entry> entries(SkySettings s) {
         return allEntries().stream().filter(e -> (e.category() == null || !e.category().hidden(s)) && !concealed(e, s)).toList();
     }
 
     /** Held back by "Enable Imperfection" being off, or by the Mojang capes section being hidden. */
     private static boolean concealed(Entry e, SkySettings s) {
+        if (FounderEffects.special(e.value())) return !FounderEffects.allowed();
         return switch (e.kind()) {
             case SET, HEADBAND, THEME_CAPE -> CosmeticCatalog.concealedSet(s, e.value());
             case WINGS -> CosmeticCatalog.concealedWing(s, e.value());
@@ -193,6 +196,13 @@ final class CosmeticsLibrary {
 
     private static List<Entry> listEntries() {
         List<Entry> out = new ArrayList<>();
+        String founder = FounderEffects.FOUNDER, prism = FounderEffects.PRISM;
+        out.add(new Entry(Kind.SET, founder, "Founder • Crown of Tides"));
+        out.add(new Entry(Kind.HEADBAND, founder, "Founder’s Bandana"));
+        out.add(new Entry(Kind.WINGS, founder, "Founder’s Wings"));
+        out.add(new Entry(Kind.AURA, founder, "Founder’s Aura"));
+        out.add(new Entry(Kind.WINGS, prism, "Prism • Animated Wings"));
+        out.add(new Entry(Kind.AURA, prism, "Prism • Eclipse Aura"));
         // A set is one look across wings, headband and cape.
         for (CosmeticStyle style : CosmeticStyle.values())
             if (style != CosmeticStyle.SOLID && CosmeticCatalog.selectableHeadband(style.name()) && CosmeticCatalog.selectableWing(style.name()))
@@ -229,6 +239,18 @@ final class CosmeticsLibrary {
     }
 
     private static boolean worn(Entry e, SkySettings s) {
+        if (FounderEffects.special(e.value())) {
+            boolean wings = s.wingsEnabled && e.value().equals(s.wingsPattern);
+            boolean band = s.bandanaEnabled && e.value().equals(s.bandanaPattern);
+            boolean aura = s.auraEnabled && e.value().equals(s.collectionAura);
+            return switch (e.kind()) {
+                case SET -> wings && band && aura;
+                case WINGS -> wings;
+                case HEADBAND -> band;
+                case AURA -> aura;
+                default -> false;
+            };
+        }
         return switch (e.kind()) {
             case SET -> (s.hideWings || s.wingsEnabled && e.value().equals(s.wingsPattern))
                     && (s.hideHeadbands || s.bandanaEnabled && e.value().equals(s.bandanaPattern))
@@ -239,7 +261,7 @@ final class CosmeticsLibrary {
             case WINGS -> s.wingsEnabled && e.value().equals(s.wingsPattern);
             case HEADBAND -> s.bandanaEnabled && e.value().equals(s.bandanaPattern);
             case HAT -> Hats.settings().enabled && e.value().equals(Hats.settings().selected);
-            case AURA -> s.auraEnabled && look(e).color() == s.auraColor && look(e).color2() == s.auraColor2;
+            case AURA -> s.auraEnabled && !FounderEffects.special(s.collectionAura) && look(e).color() == s.auraColor && look(e).color2() == s.auraColor2;
             case THEME_CAPE -> s.capeEnabled && e.value().equals(s.capeTheme);
             case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> s.capeEnabled && s.capeTheme.isEmpty() && e.value().equals(s.capeName);
         };
@@ -251,6 +273,14 @@ final class CosmeticsLibrary {
 
     /** Wears this entry in its slot (wings, headband, hat or cape); what is worn in the other slots stays on. */
     private static void wear(Entry e, SkySettings s) {
+        if (FounderEffects.special(e.value())) {
+            if (!FounderEffects.allowed()) return;
+            boolean set = e.kind() == Kind.SET;
+            if (set || e.kind() == Kind.WINGS) { s.wingsEnabled = true; s.wingsPattern = e.value(); }
+            if (set || e.kind() == Kind.HEADBAND) { s.bandanaEnabled = true; s.bandanaPattern = e.value(); }
+            if (set || e.kind() == Kind.AURA) { s.auraEnabled = true; s.collectionAura = e.value(); }
+            return;
+        }
         switch (e.kind()) {
             case SET -> {
                 // Everything else comes off; the set's wings, headband and cape go on in the slots that are shown.
@@ -272,7 +302,7 @@ final class CosmeticsLibrary {
                 Hats.settings().selected = e.value();
                 Hats.save();
             }
-            case AURA -> { s.auraEnabled = true; s.auraColor = look(e).color(); s.auraColor2 = look(e).color2(); }
+            case AURA -> { s.collectionAura = ""; s.auraEnabled = true; s.auraColor = look(e).color(); s.auraColor2 = look(e).color2(); }
             case THEME_CAPE -> { s.capeEnabled = true; s.selectCosmeticStyle(CosmeticCategory.CAPE, e.value()); }
             case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> { s.capeEnabled = true; s.capeTheme = ""; s.capeName = e.value(); }
         }
@@ -281,7 +311,11 @@ final class CosmeticsLibrary {
     /** Takes off whatever is worn in this entry's slot. */
     private static void takeOff(Entry e, SkySettings s) {
         switch (e.kind()) {
-            case SET -> s.wingsEnabled = s.bandanaEnabled = s.capeEnabled = false;
+            case SET -> {
+                s.wingsEnabled = s.bandanaEnabled = false;
+                if (FounderEffects.special(e.value())) s.auraEnabled = false;
+                else s.capeEnabled = false;
+            }
             case WINGS -> s.wingsEnabled = false;
             case HEADBAND -> s.bandanaEnabled = false;
             case HAT -> {
@@ -301,6 +335,10 @@ final class CosmeticsLibrary {
         SkySettings loadout = loadouts.computeIfAbsent(e, key -> new SkySettings());
         // Only listed entries get a preview, so a tile never conceals its own cosmetic.
         loadout.enableImperfection = true;
+        if (FounderEffects.special(e.value())) {
+            wear(e, loadout);
+            return loadout;
+        }
         loadout.wingsColor = s.cosmeticColor(CosmeticCategory.WINGS, e.value());
         loadout.bandanaColor = s.cosmeticColor(CosmeticCategory.HEADBAND, e.value());
         loadout.capeColor = s.cosmeticColor(CosmeticCategory.CAPE, e.value());
@@ -391,6 +429,7 @@ final class CosmeticsLibrary {
             boolean over = inView && mouseX >= tx && mouseX < tx + tw && mouseY >= ty && mouseY < ty + tileH;
             drawTile(ui, e, s, tx, ty, tw, over, top, bottom);
             if (over && e.kind() == Kind.SET) hoverHint = worn(e, s) ? "Click to take the set off."
+                    : FounderEffects.special(e.value()) ? "Wear the Founder bandana, wings and aura together."
                     : "Click to take everything off and wear this set: wings, headband and cape.";
             else if (over) hoverHint = worn(e, s) ? "Click to take it off."
                     : e.colourable() ? "Click to wear it · right-click to change its colour." : "Click to wear it in place of what is worn in its slot.";
@@ -526,6 +565,7 @@ final class CosmeticsLibrary {
 
     /** The switches a tile's popup offers beyond its colour, each reading and writing one setting. */
     private static List<Prop> props(Entry e, SkySettings s) {
+        if (FounderEffects.special(e.value())) return List.of();
         List<Prop> out = new ArrayList<>();
         if (e.kind() == Kind.WINGS || e.kind() == Kind.HEADBAND) {
             boolean wings = e.kind() == Kind.WINGS;

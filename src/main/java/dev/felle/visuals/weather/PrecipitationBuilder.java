@@ -145,7 +145,7 @@ public final class PrecipitationBuilder {
         for (int i = 0; i < columns.size(); i++) {
             var c = columns.get(i);
             float x = (float) (c.x() + 0.5 - cam.x), z = (float) (c.z() + 0.5 - cam.z);
-            float d = (float) Math.hypot(x, z);
+            float d = (float) Math.sqrt(x * x + z * z);
             if (d < 0.2f || d >= radius + 1) { skip(out); continue; }
             float seed = hash(c.x(), c.z());
             float near = smoothstep(0.2f, 2.8f, d), far = smoothstep(radius * 0.67f, radius + 1f, d);
@@ -174,6 +174,11 @@ public final class PrecipitationBuilder {
     /** Vanilla draws rain then snow by column index, so a skipped column stays as an invisible, collapsed quad. */
     private static void skip(VertexConsumer builder) {
         for (int i = 0; i < 4; i++) builder.addVertex(0, -4096, 0).setUv(0, 0).setColor(0).setLight(0);
+    }
+
+    /** Same deterministic density mask as the vertex builder, before allocating a column. */
+    public static boolean rainVisible(int x, int z, float amount) {
+        return amount >= 1f || (mix(x, z) & 255) * INV_255 <= amount;
     }
 
     private static int mix(int x, int z) {

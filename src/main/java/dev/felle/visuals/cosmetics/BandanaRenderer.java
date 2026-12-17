@@ -23,6 +23,7 @@ public final class BandanaRenderer {
     public static boolean shouldRender(AvatarRenderState state) {
         if (CosmeticLoadout.hidden(state, CosmeticCategory.HEADBAND)) return false;
         var settings = CosmeticLoadout.of(state, FellesVisualsClient.settings());
+        if (FounderEffects.special(settings.bandanaPattern) && !(OfflineAvatar.isYou(state) && FounderEffects.allowed())) return false;
         return settings.bandanaEnabled && !settings.hideHeadbands && !CosmeticCatalog.retiredHeadband(settings.bandanaPattern)
             && !CosmeticCatalog.concealedSet(settings, settings.bandanaPattern)
             && OfflineAvatar.wears(state) && !state.isInvisible;
@@ -92,7 +93,8 @@ public final class BandanaRenderer {
         if (OfflineAvatar.isYou(state)) updateAir(state);
         var settings = CosmeticLoadout.of(state, FellesVisualsClient.settings());
         CosmeticStyle style = CosmeticStyle.of(settings.bandanaPattern);
-        int tint = style.surfaceTint(settings.bandanaColor), glow = style.glow(settings.bandanaColor);
+        boolean founder = FounderEffects.FOUNDER.equals(settings.bandanaPattern) && FounderEffects.allowed() && OfflineAvatar.isYou(state);
+        int tint = founder ? 0x091732 : style.surfaceTint(settings.bandanaColor), glow = style.glow(settings.bandanaColor);
         float t = FxWriter.seconds();
         pose.pushPose();
         if (!state.headEquipment.isEmpty()) pose.scale(0.92f, 0.92f, 0.92f);
@@ -104,6 +106,8 @@ public final class BandanaRenderer {
                 writer.material(style, SurfaceWriter.TAIL, tint);
                 tails(writer, style, t);
             });
+        if (founder) collector.submitCustomGeometry(pose, CosmeticPipelines.FX,
+            (p, out) -> FounderEffects.band(new FxWriter(p, out), t));
         if (style != CosmeticStyle.SOLID) {
             boolean aura = settings.bandanaAura;
             collector.submitCustomGeometry(pose, CosmeticPipelines.FX, (p, out) -> BandanaEffects.emit(new FxWriter(p, out), style, glow, t, aura));
