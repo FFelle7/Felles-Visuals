@@ -1,6 +1,7 @@
 package dev.felle.visuals.ui;
 
 import dev.felle.visuals.FellesVisualsClient;
+import dev.felle.visuals.SkyPalette;
 import dev.felle.visuals.SkyQuality;
 import dev.felle.visuals.SkySettings;
 import dev.felle.visuals.SkyStyle;
@@ -72,6 +73,7 @@ final class HubPages {
                                 tintRows(s, SkyStyle.NEBULA, 0x7A55E6),
                                 tintRows(s, SkyStyle.CAUSTICS, 0x2EC4D6),
                                 tintRows(s, SkyStyle.LIGHTNING, 0x4C9BFF),
+                                paletteRows(s),
                                 new Row("Sky time", "Follow world time or choose the hour for the sky, terrain lighting and shadows.",
                                         new SegmentedControl<>(List.of(false, true), fixed -> fixed ? "Choose hour" : "World",
                                                 () -> s.fixedTime, v -> s.fixedTime = v), () -> !s.style.nightOnly()),
@@ -295,7 +297,11 @@ final class HubPages {
                         new Row("Hide all headbands", "Hide on every player, including yourself. Your selections stay equipped.",
                                 toggle(() -> s.viewerHideAllHeadbands, v -> s.viewerHideAllHeadbands = v)),
                         new Row("Hide all auras", "Hide on every player, including yourself. Your selections stay equipped.",
-                                toggle(() -> s.viewerHideAllAuras, v -> s.viewerHideAllAuras = v))),
+                                toggle(() -> s.viewerHideAllAuras, v -> s.viewerHideAllAuras = v)),
+                        new Row("Hide all back shields", "Hide on every player, including yourself. Your selections stay equipped.",
+                                toggle(() -> s.viewerHideAllShields, v -> s.viewerHideAllShields = v)),
+                        new Row("Hide all back weapons", "Hide on every player, including yourself. Your selections stay equipped.",
+                                toggle(() -> s.viewerHideAllBackWeapons, v -> s.viewerHideAllBackWeapons = v))),
                         onlyIf(hatSection(hub), () -> !s.hideHats), onlyIf(auraSection(s), () -> !s.hideAuras), new Section("Auras",
                                 new Row("Wings aura", "Sparkles, moons, orbits or flames around the wings.",
                                         toggle(() -> s.wingsAura, v -> s.wingsAura = v), () -> !s.hideWings && !"SOLID".equals(s.wingsPattern)),
@@ -525,6 +531,25 @@ final class HubPages {
                                 .track(t -> net.minecraft.util.Mth.hsvToRgb((float) t, 0.75f, 1f) & 0xFFFFFF), shown),
                 new Row("Saturation", "Zero is a calm gray sky; above 1 is extra vivid.",
                         new SliderControl(0, 1.5, 0.05, saturation, setSaturation, v -> fmt("%.2f", v)), shown)};
+    }
+
+    /** A swatch row of colour presets for each recolourable sky, and the eclipse ring and Inferno eye switches. */
+    private static Row[] paletteRows(SkySettings s) {
+        var out = new java.util.ArrayList<Row>();
+        for (SkyStyle style : SkyStyle.choices()) {
+            var presets = SkyPalette.of(style);
+            if (presets.size() < 2) continue;
+            int[][] swatches = presets.stream().map(p -> new int[] {p.core, p.glow}).toArray(int[][]::new);
+            out.add(new Row(style.label + " colours",
+                    presets.stream().map(p -> p.label).collect(java.util.stream.Collectors.joining(", ")) + ".",
+                    new SwatchControl(swatches, () -> presets.indexOf(s.palette(style)), i -> s.setPalette(presets.get(i))),
+                    () -> s.style == style));
+        }
+        out.add(new Row("Eclipse ring", "A thin tilted ring round the eclipse.",
+                toggle(() -> s.eclipseRing, v -> s.eclipseRing = v), () -> s.style == SkyStyle.ECLIPSE));
+        out.add(new Row("Vortex eye", "Winds the firestorm into a fiery spiral.",
+                toggle(() -> s.infernoVortex, v -> s.infernoVortex = v), () -> s.style == SkyStyle.INFERNO));
+        return out.toArray(Row[]::new);
     }
 
     private static ToggleControl toggle(BooleanSupplier get, Consumer<Boolean> set) { return new ToggleControl(get, set); }

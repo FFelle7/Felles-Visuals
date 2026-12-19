@@ -29,7 +29,7 @@ final class CloudCache {
         if (size != side) allocate(side);
         boolean refreshNow = snapshot == null || data.style() != snapshot.style() || data.steps() != snapshot.steps()
             || data.coverage() != snapshot.coverage() || data.auroraPalette() != snapshot.auroraPalette()
-            || data.moonVisible() != snapshot.moonVisible() || Math.abs(data.sunAngle() - snapshot.sunAngle()) > 0.08f
+            || data.moonVisible() != snapshot.moonVisible() || !java.util.Arrays.equals(data.palette(), snapshot.palette()) || Math.abs(data.sunAngle() - snapshot.sunAngle()) > 0.08f
             || Math.abs(data.rain() - snapshot.rain()) > 0.15f;
         if (rows == 0 && !refreshNow && sameLighting(data, snapshot)) {
             // Keep the update clock current while the world, wind and animation are frozen.

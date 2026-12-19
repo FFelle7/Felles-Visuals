@@ -58,6 +58,13 @@ layout(location = 0) out vec4 fragColor;
 #define P_CAPE 5
 #define P_HAT 6
 #define P_FEATHER 7
+#define P_GEAR 8
+
+// Back gear material kinds (BackGearMeshes).
+#define G_METAL 0
+#define G_GLOW 1
+#define G_CRYSTAL 2
+#define G_VOID 3
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -2690,6 +2697,39 @@ Mat feather(vec2 uv, float shade, float t, float ndv) {
     return m;
 }
 
+// Back shields and weapons: kind travels in the style slot, shade is its brightness (its intensity for light), and
+// uv.x runs along the part, so light can travel down blades, rims and rings.
+Mat gear(int kind, vec2 uv, float shade, vec3 tint, float t, float ndv) {
+    if (kind == G_GLOW) {
+        float pulse = 0.5 + 0.5 * sin(uv.x * 9.0 - t * 2.2);
+        Mat m = mat(tint * 0.10);
+        m.glow = tint * shade * (0.82 + 0.34 * pulse * pulse) + vec3(1.0) * shade * shade * shade * pulse * 0.18;
+        return m;
+    }
+    if (kind == G_CRYSTAL) {
+        float glint = pow(0.5 + 0.5 * sin(t * 1.7 + uv.x * 17.0 + uv.y * 5.0), 14.0);
+        Mat m = mat(tint * (0.22 + 0.34 * shade));
+        m.env = tint * (0.25 + 0.45 * shade) + vec3(0.05);
+        m.spec = vec3(1.0) * 1.5;
+        m.gloss = 90.0;
+        m.glow = tint * (0.06 + 0.16 * shade) + vec3(glint * 0.22 * shade);
+        return m;
+    }
+    if (kind == G_VOID) {
+        Mat m = mat(tint * 0.12);
+        m.spec = vec3(0.04);
+        m.gloss = 8.0;
+        return m;
+    }
+    float grain = 0.93 + 0.07 * noise(uv * vec2(34.0, 190.0));
+    Mat m = mat(tint * 0.62 * grain * mix(0.6, 1.0, shade));
+    m.env = tint * 0.42 * shade + vec3(0.025);
+    m.spec = mix(tint, vec3(1.0), 0.45) * 1.05;
+    m.gloss = 46.0;
+    m.glow = tint * 0.035;
+    return m;
+}
+
 void main() {
     int style = material.x, part = material.y;
     float t = GameTime * 1200.0;
@@ -2707,6 +2747,7 @@ void main() {
     else if (part == P_CAPE) m = cape(style, texCoord0, tint, t, ndv);
     else if (part == P_HAT) m = hat(style, texCoord0, vertexColor.a, tint, t, ndv);
     else if (part == P_FEATHER) m = feather(texCoord0, vertexColor.a, t, ndv);
+    else if (part == P_GEAR) m = gear(style, texCoord0, vertexColor.a, tint, t, ndv);
     else m = cloth(style, texCoord0.x, texCoord0.y, part == P_TAIL, tint, t);
 
     // A broad cloth fold crosses the studio light all at once. Keep its highlights below the woven artwork.

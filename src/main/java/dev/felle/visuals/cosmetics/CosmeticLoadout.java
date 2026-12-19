@@ -31,6 +31,8 @@ public final class CosmeticLoadout {
             case HEADBAND -> viewer.viewerHideAllHeadbands;
             case HAT -> viewer.viewerHideAllHats;
             case AURA -> viewer.viewerHideAllAuras;
+            case SHIELD -> viewer.viewerHideAllShields;
+            case BACK_WEAPON -> viewer.viewerHideAllBackWeapons;
         };
     }
 

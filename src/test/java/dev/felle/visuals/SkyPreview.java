@@ -23,7 +23,7 @@ import org.lwjgl.stb.STBImageWrite;
 public final class SkyPreview {
     private static final Path SHADERS = Path.of("src/main/resources/assets/fellesvisuals/shaders/core");
     private static final int WIDTH = 1280, HEIGHT = 720;
-    private static final int SKY_FLOATS = 16 + 13 * 4;
+    private static final int SKY_FLOATS = 16 + 18 * 4;
 
     /** {@code rain}/{@code flash}: storm inputs; {@code boltAzimuth} in degrees around the vertical axis. */
     private record Shot(String name, int style, float sunAngle, float yaw, float pitch, int detail, int steps, float coverage, float fov,
@@ -114,6 +114,14 @@ public final class SkyPreview {
             shots.add(new Shot("hours-" + painted[i] + "-day", 12 + i, noon, 25, 18, 1, 48, 0.45f, 75));
             shots.add(new Shot("hours-" + painted[i] + "-dusk", 12 + i, golden, 90, 14, 1, 48, 0.45f, 75));
             shots.add(new Shot("hours-" + painted[i] + "-night", 12 + i, night, 180, 20, 1, 48, 0.45f, 75));
+        }
+        // The recolourable skies: one shot per preset ("fx-<preset>"), plus the eclipse ring and Inferno without its eye.
+        for (SkyPalette p : SkyPalette.values()) {
+            if (p.owner == null) continue;
+            String name = "fx-" + p.name().toLowerCase(Locale.ROOT);
+            shots.add(new Shot(name, p.owner.ordinal(), night, 180, 22, 1, 48, 0.0f, 80));
+            if (p.owner == SkyStyle.ECLIPSE) shots.add(new Shot(name + "-ringed", p.owner.ordinal(), night, 180, 22, 1, 48, 0.0f, 80));
+            if (p.owner == SkyStyle.INFERNO) shots.add(new Shot(name + "-noeye", p.owner.ordinal(), night, 180, 22, 1, 48, 0.0f, 80));
         }
         // SKY_SHOTS=<regex> renders only the matching shots (look-development and timing runs).
         String only = System.getenv("SKY_SHOTS");
@@ -381,6 +389,13 @@ public final class SkyPreview {
         return String.format(Locale.ROOT, "flicker (%s): %.4f mean relative block change per frame%n", label, change / Math.max(1, light));
     }
 
+    private static SkyPalette preset(Shot shot) {
+        SkyStyle style = SkyStyle.values()[shot.style];
+        for (SkyPalette p : SkyPalette.of(style))
+            if (shot.name.replaceFirst("-(ringed|noeye)$", "").equals("fx-" + p.name().toLowerCase(Locale.ROOT))) return p;
+        return SkyPalette.chosen(style, null);
+    }
+
     private static void upload(int ubo, Shot shot) { upload(ubo, shot, 0f); }
 
     private static void upload(int ubo, Shot shot, float starOffset) {
@@ -393,6 +408,8 @@ public final class SkyPreview {
         float[] fog = night ? new float[] {0.012f, 0.016f, 0.03f} : dusk ? new float[] {0.72f, 0.52f, 0.42f} : new float[] {0.68f, 0.8f, 0.98f};
         // Fixed skies give world fog their own horizon colour (PremiumSkyRenderer.applyAlwaysNightFog).
         float[] styleFog = SkyStyle.values()[shot.style].painted() ? SkyStyle.values()[shot.style].fogColor((float) Math.cos(shot.sunAngle)) : SkyStyle.values()[shot.style].fogColor();
+        SkyPalette preset0 = preset(shot);
+        if (preset0 != null && preset0.repaints()) styleFog = preset0.horizonColor();
         if (styleFog != null) fog = styleFog;
         // Rain shots use the mist colour WeatherController gives the world fog.
         if (shot.rain > 0) fog = night ? new float[] {0.034f, 0.064f, 0.145f} : new float[] {0.40f, 0.47f, 0.58f};
@@ -425,6 +442,7 @@ public final class SkyPreview {
                 1f, 1f, 1f, 0.15f,
                 shot.name.contains("meteor") ? 60f : 0f, 0.25f, 0.5f, 0f,
                 0f, 1f, 0f, 0f}); // Deck: dry weather, unit wind heading, no blizzard
+        data.put(SkyPalette.uniforms(preset0, shot.name.endsWith("-ringed"), !shot.name.endsWith("-noeye")));
         if (data.hasRemaining()) throw new AssertionError("Incomplete SkyData upload");
         data.flip();
         GL33.glBindBuffer(GL33.GL_UNIFORM_BUFFER, ubo);

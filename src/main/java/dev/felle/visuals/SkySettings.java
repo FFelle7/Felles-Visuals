@@ -22,6 +22,10 @@ public final class SkySettings {
     public float nebulaHue = NEBULA_BASE_HUE, nebulaSaturation = 1f;
     public float causticsHue = CAUSTICS_BASE_HUE, causticsSaturation = 1f;
     public float lightningHue = LIGHTNING_BASE_HUE, lightningSaturation = 1f;
+    /** The colour preset of each recolourable sky: style name to {@link SkyPalette} name; absent means its default. */
+    public java.util.Map<String, String> skyPalettes = new java.util.LinkedHashMap<>();
+    /** A tilted ring round the eclipse, and the fiery eye of Inferno. */
+    public boolean eclipseRing = false, infernoVortex = true;
     public SkyQuality quality = SkyQuality.HIGH;
     /** Sky-only supersampling per axis; 2x renders four sky samples per output pixel. */
     /** 1x by default for performance; 2x/4x supersample only the sky. */
@@ -108,6 +112,16 @@ public final class SkySettings {
     public boolean hideMojangCapes = false;
     /** Shows the cosmetics kept back by default ({@code CosmeticCatalog.imperfect*}). */
     public boolean enableImperfection = false;
+    /** Back gear: a shield and a sheathed weapon, purely cosmetic, each a {@code BackGear} name. */
+    public boolean shieldEnabled = false, weaponEnabled = false;
+    public String shieldStyle = "SINGULARITY_SHIELD", weaponStyle = "VORTEX_GREATSWORD";
+    /** Gear takes the worn sky's colours instead of its own. */
+    public boolean shieldMatchSky = false, weaponMatchSky = false;
+    /** Put the cosmetic shield away while you hold a real one. */
+    public boolean shieldHideWhenHeld = true;
+    /** Chosen gear colours: "NAME:P" for the metal, "NAME:A" for the glow; absent means the piece's own. */
+    public java.util.Map<String, Integer> gearColors = new java.util.LinkedHashMap<>();
+    public boolean hideShields = false, hideBackWeapons = false, viewerHideAllShields, viewerHideAllBackWeapons;
     public int wingsColor = 0x222222, bandanaColor = 0xFFFFFF;
     public String wingsPattern = "SOLID", bandanaPattern = "SOLID";
     /** The aura around a patterned cosmetic (sparkles, moons, orbits, lightning, flames), not the cosmetic itself. */
@@ -254,6 +268,20 @@ public final class SkySettings {
         setCosmeticColor(CosmeticCategory.CAPE, cape, cosmeticColor(CosmeticCategory.CAPE, cape));
     }
 
+    /** The colour preset {@code style} wears, or null for skies without presets. */
+    public SkyPalette palette(SkyStyle style) {
+        return SkyPalette.chosen(style, skyPalettes == null ? null : skyPalettes.get(style.name()));
+    }
+
+    public void setPalette(SkyPalette palette) {
+        if (palette.owner == null) return;
+        if (skyPalettes == null) skyPalettes = new java.util.LinkedHashMap<>();
+        skyPalettes.put(palette.owner.name(), palette.name());
+    }
+
+    /** The shader's palette uniforms for {@code style}. */
+    public float[] paletteUniforms(SkyStyle style) { return SkyPalette.uniforms(palette(style), eclipseRing, infernoVortex); }
+
     /** Hue shift (turns) and saturation for the active style; neutral for styles without a colour choice. */
     public float[] styleTint() {
         return switch (style) {
@@ -298,6 +326,8 @@ public final class SkySettings {
             if (capeTheme.isEmpty()) capeEnabled = false;
             capeName = "";
         }
+        normalizePalettes();
+        normalizeGear();
         if (auroraColor == null) auroraColor = AuroraColor.GREEN;
         if (shadowQuality == null) shadowQuality = dev.felle.visuals.lighting.ShadowQuality.BALANCED;
         if (quality == null) quality = SkyQuality.HIGH;
@@ -370,6 +400,28 @@ public final class SkySettings {
         surfaceDuration = bound(surfaceDuration, 0.5f, 3f, 1f);
     }
 
+    /** Keeps only presets that exist and belong to the sky they are stored under. */
+    private void normalizePalettes() {
+        java.util.Map<String, String> clean = new java.util.LinkedHashMap<>();
+        if (skyPalettes != null) skyPalettes.forEach((style, name) -> {
+            for (SkyPalette palette : SkyPalette.values())
+                if (palette.owner != null && palette.owner.name().equals(style) && palette.name().equals(name)) clean.put(style, name);
+        });
+        skyPalettes = clean;
+    }
+
+    private void normalizeGear() {
+        var shield = dev.felle.visuals.cosmetics.BackGear.of(shieldStyle, CosmeticCategory.SHIELD);
+        var weapon = dev.felle.visuals.cosmetics.BackGear.of(weaponStyle, CosmeticCategory.BACK_WEAPON);
+        shieldStyle = shield.name();
+        weaponStyle = weapon.name();
+        java.util.Map<String, Integer> clean = new java.util.LinkedHashMap<>();
+        if (gearColors != null) gearColors.forEach((key, rgb) -> {
+            if (key != null && key.matches("[A-Z_]+:[PA]") && rgb != null) clean.put(key, rgb & 0xFFFFFF);
+        });
+        gearColors = clean;
+    }
+
     /** A style the headband and capes can wear (not the wings-only shapes). */
     private static boolean validBodyStyle(String name) {
         return dev.felle.visuals.cosmetics.CosmeticStyle.exists(name) && dev.felle.visuals.cosmetics.CosmeticStyle.of(name).onBody();
@@ -414,6 +466,36 @@ public final class SkySettings {
             read(json, "causticsSaturation", value -> result.causticsSaturation = value.getAsFloat());
             read(json, "lightningHue", value -> result.lightningHue = value.getAsFloat());
             read(json, "lightningSaturation", value -> result.lightningSaturation = value.getAsFloat());
+            read(json, "skyPalettes", value -> {
+                if (!value.isJsonObject()) throw new IllegalArgumentException("Expected sky palettes");
+                value.getAsJsonObject().entrySet().forEach(entry -> {
+                    JsonElement name = entry.getValue();
+                    if (name.isJsonPrimitive() && name.getAsJsonPrimitive().isString()) result.skyPalettes.put(entry.getKey(), name.getAsString());
+                });
+            });
+            read(json, "eclipseRing", value -> result.eclipseRing = bool(value));
+            read(json, "infernoVortex", value -> result.infernoVortex = bool(value));
+            read(json, "shieldEnabled", value -> result.shieldEnabled = bool(value));
+            read(json, "weaponEnabled", value -> result.weaponEnabled = bool(value));
+            read(json, "shieldStyle", value -> result.shieldStyle = value.getAsString());
+            read(json, "weaponStyle", value -> result.weaponStyle = value.getAsString());
+            read(json, "shieldMatchSky", value -> result.shieldMatchSky = bool(value));
+            read(json, "weaponMatchSky", value -> result.weaponMatchSky = bool(value));
+            read(json, "shieldHideWhenHeld", value -> result.shieldHideWhenHeld = bool(value));
+            read(json, "gearColors", value -> {
+                if (!value.isJsonObject()) throw new IllegalArgumentException("Expected gear colours");
+                value.getAsJsonObject().entrySet().forEach(entry -> {
+                    JsonElement rgb = entry.getValue();
+                    if (rgb.isJsonPrimitive() && rgb.getAsJsonPrimitive().isNumber()) {
+                        try { result.gearColors.put(entry.getKey(), rgb.getAsBigDecimal().intValueExact() & 0xFFFFFF); }
+                        catch (ArithmeticException | NumberFormatException ignored) { /* Recover each colour independently. */ }
+                    }
+                });
+            });
+            read(json, "hideShields", value -> result.hideShields = bool(value));
+            read(json, "hideBackWeapons", value -> result.hideBackWeapons = bool(value));
+            read(json, "viewerHideAllShields", value -> result.viewerHideAllShields = bool(value));
+            read(json, "viewerHideAllBackWeapons", value -> result.viewerHideAllBackWeapons = bool(value));
             read(json, "showMoon", value -> result.showMoon = bool(value));
             // Older files had an "Always night" switch; the default hour is midnight, so it carries over.
             read(json, "alwaysNight", value -> result.fixedTime = bool(value));

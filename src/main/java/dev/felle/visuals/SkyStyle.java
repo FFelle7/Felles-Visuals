@@ -24,7 +24,9 @@ public enum SkyStyle {
     DAYBREAK("Daybreak", "A teal dawn with long green-gold cloud ribbons along the horizon"),
     TWILIGHT("Twilight", "Indigo dusk fading to pink at the horizon, with pink-lit wisps"),
     POLAR_NIGHT("Polar Night", "A deep blue night with blue aurora ribbons and moonlit clouds"),
-    INFERNO("Inferno", "Black-red storm clouds with fire-lit edges and glowing cracks, the moon through the gap");
+    INFERNO("Inferno", "A blood-red firestorm: black clouds with burning edges and magma cracks, winding into a fiery eye"),
+    RINGED_PLANET("Ringed World", "A vast ringed planet with storm eyes, low over a sea of lit gas"),
+    COSMIC_VORTEX("Cosmic Vortex", "A spiralling rift of light at the heart of a deep nebula");
 
     private static final List<SkyStyle> CHOICES = Arrays.stream(values()).filter(SkyStyle::selectable).toList();
 
@@ -33,7 +35,7 @@ public enum SkyStyle {
     SkyStyle(String label, String description) { this.label = label; this.description = description; }
     /** Retired skies keep their place in the list so ordinals and old configs still resolve. */
     public boolean selectable() {
-        return this != NATURAL && this != AURORA && this != COSMIC && this != SOLSTICE && this != WINTER && this != INFERNO;
+        return this != NATURAL && this != AURORA && this != COSMIC && this != SOLSTICE && this != WINTER;
     }
     /**
      * Space and fantasy skies have no weather of their own: no white clouds across a nebula, a galaxy, an eclipse
@@ -41,19 +43,19 @@ public enum SkyStyle {
      */
     public boolean hasClouds() {
         return this != NEBULA && this != COSMIC && this != GALAXY && this != ECLIPSE && this != CAUSTICS && this != LIGHTNING
-            && this != SINGULARITY;
+            && this != SINGULARITY && this != INFERNO && this != RINGED_PLANET && this != COSMIC_VORTEX;
     }
     /** Scenes of the night sky: they look the same at every hour instead of fading into a blue day. */
     public boolean nightOnly() {
         return switch (this) {
-            case COSMIC, GALAXY, NEBULA, CAUSTICS, LIGHTNING, ECLIPSE, SINGULARITY -> true;
+            case COSMIC, GALAXY, NEBULA, CAUSTICS, LIGHTNING, ECLIPSE, SINGULARITY, INFERNO, RINGED_PLANET, COSMIC_VORTEX -> true;
             default -> false;
         };
     }
     /** The painted skies (Azure to Polar Night): own colours for day, dusk and night, painted clouds and volumetric ones. */
-    public boolean painted() { return ordinal() >= 12 && this != INFERNO; }
-    /** The moon is drawn (an eclipse and a black hole have none). */
-    public boolean hasMoon() { return this != ECLIPSE && this != SINGULARITY; }
+    public boolean painted() { return ordinal() >= AZURE.ordinal() && ordinal() <= POLAR_NIGHT.ordinal(); }
+    /** The moon is drawn (an eclipse, a black hole, the ringed world and the vortex have none). */
+    public boolean hasMoon() { return this != ECLIPSE && this != SINGULARITY && this != RINGED_PLANET && this != COSMIC_VORTEX; }
     /** Thin cirrus keeps its screen-pixel filaments. Billows and aurora share a hemispherical cache. */
     public boolean usesSkyLayer(float coverage) {
         return this == WINTER || this == AURORA || hasClouds() && coverage > 0.001f || painted() && this != DAYBREAK && this != TWILIGHT;
@@ -68,6 +70,8 @@ public enum SkyStyle {
         return switch (this) {
             case COSMIC, GALAXY, NEBULA, CAUSTICS, ECLIPSE, SINGULARITY -> new float[] {0.050f, 0.062f, 0.078f};
             case LIGHTNING -> new float[] {0.240f, 0.165f, 0.440f};
+            // The palette skies: their default preset's horizon (a worn preset overrides it).
+            case INFERNO, RINGED_PLANET, COSMIC_VORTEX -> SkyPalette.chosen(this, null).horizonColor();
             default -> null;
         };
     }

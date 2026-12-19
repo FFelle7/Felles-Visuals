@@ -6,7 +6,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.felle.visuals.FellesVisualsClient;
 import dev.felle.visuals.SkySettings;
+import dev.felle.visuals.cosmetics.BackGear;
 import dev.felle.visuals.cosmetics.CapeManager;
+import dev.felle.visuals.cosmetics.CosmeticCategory;
 import dev.felle.visuals.cosmetics.CosmeticCatalog;
 import dev.felle.visuals.cosmetics.CosmeticStyle;
 import dev.felle.visuals.cosmetics.hat.HatSettings;
@@ -260,6 +262,20 @@ public final class CosmeticSync {
                 worn.addProperty("clothWindResponse", own.clothWindResponse);
             }
         }
+        // Back gear travels in the colours you see it in: "Match sky" is resolved here, since others see another sky.
+        JsonObject gearColors = new JsonObject();
+        if (own.shieldEnabled && !own.hideShields) {
+            worn.addProperty("shieldEnabled", true);
+            worn.addProperty("shieldStyle", own.shieldStyle);
+            worn.addProperty("shieldHideWhenHeld", own.shieldHideWhenHeld);
+            addColors(gearColors, BackGear.of(own.shieldStyle, CosmeticCategory.SHIELD), own);
+        }
+        if (own.weaponEnabled && !own.hideBackWeapons) {
+            worn.addProperty("weaponEnabled", true);
+            worn.addProperty("weaponStyle", own.weaponStyle);
+            addColors(gearColors, BackGear.of(own.weaponStyle, CosmeticCategory.BACK_WEAPON), own);
+        }
+        if (gearColors.size() > 0) worn.add("gearColors", gearColors);
         if (hats.enabled && !own.hideHats && HatSettings.builtIn(hats.selected) && !CosmeticCatalog.concealedHat(own, hats.selected)) {
             JsonObject hat = new JsonObject();
             hat.addProperty("enabled", true);
@@ -270,6 +286,11 @@ public final class CosmeticSync {
             data.add("hat", hat);
         }
         return data;
+    }
+
+    private static void addColors(JsonObject out, BackGear gear, SkySettings own) {
+        out.addProperty(gear.name() + ":P", gear.color(own, false));
+        out.addProperty(gear.name() + ":A", gear.color(own, true));
     }
 
     /** Your selected cape image when it is one of your own files (bundled capes every copy already has). */

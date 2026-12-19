@@ -32,7 +32,8 @@ public enum SharedLook {
     private static final Gson GSON = new Gson();
     private static final List<String> SKY_FIELDS = List.of("enabled", "style", "brightness", "animationSpeed", "showMoon", "fixedTime", "skyHour",
         "auroraColor", "starDensity", "starBrightness", "starColor", "starTwinkle", "meteorFrequency", "meteorLength", "meteorSpeed", "meteorColor",
-        "nebulaHue", "nebulaSaturation", "causticsHue", "causticsSaturation", "lightningHue", "lightningSaturation");
+        "nebulaHue", "nebulaSaturation", "causticsHue", "causticsSaturation", "lightningHue", "lightningSaturation",
+        "skyPalettes", "eclipseRing", "infernoVortex");
     private static final List<String> WEATHER_FIELDS = List.of("weather", "cloudsEnabled", "spaceClouds", "cloudCoverage", "stormCloudDepth",
         "premiumPrecipitation", "neutralRainSplashes", "rainSplashes", "rainOnEntities", "rainTint", "rainStreakOpacity", "rainStreakWidth",
         "rainDropLength", "rainAmount", "rainDistance", "rainClearRadius", "rainDenserFar", "rainSplashAmount", "wetReflections", "wetReflectionStrength",

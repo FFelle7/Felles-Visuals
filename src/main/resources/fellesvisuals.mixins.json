@@ -35,6 +35,7 @@
     "ParticleEngineImpactMixin",
     "BandanaLayerMixin",
     "HatLayerMixin",
+    "BackGearLayerMixin",
     "HudPortalOverlayMixin",
     "BiomeWorldColorsMixin",
     "ClientLevelPortalChangeMixin",

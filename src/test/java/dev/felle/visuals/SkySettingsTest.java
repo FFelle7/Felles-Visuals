@@ -5,6 +5,44 @@ import java.nio.file.Path;
 
 /** Dependency-light executable regression tests; run with ./gradlew settingsTest. */
 public final class SkySettingsTest {
+    /** Sky presets and back gear: safe defaults for old configs, and a clean round trip. */
+    private static void checkPalettesAndBackGear(Path file) throws Exception {
+        Files.writeString(file, "{}");
+        SkySettings old = SkySettings.load(file);
+        assert old.palette(SkyStyle.ECLIPSE) == SkyPalette.ECLIPSE_SILVER && old.palette(SkyStyle.SINGULARITY) == SkyPalette.HOLE_EMBER
+            : "An existing config keeps the shipped eclipse and black hole";
+        assert !old.palette(SkyStyle.ECLIPSE).repaints() && !old.palette(SkyStyle.SINGULARITY).repaints();
+        assert !old.eclipseRing && old.infernoVortex && old.palette(SkyStyle.AZURE) == null;
+        assert !old.shieldEnabled && !old.weaponEnabled && old.shieldStyle.equals("SINGULARITY_SHIELD")
+            && old.weaponStyle.equals("VORTEX_GREATSWORD") && !old.hideShields && !old.hideBackWeapons && old.shieldHideWhenHeld;
+        SkySettings settings = new SkySettings();
+        for (SkyStyle style : SkyStyle.values()) if (!SkyPalette.of(style).isEmpty()) settings.setPalette(SkyPalette.of(style).getLast());
+        settings.style = SkyStyle.COSMIC_VORTEX;
+        settings.eclipseRing = true;
+        settings.infernoVortex = false;
+        settings.shieldEnabled = settings.weaponEnabled = true;
+        settings.shieldStyle = "FROST_SHIELD";
+        settings.weaponStyle = "CELESTIAL_KATANA";
+        var shield = dev.felle.visuals.cosmetics.BackGear.FROST_SHIELD;
+        shield.setColor(settings, true, 0x123456);
+        settings.weaponMatchSky = true;
+        settings.save(file);
+        SkySettings copy = SkySettings.load(file);
+        assert copy.style == SkyStyle.COSMIC_VORTEX && copy.eclipseRing && !copy.infernoVortex;
+        assert copy.skyPalettes.equals(settings.skyPalettes) : copy.skyPalettes;
+        assert copy.shieldEnabled && copy.weaponEnabled && copy.shieldStyle.equals("FROST_SHIELD") && copy.weaponStyle.equals("CELESTIAL_KATANA");
+        assert shield.color(copy, true) == 0x123456 && shield.color(copy, false) == shield.metal && copy.weaponMatchSky;
+        var katana = dev.felle.visuals.cosmetics.BackGear.CELESTIAL_KATANA;
+        assert katana.color(copy, true) == copy.palette(SkyStyle.COSMIC_VORTEX).glow : "Match sky takes the worn preset's light";
+        Files.writeString(file, "{\"skyPalettes\":{\"ECLIPSE\":\"HOLE_GOLDEN\",\"NOPE\":\"x\"},\"shieldStyle\":\"CELESTIAL_KATANA\","
+            + "\"weaponStyle\":\"UNKNOWN\",\"gearColors\":{\"FROST_SHIELD:P\":\"red\"}}");
+        SkySettings repaired = SkySettings.load(file);
+        assert repaired.skyPalettes.isEmpty() && repaired.shieldStyle.equals("SINGULARITY_SHIELD")
+            && repaired.weaponStyle.equals("VORTEX_GREATSWORD") && repaired.gearColors.isEmpty();
+        for (SkyStyle style : SkyStyle.values())
+            assert settings.paletteUniforms(style).length == SkyPalette.UNIFORM_FLOATS;
+    }
+
     public static void main(String[] args) throws Exception {
         SettingsFilesTests.main(args);
         Files.createDirectories(Path.of("build"));
@@ -89,7 +127,7 @@ public final class SkySettingsTest {
             Files.writeString(file, "{\"alwaysNight\":true}");
             copy = SkySettings.load(file);
             assert copy.fixedTime && copy.skyHour == 0f : "An old Always night setting becomes a fixed midnight";
-            for (SkyStyle retired : new SkyStyle[] {SkyStyle.NATURAL, SkyStyle.COSMIC, SkyStyle.SOLSTICE, SkyStyle.WINTER, SkyStyle.INFERNO}) {
+            for (SkyStyle retired : new SkyStyle[] {SkyStyle.NATURAL, SkyStyle.COSMIC, SkyStyle.SOLSTICE, SkyStyle.WINTER}) {
                 assert !SkyStyle.choices().contains(retired);
                 Files.writeString(file, "{\"style\":\"" + retired.name() + "\"}");
                 assert SkySettings.load(file).style == SkyStyle.AZURE : retired + " falls back to Azure";
@@ -183,7 +221,9 @@ public final class SkySettingsTest {
             // The seven picture skies are appended after Singularity; the shader's fixed-scene path selects them by ordinal.
             assert SkyStyle.AZURE.ordinal() == 12 && SkyStyle.AFTERGLOW.ordinal() == 13 && SkyStyle.OVERCAST.ordinal() == 14
                 && SkyStyle.DAYBREAK.ordinal() == 15 && SkyStyle.TWILIGHT.ordinal() == 16 && SkyStyle.POLAR_NIGHT.ordinal() == 17
-                && SkyStyle.INFERNO.ordinal() == 18 && SkyStyle.values().length == 19;
+                && SkyStyle.INFERNO.ordinal() == 18 && SkyStyle.RINGED_PLANET.ordinal() == 19
+                && SkyStyle.COSMIC_VORTEX.ordinal() == 20 && SkyStyle.values().length == 21;
+            checkPalettesAndBackGear(file);
             assert !SkyStyle.LIGHTNING.hasClouds() : "Lightning is veins in an open sky, never under a cloud deck";
             for (SkyStyle style : SkyStyle.values()) {
                 if (!style.painted()) continue;

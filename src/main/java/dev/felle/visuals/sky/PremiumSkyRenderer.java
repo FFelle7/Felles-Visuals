@@ -126,8 +126,8 @@ public final class PremiumSkyRenderer {
         RenderPipelines.registerOptional(RESOLVE_PIPELINE);
     }
 
-    // mat4 plus thirteen vec4s, all naturally aligned for std140.
-    private static final int UNIFORM_BYTES = 64 + 14 * 16;
+    // mat4 plus nineteen vec4s (five of them the sky palette), all naturally aligned for std140.
+    private static final int UNIFORM_BYTES = 64 + 19 * 16;
     private static DynamicGpuDataStorage<SkyData> uniforms;
     /** The hub's sky previews draw with slots of their own, never the world sky's. */
     private static DynamicGpuDataStorage<SkyData> thumbnailUniforms;
@@ -290,12 +290,18 @@ public final class PremiumSkyRenderer {
     /** The fixed horizon colour world fog takes for these settings, or null to leave the world's fog alone. */
     static float[] horizonFog(dev.felle.visuals.SkySettings settings, float sunAngle) {
         if (!settings.style.fixedLook() && !settings.style.painted() && !settings.fixedTime) return null;
-        float[] color = settings.style.fogColor((float) Math.cos(sunAngle));
+        float[] color = styleFog(settings, settings.style, (float) Math.cos(sunAngle));
         if (settings.style == dev.felle.visuals.SkyStyle.LIGHTNING) {
             float[] tint = settings.styleTint();
             return styleTint(color, tint[0], tint[1]);
         }
         return color;
+    }
+
+    /** A sky's horizon colour at a sun height: a repainting preset's own, else the style's. */
+    static float[] styleFog(dev.felle.visuals.SkySettings settings, dev.felle.visuals.SkyStyle style, float sunY) {
+        var palette = settings.palette(style);
+        return palette != null && palette.repaints() ? palette.horizonColor() : style.fogColor(sunY);
     }
 
     /** The shader's styleTint in Java: rotate hue by {@code turns} and scale saturation around luminance (YIQ). */
@@ -371,7 +377,8 @@ public final class PremiumSkyRenderer {
                 effectiveWidth, effectiveHeight, upscaling ? 0 : effectiveScale, skyColor, settings.auroraColor.ordinal(), moonAngle, sky.moonPhase.index(), starAngle,
                 settings.showMoon ? 1f : 0f, new Vector4f(camera.fogData.color).setComponent(3, tint[1]), weather, lightning, atmos, ambient, starsData, meteorsData,
                 new Vector4f(dev.felle.visuals.weather.WeatherController.snowfall(), dev.felle.visuals.weather.WeatherController.windDirX(),
-                    dev.felle.visuals.weather.WeatherController.windDirZ(), dev.felle.visuals.weather.WeatherController.blizzard()), false);
+                    dev.felle.visuals.weather.WeatherController.windDirZ(), dev.felle.visuals.weather.WeatherController.blizzard()),
+                settings.paletteUniforms(settings.style), false);
             var encoder = RenderSystem.getDevice().createCommandEncoder();
             CompiledRenderPipeline mainPipeline;
             CloudCache clouds = null;
@@ -507,7 +514,7 @@ public final class PremiumSkyRenderer {
                 new Vector4f(0f, settings.stormCloudDepth, 0f, 0f),
                 new Vector4f(settings.starDensity, settings.starBrightness, settings.starColor, settings.starTwinkle),
                 new Vector4f(settings.meteorFrequency, settings.meteorLength, settings.meteorSpeed, settings.meteorColor),
-                new Vector4f(), false);
+                new Vector4f(), settings.paletteUniforms(style), false);
             drawSky(storage, RenderSystem.getDevice().createCommandEncoder(), pipeline, output, null, data);
             storage.endFrame();
             return true;
@@ -591,18 +598,18 @@ public final class PremiumSkyRenderer {
     record SkyData(Matrix4f inverse, float time, float sunAngle, float rain, float style,
                            float brightness, float coverage, float detail, float steps, float stars,
                            float width, float height, float resolutionScale, Vector3f skyColor, float auroraPalette, float moonAngle, float moonPhase,
-                           float starAngle, float moonVisible, Vector4f fogColor, Vector4f weather, Vector4f lightning, Vector4f atmos, Vector4f ambient, Vector4f starsData, Vector4f meteorsData, Vector4f deck, boolean reflected)
+                           float starAngle, float moonVisible, Vector4f fogColor, Vector4f weather, Vector4f lightning, Vector4f atmos, Vector4f ambient, Vector4f starsData, Vector4f meteorsData, Vector4f deck, float[] palette, boolean reflected)
         implements DynamicGpuDataStorage.DynamicGpuData {
         private SkyData withResolution(float width, float height) {
             return new SkyData(inverse, time, sunAngle, rain, style, brightness, coverage, detail, steps, stars,
-                width, height, 1f, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck, reflected);
+                width, height, 1f, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck, palette, reflected);
         }
         private SkyData withProjectionAndResolution(Matrix4f projectionInverse, float width, float height, float sampleScale) {
             return new SkyData(projectionInverse, time, sunAngle, rain, style, brightness, coverage, detail, steps, stars,
-                width, height, sampleScale, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck, true);
+                width, height, sampleScale, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck, palette, true);
         }
         @Override public void write(ByteBuffer buffer) {
-            Std140Builder.intoBuffer(buffer).putMat4f(inverse)
+            var builder = Std140Builder.intoBuffer(buffer).putMat4f(inverse)
                 .putVec4(time, sunAngle, rain, style)
                 .putVec4(brightness, coverage, detail, steps)
                 .putVec4(width, height, stars, resolutionScale)
@@ -615,8 +622,9 @@ public final class PremiumSkyRenderer {
                 .putVec4(ambient)
                 .putVec4(starsData)
                 .putVec4(meteorsData)
-                .putVec4(deck)
-                .putVec4(reflected ? 1f : 0f, 0f, 0f, 0f);
+                .putVec4(deck);
+            for (int i = 0; i < palette.length; i += 4) builder.putVec4(palette[i], palette[i + 1], palette[i + 2], palette[i + 3]);
+            builder.putVec4(reflected ? 1f : 0f, 0f, 0f, 0f);
         }
     }
 }

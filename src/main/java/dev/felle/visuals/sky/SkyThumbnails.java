@@ -88,7 +88,7 @@ public final class SkyThumbnails {
         float[] tint = tint(settings, style);
         String key = style.name() + '|' + moment + '|' + width + 'x' + height + '|' + tint[0] + '|' + tint[1] + '|' + settings.brightness
             + '|' + settings.auroraColor + '|' + settings.cloudsEnabled + '|' + settings.cloudCoverage + '|' + settings.showMoon
-            + '|' + settings.quality + '|' + PremiumSkyRenderer.generation();
+            + '|' + settings.quality + '|' + java.util.Arrays.hashCode(settings.paletteUniforms(style)) + '|' + PremiumSkyRenderer.generation();
         Slot s = slots[slot] == null ? slots[slot] = new Slot(slot) : slots[slot];
         if (!key.equals(s.key)) {
             // One picture per frame at most: each render ends a frame of its uniform storage, and two renders in the
@@ -117,7 +117,7 @@ public final class SkyThumbnails {
         }
         float sunAngle = style.nightOnly() ? (float) Math.PI : moment.sunAngle;
         float day = Math.clamp((float) Math.cos(sunAngle) * 2.2f + 0.4f, 0f, 1f);
-        float[] fog = style.fixedLook() || style.painted() ? style.fogColor((float) Math.cos(sunAngle)) : null;
+        float[] fog = style.fixedLook() || style.painted() ? PremiumSkyRenderer.styleFog(settings, style, (float) Math.cos(sunAngle)) : null;
         if (fog != null && style == SkyStyle.LIGHTNING) fog = PremiumSkyRenderer.styleTint(fog, tint[0], tint[1]);
         if (!PremiumSkyRenderer.renderThumbnail(s.target.getTextureView(), width, height, style, view(style, moment, width, height),
                 sunAngle, day, tint, fog)) {
@@ -140,7 +140,7 @@ public final class SkyThumbnails {
      */
     private static Matrix4f view(SkyStyle style, Moment moment, int width, int height) {
         float yaw = switch (style) {
-            case ECLIPSE, SOLSTICE, SINGULARITY, POLAR_NIGHT -> 180f;
+            case ECLIPSE, SOLSTICE, SINGULARITY, POLAR_NIGHT, INFERNO, RINGED_PLANET, COSMIC_VORTEX -> 180f;
             case WINTER -> moment == Moment.NIGHT ? 180f : 0f;
             case AFTERGLOW, TWILIGHT -> 90f;
             case DAYBREAK -> 270f;

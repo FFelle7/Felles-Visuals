@@ -2,6 +2,7 @@ package dev.felle.visuals.ui;
 
 import dev.felle.visuals.cosmetics.FounderEffects;
 
+import dev.felle.visuals.cosmetics.BackGear;
 import dev.felle.visuals.cosmetics.CosmeticCategory;
 import dev.felle.visuals.cosmetics.CosmeticCatalog;
 
@@ -19,6 +20,7 @@ import dev.felle.visuals.ui.control.ColorWheelControl;
 import dev.felle.visuals.ui.control.GlassControl;
 import dev.felle.visuals.ui.control.ToggleControl;
 import dev.felle.visuals.ui.control.SliderControl;
+import dev.felle.visuals.ui.control.SwatchControl;
 import dev.felle.visuals.ui.control.UiContext;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -43,10 +45,10 @@ final class CosmeticsLibrary {
     private static final List<String> WIDE_WINGS = List.of("AURORA", "NEON", "GALAXY");
     private static final float HIDE_WIDTH = 26f;
 
-    enum Kind { SET, WINGS, HEADBAND, HAT, AURA, THEME_CAPE, BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE }
+    enum Kind { SET, WINGS, HEADBAND, HAT, AURA, THEME_CAPE, BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE, SHIELD, BACK_WEAPON }
 
     enum Filter {
-        CAPES("Capes"), WINGS("Wings"), HATS("Headwear"), AURAS("Auras"), SETS("Sets"), ALL("All"), CLOTH("Cloth Physics"), TOOLS("Tools");
+        CAPES("Capes"), WINGS("Wings"), BACK("Back"), HATS("Headwear"), AURAS("Auras"), SETS("Sets"), ALL("All"), CLOTH("Cloth Physics"), TOOLS("Tools");
 
         final String label;
         Filter(String label) { this.label = label; }
@@ -56,6 +58,7 @@ final class CosmeticsLibrary {
                 case ALL -> true;
                 case CAPES -> entry.cape();
                 case WINGS -> entry.kind() == Kind.WINGS;
+                case BACK -> entry.gear();
                 case HATS -> entry.kind() == Kind.HAT || entry.kind() == Kind.HEADBAND;
                 case AURAS -> entry.kind() == Kind.AURA;
                 case SETS -> entry.kind() == Kind.SET;
@@ -69,6 +72,7 @@ final class CosmeticsLibrary {
             return switch (this) {
                 case CAPES -> slot == CosmeticCategory.CAPE;
                 case WINGS -> slot == CosmeticCategory.WINGS;
+                case BACK -> slot == CosmeticCategory.SHIELD || slot == CosmeticCategory.BACK_WEAPON;
                 case HATS -> slot == CosmeticCategory.HAT || slot == CosmeticCategory.HEADBAND;
                 case AURAS -> slot == CosmeticCategory.AURA;
                 case ALL -> true;
@@ -104,6 +108,8 @@ final class CosmeticsLibrary {
             case HAT -> CosmeticCategory.HAT;
             case AURA -> CosmeticCategory.AURA;
             case THEME_CAPE, BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> CosmeticCategory.CAPE;
+            case SHIELD -> CosmeticCategory.SHIELD;
+            case BACK_WEAPON -> CosmeticCategory.BACK_WEAPON;
         };
     }
 
@@ -113,7 +119,9 @@ final class CosmeticsLibrary {
     }
 
     record Entry(Kind kind, String value, String name) {
+        boolean gear() { return kind == Kind.SHIELD || kind == Kind.BACK_WEAPON; }
         boolean colourable() {
+            if (gear()) return true;
             if (kind == Kind.HAT) return HatSettings.recolourable(value);
             if (kind == Kind.AURA) return false;
             // A set of a recolourable style takes one colour for its wings, headband and cape.
@@ -138,6 +146,10 @@ final class CosmeticsLibrary {
     private final List<CategoryButton> categoryButtons = new ArrayList<>();
     private Entry popup;
     private ColorWheelControl wheel;
+    /** One-click colour presets in a back piece's popup. */
+    private SwatchControl presets;
+    /** Whether the open popup's colour wheel paints a back piece's metal rather than its glow. */
+    private static boolean editMetal;
     /** Switches of the open popup, as drawn last frame, so presses reach them. */
     private final List<ToggleControl> toggles = new ArrayList<>();
     private final Map<Entry, SkySettings> loadouts = new HashMap<>();
@@ -157,6 +169,8 @@ final class CosmeticsLibrary {
             worn.add(Hats.name(Hats.settings().selected));
         if (s.auraEnabled && !s.hideAuras) worn.add("Aura");
         if (s.capeEnabled && !s.hideCapes && !CosmeticCatalog.concealedCape(s)) worn.add((s.capeTheme.isEmpty() ? stripExtension(s.capeName) : capeName(s.capeTheme)) + " cape");
+        if (s.shieldEnabled && !s.hideShields) worn.add(BackGear.of(s.shieldStyle, CosmeticCategory.SHIELD).label);
+        if (s.weaponEnabled && !s.hideBackWeapons) worn.add(BackGear.of(s.weaponStyle, CosmeticCategory.BACK_WEAPON).label);
         return worn.isEmpty() ? "Nothing worn" : String.join(" · ", worn);
     }
 
@@ -177,7 +191,7 @@ final class CosmeticsLibrary {
             case WINGS -> CosmeticCatalog.concealedWing(s, e.value());
             case HAT -> CosmeticCatalog.concealedHat(s, e.value());
             case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> CosmeticCatalog.concealedCapeFile(s, e.value());
-            case AURA -> false;
+            case AURA, SHIELD, BACK_WEAPON -> false;
         };
     }
 
@@ -208,6 +222,8 @@ final class CosmeticsLibrary {
             if (style != CosmeticStyle.SOLID && CosmeticCatalog.selectableHeadband(style.name()) && CosmeticCatalog.selectableWing(style.name()))
                 out.add(new Entry(Kind.SET, style.name(), CosmeticStyle.label(style)));
         for (CosmeticStyle style : CosmeticStyle.values()) if (CosmeticCatalog.selectableWing(style.name())) out.add(new Entry(Kind.WINGS, style.name(), CosmeticStyle.label(style)));
+        for (BackGear gear : BackGear.values())
+            out.add(new Entry(gear.slot == CosmeticCategory.SHIELD ? Kind.SHIELD : Kind.BACK_WEAPON, gear.name(), gear.label));
         for (CosmeticStyle style : CosmeticStyle.values()) if (CosmeticCatalog.selectableHeadband(style.name())) out.add(new Entry(Kind.HEADBAND, style.name(), CosmeticStyle.label(style)));
         for (String hat : Hats.all()) out.add(new Entry(Kind.HAT, hat, Hats.name(hat)));
         for (AuraRenderer.Look look : AuraRenderer.LOOKS) out.add(new Entry(Kind.AURA, look.name(), look.name()));
@@ -235,6 +251,8 @@ final class CosmeticsLibrary {
             case THEME_CAPE, BUILTIN_CAPE -> "CAPES";
             case MOJANG_CAPE -> "MOJANG CAPES";
             case CUSTOM_CAPE -> "YOUR CAPES";
+            case SHIELD -> "BACK SHIELDS";
+            case BACK_WEAPON -> "BACK WEAPONS";
         };
     }
 
@@ -264,6 +282,8 @@ final class CosmeticsLibrary {
             case AURA -> s.auraEnabled && !FounderEffects.special(s.collectionAura) && look(e).color() == s.auraColor && look(e).color2() == s.auraColor2;
             case THEME_CAPE -> s.capeEnabled && e.value().equals(s.capeTheme);
             case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> s.capeEnabled && s.capeTheme.isEmpty() && e.value().equals(s.capeName);
+            case SHIELD -> s.shieldEnabled && e.value().equals(s.shieldStyle);
+            case BACK_WEAPON -> s.weaponEnabled && e.value().equals(s.weaponStyle);
         };
     }
 
@@ -285,6 +305,7 @@ final class CosmeticsLibrary {
             case SET -> {
                 // Everything else comes off; the set's wings, headband and cape go on in the slots that are shown.
                 s.wingsEnabled = s.bandanaEnabled = s.capeEnabled = s.auraEnabled = false;
+                s.shieldEnabled = s.weaponEnabled = false;
                 if (Hats.settings().enabled) { Hats.settings().enabled = false; Hats.save(); }
                 if (!s.hideWings) { s.wingsEnabled = true; s.selectCosmeticStyle(CosmeticCategory.WINGS, e.value()); }
                 if (!s.hideHeadbands) { s.bandanaEnabled = true; s.selectCosmeticStyle(CosmeticCategory.HEADBAND, e.value()); }
@@ -305,6 +326,8 @@ final class CosmeticsLibrary {
             case AURA -> { s.collectionAura = ""; s.auraEnabled = true; s.auraColor = look(e).color(); s.auraColor2 = look(e).color2(); }
             case THEME_CAPE -> { s.capeEnabled = true; s.selectCosmeticStyle(CosmeticCategory.CAPE, e.value()); }
             case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> { s.capeEnabled = true; s.capeTheme = ""; s.capeName = e.value(); }
+            case SHIELD -> { s.shieldEnabled = true; s.shieldStyle = e.value(); }
+            case BACK_WEAPON -> { s.weaponEnabled = true; s.weaponStyle = e.value(); }
         }
     }
 
@@ -324,6 +347,8 @@ final class CosmeticsLibrary {
             }
             case AURA -> s.auraEnabled = false;
             case THEME_CAPE, BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> s.capeEnabled = false;
+            case SHIELD -> s.shieldEnabled = false;
+            case BACK_WEAPON -> s.weaponEnabled = false;
         }
     }
 
@@ -345,6 +370,21 @@ final class CosmeticsLibrary {
         loadout.wingsAura = s.wingsAura;
         loadout.bandanaAura = s.bandanaAura;
         boolean set = e.kind() == Kind.SET;
+        loadout.shieldEnabled = e.kind() == Kind.SHIELD;
+        loadout.weaponEnabled = e.kind() == Kind.BACK_WEAPON;
+        if (e.gear()) {
+            if (loadout.shieldEnabled) loadout.shieldStyle = e.value();
+            else loadout.weaponStyle = e.value();
+            // The tile shows the piece in the colours it would be worn in, "Match sky" included.
+            loadout.gearColors = s.gearColors;
+            loadout.shieldMatchSky = s.shieldMatchSky;
+            loadout.weaponMatchSky = s.weaponMatchSky;
+            loadout.style = s.style;
+            loadout.skyPalettes = s.skyPalettes;
+            loadout.nebulaHue = s.nebulaHue; loadout.nebulaSaturation = s.nebulaSaturation;
+            loadout.causticsHue = s.causticsHue; loadout.causticsSaturation = s.causticsSaturation;
+            loadout.lightningHue = s.lightningHue; loadout.lightningSaturation = s.lightningSaturation;
+        }
         loadout.wingsEnabled = e.kind() == Kind.WINGS || set && !s.hideWings;
         if (e.kind() == Kind.WINGS || set) loadout.wingsPattern = e.value();
         loadout.bandanaEnabled = e.kind() == Kind.HEADBAND || set && !s.hideHeadbands;
@@ -374,8 +414,13 @@ final class CosmeticsLibrary {
     }
 
 
+    private static BackGear gear(Entry e) {
+        return BackGear.of(e.value(), e.category());
+    }
+
     private static IntSupplier colour(Entry e, SkySettings s) {
         return switch (e.kind()) {
+            case SHIELD, BACK_WEAPON -> () -> gear(e).color(s, !editMetal);
             case HAT -> () -> Hats.settings().color(e.value());
             case SET -> () -> s.cosmeticColor(CosmeticCategory.WINGS, e.value());
             default -> () -> s.cosmeticColor(e.category(), e.value());
@@ -384,6 +429,7 @@ final class CosmeticsLibrary {
 
     private static IntConsumer setColour(Entry e, SkySettings s) {
         return switch (e.kind()) {
+            case SHIELD, BACK_WEAPON -> c -> { gear(e).setColor(s, !editMetal, c); FellesVisualsClient.saveSettings(); };
             case HAT -> c -> { Hats.settings().setColor(e.value(), c); Hats.save(); };
             case SET -> c -> { s.setSetColor(e.value(), c); FellesVisualsClient.saveSettings(); };
             default -> c -> { s.setCosmeticColor(e.category(), e.value(), c); FellesVisualsClient.saveSettings(); };
@@ -511,7 +557,8 @@ final class CosmeticsLibrary {
         }
         if (e.colourable()) {
             Glass.circle(ui.g(), tx + tw - 10, ty + 10, 5f, ui.c(0x80FFFFFF));
-            Glass.circle(ui.g(), tx + tw - 10, ty + 10, 3.8f, ui.c(0xFF000000 | colour(e, s).getAsInt()));
+            int dot = e.gear() ? gear(e).color(s, true) : colour(e, s).getAsInt();
+            Glass.circle(ui.g(), tx + tw - 10, ty + 10, 3.8f, ui.c(0xFF000000 | dot));
         }
         ui.centered(ui.fit(e.name(), tw - 10), tx + tw / 2, ty + previewH + 2, isWorn || over ? UiContext.TEXT : UiContext.TEXT_DIM);
     }
@@ -539,7 +586,7 @@ final class CosmeticsLibrary {
     /** Library tiles are independent of the large equipped-player preview's freeze and drag controls. */
     private void drawPreview(UiContext ui, Entry e, SkySettings s, float x, float y, float w, float h, boolean live) {
         var player = Minecraft.getInstance().player;
-        float yaw = HubLook.get().tilePreviewYaw(e.cape());
+        float yaw = HubLook.get().tilePreviewYaw(e.cape() || e.gear());
         // The wide wings (feathered, dragon, petal and blade) are shown a little smaller so their tips stay in the tile.
         float scale = h / (e.kind() == Kind.WINGS && WIDE_WINGS.contains(e.value()) ? 2.75f : 2.2f);
         SkySettings loadout = loadoutFor(e, s);
@@ -551,7 +598,7 @@ final class CosmeticsLibrary {
     /** The picture of a tile just outside the view, drawn ahead of time and not shown. */
     private void drawPreviewAhead(Entry e, SkySettings s, float x, float y, float w, float h, UiContext ui) {
         var player = Minecraft.getInstance().player;
-        float yaw = HubLook.get().tilePreviewYaw(e.cape());
+        float yaw = HubLook.get().tilePreviewYaw(e.cape() || e.gear());
         float scale = h / (e.kind() == Kind.WINGS && WIDE_WINGS.contains(e.value()) ? 2.75f : 2.2f);
         SkySettings loadout = loadoutFor(e, s);
         TilePreviews.drawAhead(ui.g(), e, Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), scale,
@@ -581,6 +628,11 @@ final class CosmeticsLibrary {
             out.add(new Prop("Orbiting light", () -> s.auraOrbit, v -> s.auraOrbit = v));
             out.add(new Prop("Ground circle", () -> s.auraGround, v -> s.auraGround = v));
         }
+        if (e.kind() == Kind.SHIELD) {
+            out.add(new Prop("Match sky", () -> s.shieldMatchSky, v -> s.shieldMatchSky = v));
+            out.add(new Prop("Stow for real shield", () -> s.shieldHideWhenHeld, v -> s.shieldHideWhenHeld = v));
+        }
+        if (e.kind() == Kind.BACK_WEAPON) out.add(new Prop("Match sky", () -> s.weaponMatchSky, v -> s.weaponMatchSky = v));
         if (e.imageCape()) {
             if (dev.felle.visuals.cosmetics.CapeImages.animated(e.value())) out.add(new Prop(dev.felle.visuals.cosmetics.CapeImages.video(e.value()) ? "Play video" : "Animate GIF", () -> s.capeAnimate, v -> s.capeAnimate = v));
             out.add(new Prop("Also on elytra", () -> s.capeElytra, v -> s.capeElytra = v));
@@ -596,11 +648,20 @@ final class CosmeticsLibrary {
             popup = null;
             return;
         }
-        List<Prop> rows = props(popup, FellesVisualsClient.settings());
+        List<Prop> rows = new ArrayList<>(props(popup, FellesVisualsClient.settings()));
+        if (popup.gear()) {
+            Entry open = popup;
+            rows.add(new Prop("Colour the metal", () -> editMetal, v -> {
+                editMetal = v;
+                wheel = gearWheel(open);
+            }));
+        }
         boolean hasWheel = wheel != null;
         float wheelH = hasWheel ? wheel.preferredHeight() : 0;
         float pw = hasWheel ? wheel.preferredWidth(ui.font()) + 2 * POPUP_PAD : 170;
-        float ph = 2 * POPUP_PAD + (hasWheel ? wheelH + 6 : 0) + rows.size() * PROP_H + (pixelSlider != null ? 38 : 0);
+        if (presets != null) pw = Math.max(pw, presets.preferredWidth(ui.font()) + 2 * POPUP_PAD);
+        float ph = 2 * POPUP_PAD + (hasWheel ? wheelH + 6 : 0) + rows.size() * PROP_H + (pixelSlider != null ? 38 : 0)
+                + (presets != null ? PROP_H : 0);
         float px = anchor.x() + anchor.w() - pw, py = anchor.y() + tileH + 4;
         if (py + ph > viewBottom) py = Math.max(viewTop, anchor.y() - ph - 4);
         Glass.gradient(ui.g(), px, py, pw, ph, 10, ui.c(0xF01E1F21), ui.c(0xF60E0F10));
@@ -609,6 +670,10 @@ final class CosmeticsLibrary {
         if (hasWheel) {
             wheel.at(px + POPUP_PAD, ry, pw - 2 * POPUP_PAD, wheelH).render(ui);
             ry += wheelH + 6;
+        }
+        if (presets != null) {
+            presets.at(px + POPUP_PAD, ry + 2, pw - 2 * POPUP_PAD, 16).render(ui);
+            ry += PROP_H;
         }
         toggles.clear();
         for (Prop prop : rows) {
@@ -622,6 +687,26 @@ final class CosmeticsLibrary {
             ui.text("Resolution: " + CapeManager.pixelationLabel(popup.value()), px + POPUP_PAD, ry + 2, UiContext.TEXT);
             pixelSlider.at(px + POPUP_PAD, ry + 14, pw - 2 * POPUP_PAD, 20).render(ui);
         }
+    }
+
+    private ColorWheelControl gearWheel(Entry e) {
+        SkySettings s = FellesVisualsClient.settings();
+        return new ColorWheelControl(colour(e, s), setColour(e, s));
+    }
+
+    /** The sky presets as swatches: one click sets a back piece's metal and glow. */
+    private SwatchControl gearPresets(Entry e) {
+        SkySettings s = FellesVisualsClient.settings();
+        int[][] discs = BackGear.PRESETS.stream().map(p -> new int[] {p.core, p.glow}).toArray(int[][]::new);
+        return new SwatchControl(discs, () -> {
+            for (int i = 0; i < BackGear.PRESETS.size(); i++)
+                if (BackGear.PRESETS.get(i).glow == gear(e).color(s, true)) return i;
+            return -1;
+        }, i -> {
+            gear(e).wearPreset(s, BackGear.PRESETS.get(i));
+            FellesVisualsClient.saveSettings();
+            wheel = gearWheel(e);
+        });
     }
 
     private Hit hitFor(Entry entry) {
@@ -646,6 +731,10 @@ final class CosmeticsLibrary {
                 if (pixelSlider.mouseClicked(mx, my)) drag = pixelSlider;
                 return true;
             }
+            if (presets != null && presets.contains(mx, my)) {
+                presets.mouseClicked(mx, my);
+                return true;
+            }
             if (wheel != null && wheel.contains(mx, my)) {
                 if (wheel.mouseClicked(mx, my)) drag = wheel;
                 return true;
@@ -667,6 +756,8 @@ final class CosmeticsLibrary {
             if (right) {
                 if (e.colourable() || !props(e, s).isEmpty()) {
                     popup = e;
+                    editMetal = false;
+                    presets = e.gear() ? gearPresets(e) : null;
                     wheel = e.colourable() ? new ColorWheelControl(colour(e, s), setColour(e, s)) : null;
                     pixelSlider = e.imageCape() ? new SliderControl(0, 1, 0.01,
                             () -> CapeManager.pixelation(e.value()), v -> CapeManager.setPixelation(e.value(), (float) v),

@@ -5,7 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 
 /** Emits cosmetic_surface vertices: style and part travel in UV1, the tint and a shading scalar in Color. */
 final class SurfaceWriter {
-    static final int MEMBRANE = 0, BONE = 1, BAND = 2, TAIL = 3, GEM = 4, CAPE = 5, HAT = 6, FEATHER = 7;
+    static final int MEMBRANE = 0, BONE = 1, BAND = 2, TAIL = 3, GEM = 4, CAPE = 5, HAT = 6, FEATHER = 7, GEAR = 8;
     private final PoseStack.Pose pose;
     private final VertexConsumer out;
     private final int light;

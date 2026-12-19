@@ -36,6 +36,10 @@ public final class SkyShaderCompileTest {
                 checkStarPattern(skySource, 4);
                 checkStarPattern(skySource, 8);
                 compile(compiler, options, fragment.toString(), skySource, Shaderc.shaderc_fragment_shader, true);
+                // Each sky is compiled on its own in game; check the specialised builds of the recolourable ones.
+                for (SkyStyle style : SkyStyle.values()) if (!dev.felle.visuals.SkyPalette.of(style).isEmpty())
+                    compile(compiler, options, fragment + " " + style, skySource.replace("#version 330", "#version 330\n#define SKY_STYLE "
+                        + style.ordinal()), Shaderc.shaderc_fragment_shader, true);
                 compile(compiler, options, fragment + " ENVIRONMENT_MAP",
                     skySource.replace("#version 330", "#version 330\n#define ENVIRONMENT_MAP"), Shaderc.shaderc_fragment_shader, true);
                 compile(compiler, options, fragment + " shared projection",

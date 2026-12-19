@@ -104,6 +104,16 @@ public final class SyncClientTests {
         own.hideCapes = own.hideHats = true;
         JsonObject hidden = CosmeticSync.wornLoadout(own, hats, false);
         assert !hidden.has("hat") && !hidden.getAsJsonObject("settings").has("capeName");
+        // Back gear: only the worn pieces travel, in the colours they are seen in ("Match sky" already resolved).
+        assert !hidden.getAsJsonObject("settings").has("shieldEnabled") && !hidden.getAsJsonObject("settings").has("gearColors");
+        own.shieldEnabled = own.shieldMatchSky = true;
+        own.style = dev.felle.visuals.SkyStyle.RINGED_PLANET;
+        own.gearColors.put("CELESTIAL_KATANA:A", 0x010203);
+        JsonObject geared = CosmeticSync.wornLoadout(own, hats, false).getAsJsonObject("settings");
+        assert geared.get("shieldStyle").getAsString().equals("SINGULARITY_SHIELD") && !geared.has("weaponEnabled");
+        JsonObject colours = geared.getAsJsonObject("gearColors");
+        assert colours.size() == 2 && colours.get("SINGULARITY_SHIELD:A").getAsInt()
+            == own.palette(dev.felle.visuals.SkyStyle.RINGED_PLANET).glow;
     }
 
     private static void rejected(CompletableFuture<?> request) {
