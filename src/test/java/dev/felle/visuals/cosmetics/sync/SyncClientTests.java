@@ -106,13 +106,17 @@ public final class SyncClientTests {
         assert !hidden.has("hat") && !hidden.getAsJsonObject("settings").has("capeName");
         // Back gear: only the worn pieces travel, in the colours they are seen in ("Match sky" already resolved).
         assert !hidden.getAsJsonObject("settings").has("shieldEnabled") && !hidden.getAsJsonObject("settings").has("gearColors");
-        own.shieldEnabled = own.shieldMatchSky = true;
+        own.weaponEnabled = own.weaponMatchSky = true;
         own.style = dev.felle.visuals.SkyStyle.RINGED_PLANET;
         own.gearColors.put("CELESTIAL_KATANA:A", 0x010203);
+        assert !CosmeticSync.wornLoadout(own, hats, false).getAsJsonObject("settings").has("weaponEnabled")
+            : "Without the Founder role no gear is shared";
+        dev.felle.visuals.cosmetics.FounderEffects.register(() -> true);
         JsonObject geared = CosmeticSync.wornLoadout(own, hats, false).getAsJsonObject("settings");
-        assert geared.get("shieldStyle").getAsString().equals("SINGULARITY_SHIELD") && !geared.has("weaponEnabled");
+        dev.felle.visuals.cosmetics.FounderEffects.register(() -> false);
+        assert geared.get("weaponStyle").getAsString().equals("VORTEX_GREATSWORD") && !geared.has("shieldEnabled");
         JsonObject colours = geared.getAsJsonObject("gearColors");
-        assert colours.size() == 2 && colours.get("SINGULARITY_SHIELD:A").getAsInt()
+        assert colours.size() == 2 && colours.get("VORTEX_GREATSWORD:A").getAsInt()
             == own.palette(dev.felle.visuals.SkyStyle.RINGED_PLANET).glow;
     }
 

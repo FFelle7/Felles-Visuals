@@ -120,8 +120,10 @@ final class CosmeticsLibrary {
 
     record Entry(Kind kind, String value, String name) {
         boolean gear() { return kind == Kind.SHIELD || kind == Kind.BACK_WEAPON; }
+        /** Shields and weapons are a Founder perk: shown to everyone, worn by Founders. */
+        boolean locked() { return gear() && !FounderEffects.allowed(); }
         boolean colourable() {
-            if (gear()) return true;
+            if (gear()) return kind == Kind.BACK_WEAPON && !locked();
             if (kind == Kind.HAT) return HatSettings.recolourable(value);
             if (kind == Kind.AURA) return false;
             // A set of a recolourable style takes one colour for its wings, headband and cape.
@@ -169,8 +171,8 @@ final class CosmeticsLibrary {
             worn.add(Hats.name(Hats.settings().selected));
         if (s.auraEnabled && !s.hideAuras) worn.add("Aura");
         if (s.capeEnabled && !s.hideCapes && !CosmeticCatalog.concealedCape(s)) worn.add((s.capeTheme.isEmpty() ? stripExtension(s.capeName) : capeName(s.capeTheme)) + " cape");
-        if (s.shieldEnabled && !s.hideShields) worn.add(BackGear.of(s.shieldStyle, CosmeticCategory.SHIELD).label);
-        if (s.weaponEnabled && !s.hideBackWeapons) worn.add(BackGear.of(s.weaponStyle, CosmeticCategory.BACK_WEAPON).label);
+        if (FounderEffects.allowed() && s.shieldEnabled && !s.hideShields) worn.add(BackGear.of(s.shieldStyle, CosmeticCategory.SHIELD).label);
+        if (FounderEffects.allowed() && s.weaponEnabled && !s.hideBackWeapons) worn.add(BackGear.of(s.weaponStyle, CosmeticCategory.BACK_WEAPON).label);
         return worn.isEmpty() ? "Nothing worn" : String.join(" · ", worn);
     }
 
@@ -282,8 +284,8 @@ final class CosmeticsLibrary {
             case AURA -> s.auraEnabled && !FounderEffects.special(s.collectionAura) && look(e).color() == s.auraColor && look(e).color2() == s.auraColor2;
             case THEME_CAPE -> s.capeEnabled && e.value().equals(s.capeTheme);
             case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> s.capeEnabled && s.capeTheme.isEmpty() && e.value().equals(s.capeName);
-            case SHIELD -> s.shieldEnabled && e.value().equals(s.shieldStyle);
-            case BACK_WEAPON -> s.weaponEnabled && e.value().equals(s.weaponStyle);
+            case SHIELD -> !e.locked() && s.shieldEnabled && e.value().equals(s.shieldStyle);
+            case BACK_WEAPON -> !e.locked() && s.weaponEnabled && e.value().equals(s.weaponStyle);
         };
     }
 
@@ -310,7 +312,7 @@ final class CosmeticsLibrary {
                 if (!s.hideWings) { s.wingsEnabled = true; s.selectCosmeticStyle(CosmeticCategory.WINGS, e.value()); }
                 if (!s.hideHeadbands) { s.bandanaEnabled = true; s.selectCosmeticStyle(CosmeticCategory.HEADBAND, e.value()); }
                 if (!s.hideCapes) {
-                    s.capeEnabled = true;
+                    s.wearOnBack(CosmeticCategory.CAPE);
                     String image = CosmeticCatalog.setCapeFile(e.value());
                     if (image != null) { s.capeTheme = ""; s.capeName = image; }
                     else s.selectCosmeticStyle(CosmeticCategory.CAPE, e.value());
@@ -324,10 +326,10 @@ final class CosmeticsLibrary {
                 Hats.save();
             }
             case AURA -> { s.collectionAura = ""; s.auraEnabled = true; s.auraColor = look(e).color(); s.auraColor2 = look(e).color2(); }
-            case THEME_CAPE -> { s.capeEnabled = true; s.selectCosmeticStyle(CosmeticCategory.CAPE, e.value()); }
-            case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> { s.capeEnabled = true; s.capeTheme = ""; s.capeName = e.value(); }
-            case SHIELD -> { s.shieldEnabled = true; s.shieldStyle = e.value(); }
-            case BACK_WEAPON -> { s.weaponEnabled = true; s.weaponStyle = e.value(); }
+            case THEME_CAPE -> { s.wearOnBack(CosmeticCategory.CAPE); s.selectCosmeticStyle(CosmeticCategory.CAPE, e.value()); }
+            case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> { s.wearOnBack(CosmeticCategory.CAPE); s.capeTheme = ""; s.capeName = e.value(); }
+            case SHIELD -> { if (!e.locked()) { s.wearOnBack(CosmeticCategory.SHIELD); s.shieldStyle = e.value(); } }
+            case BACK_WEAPON -> { if (!e.locked()) { s.wearOnBack(CosmeticCategory.BACK_WEAPON); s.weaponStyle = e.value(); } }
         }
     }
 
@@ -377,7 +379,6 @@ final class CosmeticsLibrary {
             else loadout.weaponStyle = e.value();
             // The tile shows the piece in the colours it would be worn in, "Match sky" included.
             loadout.gearColors = s.gearColors;
-            loadout.shieldMatchSky = s.shieldMatchSky;
             loadout.weaponMatchSky = s.weaponMatchSky;
             loadout.style = s.style;
             loadout.skyPalettes = s.skyPalettes;
@@ -474,7 +475,8 @@ final class CosmeticsLibrary {
             float tx = x + (index % cols) * (tw + GAP), ty = y + (index / cols) * (tileH + GAP);
             boolean over = inView && mouseX >= tx && mouseX < tx + tw && mouseY >= ty && mouseY < ty + tileH;
             drawTile(ui, e, s, tx, ty, tw, over, top, bottom);
-            if (over && e.kind() == Kind.SET) hoverHint = worn(e, s) ? "Click to take the set off."
+            if (over && e.locked()) hoverHint = "Founder rank required: back shields and weapons are a Founder perk.";
+            else if (over && e.kind() == Kind.SET) hoverHint = worn(e, s) ? "Click to take the set off."
                     : FounderEffects.special(e.value()) ? "Wear the Founder bandana, wings and aura together."
                     : "Click to take everything off and wear this set: wings, headband and cape.";
             else if (over) hoverHint = worn(e, s) ? "Click to take it off."
@@ -560,6 +562,13 @@ final class CosmeticsLibrary {
             int dot = e.gear() ? gear(e).color(s, true) : colour(e, s).getAsInt();
             Glass.circle(ui.g(), tx + tw - 10, ty + 10, 3.8f, ui.c(0xFF000000 | dot));
         }
+        if (e.locked()) {
+            // Dimmed, with the rank it takes written across the preview.
+            Glass.gradient(ui.g(), tx + 2, ty + 2, tw - 4, previewH - 4, 8, ui.c(0x8C05070C), ui.c(0xA605070C));
+            float chip = ui.font().width("Founder only") + 12;
+            Glass.rect(ui.g(), tx + (tw - chip) / 2, ty + previewH - 20, chip, 14, 5, ui.c(0xE6101420));
+            ui.centered("Founder only", tx + tw / 2, ty + previewH - 17, 0xFF55FFFF);
+        }
         ui.centered(ui.fit(e.name(), tw - 10), tx + tw / 2, ty + previewH + 2, isWorn || over ? UiContext.TEXT : UiContext.TEXT_DIM);
     }
 
@@ -628,10 +637,8 @@ final class CosmeticsLibrary {
             out.add(new Prop("Orbiting light", () -> s.auraOrbit, v -> s.auraOrbit = v));
             out.add(new Prop("Ground circle", () -> s.auraGround, v -> s.auraGround = v));
         }
-        if (e.kind() == Kind.SHIELD) {
-            out.add(new Prop("Match sky", () -> s.shieldMatchSky, v -> s.shieldMatchSky = v));
-            out.add(new Prop("Stow for real shield", () -> s.shieldHideWhenHeld, v -> s.shieldHideWhenHeld = v));
-        }
+        if (e.locked()) return List.of();
+        if (e.kind() == Kind.SHIELD) out.add(new Prop("Stow for real shield", () -> s.shieldHideWhenHeld, v -> s.shieldHideWhenHeld = v));
         if (e.kind() == Kind.BACK_WEAPON) out.add(new Prop("Match sky", () -> s.weaponMatchSky, v -> s.weaponMatchSky = v));
         if (e.imageCape()) {
             if (dev.felle.visuals.cosmetics.CapeImages.animated(e.value())) out.add(new Prop(dev.felle.visuals.cosmetics.CapeImages.video(e.value()) ? "Play video" : "Animate GIF", () -> s.capeAnimate, v -> s.capeAnimate = v));
@@ -649,7 +656,7 @@ final class CosmeticsLibrary {
             return;
         }
         List<Prop> rows = new ArrayList<>(props(popup, FellesVisualsClient.settings()));
-        if (popup.gear()) {
+        if (popup.kind() == Kind.BACK_WEAPON) {
             Entry open = popup;
             rows.add(new Prop("Colour the metal", () -> editMetal, v -> {
                 editMetal = v;
@@ -757,13 +764,15 @@ final class CosmeticsLibrary {
                 if (e.colourable() || !props(e, s).isEmpty()) {
                     popup = e;
                     editMetal = false;
-                    presets = e.gear() ? gearPresets(e) : null;
+                    presets = e.kind() == Kind.BACK_WEAPON && !e.locked() ? gearPresets(e) : null;
                     wheel = e.colourable() ? new ColorWheelControl(colour(e, s), setColour(e, s)) : null;
                     pixelSlider = e.imageCape() ? new SliderControl(0, 1, 0.01,
                             () -> CapeManager.pixelation(e.value()), v -> CapeManager.setPixelation(e.value(), (float) v),
                             v -> Math.round(v * 100) + "%") : null;
                     toggles.clear();
                 }
+            } else if (e.locked()) {
+                // The hint says what it takes; a locked piece is not put on.
             } else if (worn(e, s)) {
                 takeOff(e, s);
             } else {

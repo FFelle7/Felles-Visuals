@@ -32,7 +32,8 @@ abstract class AuraLayerMixin {
         if (!AuraRenderer.shouldRender(state, settings)) return;
         // The aura writes no depth, so in the sun's shadow map it would cost time and leave no trace.
         if (dev.felle.visuals.lighting.SunShadows.castingEntities()) return;
-        boolean capeShown = state.showCape && state.skin.cape() != null && !hasLayer(state.chestEquipment, EquipmentClientInfo.LayerType.WINGS);
+        boolean capeShown = state.showCape && state.skin.cape() != null && !hasLayer(state.chestEquipment, EquipmentClientInfo.LayerType.WINGS)
+                && dev.felle.visuals.cosmetics.BackGearRenderer.worn(state, settings) == null;
         boolean chestplate = hasLayer(state.chestEquipment, EquipmentClientInfo.LayerType.HUMANOID);
         var parent = (HumanoidModel<AvatarRenderState>) ((RenderLayer<AvatarRenderState, ?>) (Object) this).getParentModel();
         AuraRenderer.submit(pose, collector, parent, state, settings, model, capeShown, chestplate);

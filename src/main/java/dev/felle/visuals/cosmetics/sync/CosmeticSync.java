@@ -264,13 +264,13 @@ public final class CosmeticSync {
         }
         // Back gear travels in the colours you see it in: "Match sky" is resolved here, since others see another sky.
         JsonObject gearColors = new JsonObject();
-        if (own.shieldEnabled && !own.hideShields) {
+        boolean founder = dev.felle.visuals.cosmetics.FounderEffects.allowed();
+        if (founder && own.shieldEnabled && !own.hideShields) {
             worn.addProperty("shieldEnabled", true);
             worn.addProperty("shieldStyle", own.shieldStyle);
             worn.addProperty("shieldHideWhenHeld", own.shieldHideWhenHeld);
-            addColors(gearColors, BackGear.of(own.shieldStyle, CosmeticCategory.SHIELD), own);
         }
-        if (own.weaponEnabled && !own.hideBackWeapons) {
+        if (founder && own.weaponEnabled && !own.hideBackWeapons) {
             worn.addProperty("weaponEnabled", true);
             worn.addProperty("weaponStyle", own.weaponStyle);
             addColors(gearColors, BackGear.of(own.weaponStyle, CosmeticCategory.BACK_WEAPON), own);

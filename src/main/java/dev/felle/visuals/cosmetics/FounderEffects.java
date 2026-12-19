@@ -9,6 +9,10 @@ public final class FounderEffects {
     private static volatile BooleanSupplier access = () -> false;
     public static void register(BooleanSupplier check) { access = check; }
     public static boolean allowed() { return access.getAsBoolean(); }
+    private static volatile java.util.function.Predicate<java.util.UUID> peers = id -> false;
+    /** The host says which other players hold the authenticated role. */
+    public static void registerPeers(java.util.function.Predicate<java.util.UUID> check) { peers = check; }
+    public static boolean founder(java.util.UUID player) { return player != null && peers.test(player); }
     public static boolean special(String id) { return FOUNDER.equals(id) || PRISM.equals(id); }
 
     private static final float[] FRONT = {0,0,1}, UP = {0,1,0};

@@ -112,11 +112,11 @@ public final class SkySettings {
     public boolean hideMojangCapes = false;
     /** Shows the cosmetics kept back by default ({@code CosmeticCatalog.imperfect*}). */
     public boolean enableImperfection = false;
-    /** Back gear: a shield and a sheathed weapon, purely cosmetic, each a {@code BackGear} name. */
+    /** Back gear: a shield or a sheathed weapon (Founder only), each a {@code BackGear} name. See {@link #wearOnBack}. */
     public boolean shieldEnabled = false, weaponEnabled = false;
-    public String shieldStyle = "SINGULARITY_SHIELD", weaponStyle = "VORTEX_GREATSWORD";
-    /** Gear takes the worn sky's colours instead of its own. */
-    public boolean shieldMatchSky = false, weaponMatchSky = false;
+    public String shieldStyle = "VANGUARD_SHIELD", weaponStyle = "VORTEX_GREATSWORD";
+    /** The weapon takes the worn sky's colours instead of its own. */
+    public boolean weaponMatchSky = false;
     /** Put the cosmetic shield away while you hold a real one. */
     public boolean shieldHideWhenHeld = true;
     /** Chosen gear colours: "NAME:P" for the metal, "NAME:A" for the glow; absent means the piece's own. */
@@ -410,7 +410,16 @@ public final class SkySettings {
         skyPalettes = clean;
     }
 
+    /** The back slot holds one thing, so putting one on takes the other two off. */
+    public void wearOnBack(CosmeticCategory slot) {
+        capeEnabled = slot == CosmeticCategory.CAPE;
+        shieldEnabled = slot == CosmeticCategory.SHIELD;
+        weaponEnabled = slot == CosmeticCategory.BACK_WEAPON;
+    }
+
     private void normalizeGear() {
+        if (shieldEnabled) weaponEnabled = false;
+        if (shieldEnabled || weaponEnabled) capeEnabled = false;
         var shield = dev.felle.visuals.cosmetics.BackGear.of(shieldStyle, CosmeticCategory.SHIELD);
         var weapon = dev.felle.visuals.cosmetics.BackGear.of(weaponStyle, CosmeticCategory.BACK_WEAPON);
         shieldStyle = shield.name();
@@ -479,7 +488,6 @@ public final class SkySettings {
             read(json, "weaponEnabled", value -> result.weaponEnabled = bool(value));
             read(json, "shieldStyle", value -> result.shieldStyle = value.getAsString());
             read(json, "weaponStyle", value -> result.weaponStyle = value.getAsString());
-            read(json, "shieldMatchSky", value -> result.shieldMatchSky = bool(value));
             read(json, "weaponMatchSky", value -> result.weaponMatchSky = bool(value));
             read(json, "shieldHideWhenHeld", value -> result.shieldHideWhenHeld = bool(value));
             read(json, "gearColors", value -> {

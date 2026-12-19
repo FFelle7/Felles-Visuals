@@ -246,7 +246,7 @@ public final class CapeLibraryScreen extends Screen {
         var s = FellesVisualsClient.settings();
         if (name == null) { s.capeEnabled = false; message = "Cape taken off"; return; }
         s.capeName = name;
-        s.capeEnabled = true;
+        s.wearOnBack(CosmeticCategory.CAPE);
         message = "Wearing " + base(name);
     }
 

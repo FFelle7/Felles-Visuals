@@ -28,6 +28,11 @@ abstract class CapeLayerClothMixin {
             ci.cancel();
             return;
         }
+        // The back slot holds one thing: a shield or weapon leaves no room for a cape, the account's own included.
+        if (dev.felle.visuals.cosmetics.BackGearRenderer.worn(state, CosmeticLoadout.of(state, FellesVisualsClient.settings())) != null) {
+            ci.cancel();
+            return;
+        }
         if (state.skin.cape() == null) return;
         var texture = state.skin.cape().texturePath();
         // Themed capes only exist as cloth; other capes take the cloth only when it is on and their layout is known.

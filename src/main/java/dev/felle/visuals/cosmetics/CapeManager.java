@@ -260,7 +260,7 @@ public final class CapeManager {
             SOURCE_DIMENSIONS.remove(target.getFileName().toString());
             settings.capeName = target.getFileName().toString();
             settings.capeTheme = "";
-            settings.capeEnabled = true;
+            settings.wearOnBack(CosmeticCategory.CAPE);
             lastError = "";
             reload();
             return lastError;

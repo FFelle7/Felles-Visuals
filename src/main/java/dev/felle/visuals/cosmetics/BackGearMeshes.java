@@ -1,9 +1,9 @@
 package dev.felle.visuals.cosmetics;
 
 /**
- * The shapes of the back gear: low-poly, faceted pieces built from flat quads.
+ * The shapes of the back weapons: low-poly, faceted pieces built from flat quads.
  *
- * <p>Shields are centred on (0, 0), weapons on the middle of their length with y running hilt to tip. z runs away from
+ * <p>Weapons are centred on the middle of their length with y running hilt to tip. z runs away from
  * the wearer's back, and nothing reaches below z = 0, the face that rests against it. Sizes are in blocks.
  *
  * <p>The solid mesh is one draw through the cosmetic surface shader (the material kind travels in the style slot and
@@ -20,13 +20,6 @@ final class BackGearMeshes {
     /** Halo half width in blocks. */
     static final float HALO_WIDTH = 0.030f;
 
-    // ---- tuning: shields ----
-    static final float SINGULARITY_RADIUS = 0.230f, ACCRETION_RX = 0.345f, ACCRETION_RY = 0.105f, ACCRETION_TILT = -0.24f;
-    /** The accretion band's orbits: inner edge, outer edge (0..1 across the band), brightness, whiteness. */
-    static final float[][] ACCRETION_LANES = {{0.00f, 0.34f, 1.00f, 0.45f}, {0.44f, 0.76f, 0.82f, 0.10f}, {0.86f, 1.00f, 0.55f, 0.00f}};
-    static final float ECLIPSE_RADIUS = 0.240f, ECLIPSE_FLARE = 0.065f;
-    static final float ORBIT_RADIUS = 0.290f, ORBIT_TILT = 0.24f, ORBIT_PRECESSION = 0.35f;
-
     // ---- tuning: weapons ----
     static final float GREATSWORD_WIDTH = 0.074f, KATANA_WIDTH = 0.038f, KATANA_CURVE = 0.085f;
     /** Claymore half widths at (position along the blade, width): a stepped crystal edge. */
@@ -36,33 +29,17 @@ final class BackGearMeshes {
 
     private BackGearMeshes() {}
 
-    static void solid(BackGear gear, SurfaceWriter w, int metal, int glow, float time) {
+    static void solid(BackGear gear, SurfaceWriter w, int metal, int glow) {
         switch (gear) {
-            case SINGULARITY_SHIELD -> singularity(w, metal, glow, time);
-            case ECLIPSE_SHIELD -> eclipse(w, metal, glow, time);
-            case FROST_SHIELD -> frost(w, metal, glow);
-            case ORBITAL_SHIELD -> orbital(w, metal, glow, time);
             case VORTEX_GREATSWORD -> greatsword(w, metal, glow);
             case CELESTIAL_KATANA -> katana(w, metal, glow);
             case CRYSTAL_CLAYMORE -> claymore(w, metal, glow);
+            case VANGUARD_SHIELD -> { } // VanguardShield draws it
         }
     }
 
     static void light(BackGear gear, FxWriter fx, int glow, float time) {
         switch (gear) {
-            case SINGULARITY_SHIELD -> {
-                halo(fx, circle(0.137f, 16, 0.066f), true, HALO_WIDTH * 0.8f, glow, haloAlpha);
-                halo(fx, accretion(24, 1f), true, HALO_WIDTH, glow, haloAlpha * 0.6f);
-            }
-            case ECLIPSE_SHIELD -> halo(fx, circle(ECLIPSE_RADIUS + 0.012f, 20, 0.050f), true,
-                HALO_WIDTH * 1.5f, glow, haloAlpha * (1.15f + 0.15f * (float) Math.sin(time * 1.3f)));
-            case FROST_SHIELD -> {
-                halo(fx, raised(FROST_OUTLINE, 0.030f), true, HALO_WIDTH * 0.7f, glow, haloAlpha * 0.7f);
-                twinkle(fx, Vec.of(0f, -0.02f, 0.135f), glow, time, 1);
-                twinkle(fx, Vec.of(-0.31f, -0.33f, 0.03f), glow, time, 2);
-                twinkle(fx, Vec.of(0.31f, -0.33f, 0.03f), glow, time, 3);
-            }
-            case ORBITAL_SHIELD -> halo(fx, orbit(32, time), true, HALO_WIDTH * 0.7f, glow, haloAlpha * 0.7f);
             case VORTEX_GREATSWORD -> {
                 halo(fx, new float[][] {{0f, -0.22f, 0.05f}, {0f, 0.50f, 0.05f}}, false, HALO_WIDTH, glow,
                     haloAlpha * (0.8f + 0.2f * (float) Math.sin(time * 2.2f)));
@@ -74,159 +51,8 @@ final class BackGearMeshes {
                 twinkle(fx, Vec.of(0f, -0.235f, 0.075f), glow, time, 4);
                 twinkle(fx, Vec.of(0f, 0.62f, 0.03f), glow, time, 5);
             }
+            case VANGUARD_SHIELD -> { } // nothing on it glows
         }
-    }
-
-    // ------------------------------------------------------------------ shields
-
-    /** A void core in a bevelled disc, a photon ring round it and a tilted accretion band crossing in front. */
-    private static void singularity(SurfaceWriter w, int metal, int glow, float time) {
-        float r = SINGULARITY_RADIUS;
-        float[][] back = circle(r, 12, 0f), edge = circle(r, 12, 0.026f), lip = circle(r - 0.030f, 12, 0.048f);
-        cap(w.material(METAL, SurfaceWriter.GEAR, shadeOf(metal, 0.55f)), back, Vec.of(0, 0, 0), 0.6f);
-        band(w.material(METAL, SurfaceWriter.GEAR, metal), back, edge, 0.55f);
-        band(w, edge, lip, 1f);
-        float[][] core = circle(0.132f, 12, 0.056f);
-        band(w.material(VOID, SurfaceWriter.GEAR, shadeOf(metal, 0.30f)), lip, core, 1f);
-        cap(w, core, Vec.of(0, 0, 0.062f), 1f);
-        band(w.material(GLOW, SurfaceWriter.GEAR, glow), circle(0.130f, 24, 0.063f), circle(0.146f, 24, 0.063f), 1f);
-        // Three orbits of gas with dark lanes between them; the side turning toward the viewer burns brighter (Doppler).
-        for (float[] lane : ACCRETION_LANES) {
-            float[][] inner = accretion(24, lane[0]), outer = accretion(24, lane[1]);
-            for (int i = 0; i < 24; i++) {
-                int j = (i + 1) % 24;
-                float angle = (float) (Math.PI * 2 * i / 24);
-                float doppler = 0.62f + 0.38f * Math.max(0f, -(float) Math.cos(angle)) + 0.10f * (float) Math.sin(angle * 3f - time * 2f);
-                w.material(GLOW, SurfaceWriter.GEAR, mix(glow, 0xFFFFFF, lane[3]));
-                float u0 = i / 4f, u1 = (i + 1) / 4f;
-                w.quad(inner[i], outer[i], outer[j], inner[j], new float[] {u0, -1, u0, 1, u1, 1, u1, -1},
-                    Math.min(1f, lane[2] * doppler));
-            }
-        }
-    }
-
-    /** The accretion band's inner (t = 0) or outer (t = 1) rim; its lower half bulges out past the disc. */
-    private static float[][] accretion(int segments, float t) {
-        float rx = 0.215f + (ACCRETION_RX - 0.215f) * t, ry = 0.042f + (ACCRETION_RY - 0.042f) * t;
-        float cos = (float) Math.cos(ACCRETION_TILT), sin = (float) Math.sin(ACCRETION_TILT);
-        float[][] out = new float[segments][];
-        for (int i = 0; i < segments; i++) {
-            float a = (float) (Math.PI * 2 * i / segments);
-            float x = (float) Math.cos(a) * rx, y = (float) Math.sin(a) * ry;
-            out[i] = Vec.of(x * cos - y * sin, x * sin + y * cos, 0.054f + 0.040f * (float) Math.sin(a));
-        }
-        return out;
-    }
-
-    /** A heavy dark bevelled disc with a crisp corona edge, short flames round it and a crescent across the face. */
-    private static void eclipse(SurfaceWriter w, int metal, int glow, float time) {
-        float r = ECLIPSE_RADIUS;
-        float[][] back = circle(r, 16, 0f), edge = circle(r, 16, 0.042f), step = circle(r - 0.052f, 16, 0.074f),
-            face = circle(0.105f, 16, 0.082f);
-        cap(w.material(METAL, SurfaceWriter.GEAR, shadeOf(metal, 0.45f)), back, Vec.of(0, 0, 0), 0.5f);
-        band(w.material(METAL, SurfaceWriter.GEAR, metal), back, edge, 0.4f);
-        band(w, edge, step, 0.95f);
-        band(w.material(METAL, SurfaceWriter.GEAR, shadeOf(metal, 0.65f)), step, face, 0.8f);
-        band(w.material(VOID, SurfaceWriter.GEAR, shadeOf(metal, 0.35f)), face, circle(0.060f, 16, 0.088f), 1f);
-        cap(w, circle(0.060f, 16, 0.088f), Vec.of(0, 0, 0.090f), 1f);
-        band(w.material(GLOW, SurfaceWriter.GEAR, mix(glow, 0xFFFFFF, 0.45f)), circle(r - 0.004f, 32, 0.047f),
-            circle(r + 0.020f, 32, 0.043f), 1f);
-        w.material(GLOW, SurfaceWriter.GEAR, glow);
-        for (int i = 0; i < 12; i++) {
-            float a = (float) (Math.PI * 2 * i / 12) + 0.13f;
-            float reach = r + 0.014f + ECLIPSE_FLARE * (0.35f + 0.65f * FxWriter.hash(i, 3, 11))
-                * (0.80f + 0.20f * (float) Math.sin(time * 1.1f + i * 1.7f));
-            float[] tip = polar(reach, a + 0.10f * (FxWriter.hash(i, 5, 2) - 0.5f), 0.030f);
-            w.triangle(polar(r + 0.012f, a - 0.13f, 0.038f), tip, polar(r + 0.012f, a + 0.13f, 0.038f),
-                new float[] {0, -1, 1, 0, 0, 1}, 0.70f);
-        }
-        // The crescent: a tapering arc of the corona seen across the lower face (y grows downward).
-        w.material(GLOW, SurfaceWriter.GEAR, mix(glow, 0xFFFFFF, 0.2f));
-        for (int i = 0; i < 12; i++) {
-            float t0 = i / 12f, t1 = (i + 1) / 12f;
-            float a0 = 0.45f + 2.25f * t0, a1 = 0.45f + 2.25f * t1;
-            float w0 = 0.016f * (float) Math.sin(Math.PI * t0), w1 = 0.016f * (float) Math.sin(Math.PI * t1);
-            w.quad(polar(0.150f - w0, a0, 0.086f), polar(0.150f + w0, a0, 0.086f), polar(0.150f + w1, a1, 0.086f),
-                polar(0.150f - w1, a1, 0.086f), new float[] {t0, -1, t0, 1, t1, 1, t1, -1}, 0.85f);
-        }
-    }
-
-    /** The frost kite's outline, clockwise from the top point (y grows downward). */
-    private static final float[][] FROST_OUTLINE = {
-        {0f, -0.31f}, {0.125f, -0.215f}, {0.245f, -0.195f}, {0.205f, 0.020f}, {0.125f, 0.225f}, {0f, 0.41f},
-        {-0.125f, 0.225f}, {-0.205f, 0.020f}, {-0.245f, -0.195f}, {-0.125f, -0.215f}};
-
-    /** An angular crystal kite: facets meeting on a raised ridge, a bright rim, a core gem and two shoulder spikes. */
-    private static void frost(SurfaceWriter w, int metal, int glow) {
-        int n = FROST_OUTLINE.length;
-        float[][] back = raised(FROST_OUTLINE, 0f), front = raised(FROST_OUTLINE, 0.026f);
-        cap(w.material(METAL, SurfaceWriter.GEAR, shadeOf(metal, 0.6f)), back, Vec.of(0, 0.02f, 0), 0.6f);
-        band(w, back, front, 0.7f);
-        float[][] inner = new float[n][];
-        for (int i = 0; i < n; i++) inner[i] = Vec.of(front[i][0] * 0.90f, front[i][1] * 0.90f, 0.032f);
-        band(w.material(GLOW, SurfaceWriter.GEAR, mix(glow, 0xFFFFFF, 0.15f)), front, inner, 0.62f);
-        float[] top = Vec.of(0f, -0.21f, 0.072f), middle = Vec.of(0f, -0.02f, 0.098f), low = Vec.of(0f, 0.25f, 0.064f);
-        for (int i = 0; i < n; i++) {
-            float[] a = inner[i], b = inner[(i + 1) % n];
-            float mid = (a[1] + b[1]) * 0.5f;
-            float[] peak = mid < -0.13f ? top : mid < 0.13f ? middle : low;
-            w.material(CRYSTAL, SurfaceWriter.GEAR, i % 2 == 0 ? metal : mix(metal, 0xFFFFFF, 0.28f));
-            w.triangle(a, b, peak, new float[] {0, 0, 1, 0, 0.5f, 1}, i % 2 == 0 ? 0.45f : 0.95f);
-            // Close the gaps where the ridge point changes from one facet to the next.
-            float[] previous = inner[(i + n - 1) % n];
-            float before = (previous[1] + a[1]) * 0.5f;
-            float[] other = before < -0.13f ? top : before < 0.13f ? middle : low;
-            if (other != peak) w.triangle(a, peak, other, new float[] {0, 0, 1, 0, 0.5f, 1}, 0.7f);
-        }
-        w.material(CRYSTAL, SurfaceWriter.GEAR, mix(metal, glow, 0.5f));
-        w.triangle(top, middle, low, new float[] {0, 0, 0.5f, 1, 1, 0}, 0.8f);
-        octahedron(w.material(GLOW, SurfaceWriter.GEAR, mix(glow, 0xFFFFFF, 0.3f)), Vec.of(0f, -0.02f, 0.100f), 0.040f, 0.062f, 0.032f, 1f);
-        for (int side = -1; side <= 1; side += 2) {
-            float[] tip = Vec.of(side * 0.315f, -0.335f, 0.028f);
-            float[][] root = {Vec.of(side * 0.150f, -0.205f, 0.012f), Vec.of(side * 0.205f, -0.190f, 0.055f),
-                Vec.of(side * 0.240f, -0.130f, 0.012f), Vec.of(side * 0.200f, -0.170f, 0.000f)};
-            for (int i = 0; i < 4; i++) {
-                w.material(CRYSTAL, SurfaceWriter.GEAR, mix(metal, 0xFFFFFF, i % 2 == 0 ? 0.35f : 0.1f));
-                w.triangle(root[i], root[(i + 1) % 4], tip, new float[] {0, 0, 1, 0, 0.5f, 1}, i % 2 == 0 ? 0.9f : 0.5f);
-            }
-        }
-    }
-
-    /** A round emblem shield inside a thin ring that floats and slowly precesses, with three beads orbiting on it. */
-    private static void orbital(SurfaceWriter w, int metal, int glow, float time) {
-        float[][] back = circle(0.190f, 16, 0f), edge = circle(0.190f, 16, 0.032f), lip = circle(0.156f, 16, 0.054f),
-            boss = circle(0.080f, 16, 0.056f), peak = circle(0.064f, 16, 0.068f);
-        cap(w.material(METAL, SurfaceWriter.GEAR, shadeOf(metal, 0.55f)), back, Vec.of(0, 0, 0), 0.6f);
-        band(w.material(METAL, SurfaceWriter.GEAR, metal), back, edge, 0.55f);
-        band(w, edge, lip, 1f);
-        band(w.material(METAL, SurfaceWriter.GEAR, shadeOf(metal, 0.7f)), lip, boss, 0.85f);
-        band(w.material(METAL, SurfaceWriter.GEAR, mix(metal, 0xFFFFFF, 0.25f)), boss, peak, 1f);
-        cap(w, peak, Vec.of(0, 0, 0.072f), 1f);
-        band(w.material(GLOW, SurfaceWriter.GEAR, glow), circle(0.112f, 24, 0.0585f), circle(0.126f, 24, 0.0585f), 0.65f);
-        // The emblem: a four-pointed star.
-        float[] centre = Vec.of(0, 0, 0.086f);
-        float[][] star = {{0f, -0.056f, 0.074f}, {0.013f, -0.013f, 0.076f}, {0.040f, 0f, 0.074f}, {0.013f, 0.013f, 0.076f},
-            {0f, 0.056f, 0.074f}, {-0.013f, 0.013f, 0.076f}, {-0.040f, 0f, 0.074f}, {-0.013f, -0.013f, 0.076f}};
-        w.material(GLOW, SurfaceWriter.GEAR, mix(glow, 0xFFFFFF, 0.25f));
-        for (int i = 0; i < 8; i++) w.triangle(star[i], star[(i + 1) % 8], centre, new float[] {0, 0, 1, 0, 0.5f, 1}, 0.9f);
-        ring(w.material(GLOW, SurfaceWriter.GEAR, glow), orbit(32, time), 0.0095f, 0.70f);
-        w.material(GLOW, SurfaceWriter.GEAR, mix(glow, 0xFFFFFF, 0.4f));
-        for (int i = 0; i < 3; i++)
-            octahedron(w, orbitPoint((float) (time * 0.9f + Math.PI * 2 * i / 3), time), 0.024f, 0.024f, 0.022f, 1f);
-    }
-
-    private static float[] orbitPoint(float angle, float time) {
-        float x = (float) Math.cos(angle) * ORBIT_RADIUS, y = (float) Math.sin(angle) * ORBIT_RADIUS;
-        float flat = y * (float) Math.cos(ORBIT_TILT), lift = y * (float) Math.sin(ORBIT_TILT);
-        float turn = time * ORBIT_PRECESSION;
-        float cos = (float) Math.cos(turn), sin = (float) Math.sin(turn);
-        return Vec.of(x * cos - flat * sin, x * sin + flat * cos, 0.090f + lift);
-    }
-
-    private static float[][] orbit(int segments, float time) {
-        float[][] out = new float[segments][];
-        for (int i = 0; i < segments; i++) out[i] = orbitPoint((float) (Math.PI * 2 * i / segments), time);
-        return out;
     }
 
     // ------------------------------------------------------------------ weapons
@@ -383,26 +209,6 @@ final class BackGearMeshes {
     private static void cap(SurfaceWriter w, float[][] loop, float[] centre, float shade) {
         int n = loop.length;
         for (int i = 0; i < n; i++) w.triangle(centre, loop[i], loop[(i + 1) % n], new float[] {0.5f, 0, 0, 1, 1, 1}, shade);
-    }
-
-    /** A closed loop of square-section wire. */
-    private static void ring(SurfaceWriter w, float[][] loop, float half, float shade) {
-        int n = loop.length;
-        float[][][] section = new float[n][][];
-        for (int i = 0; i < n; i++) {
-            float[] p = loop[i], tangent = Vec.normalize(Vec.sub(loop[(i + 1) % n], loop[(i + n - 1) % n]));
-            float[] side = Vec.normalize(Vec.cross(tangent, Vec.of(0, 0, 1))), up = Vec.normalize(Vec.cross(side, tangent));
-            section[i] = new float[][] {Vec.addScaled(p, side, half), Vec.addScaled(p, up, half),
-                Vec.addScaled(p, side, -half), Vec.addScaled(p, up, -half)};
-        }
-        for (int i = 0; i < n; i++) {
-            int j = (i + 1) % n;
-            float u0 = i * 6f / n, u1 = (i + 1) * 6f / n;
-            for (int f = 0; f < 4; f++) {
-                int g = (f + 1) % 4;
-                w.quad(section[i][f], section[j][f], section[j][g], section[i][g], new float[] {u0, -1, u1, -1, u1, 1, u0, 1}, shade);
-            }
-        }
     }
 
     private static void octahedron(SurfaceWriter w, float[] c, float rx, float ry, float rz, float shade) {

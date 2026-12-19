@@ -36,6 +36,19 @@ import java.util.EnumMap;
 /** A procedural sky with independent supersampling. Leaves the world's depth attachment untouched. */
 public final class PremiumSkyRenderer {
     public static final Identifier ARENA_SKY_TEXTURE = Identifier.fromNamespaceAndPath("fellesvisuals", "dynamic/arena_sky");
+    /** The baked cloud noise every sky pipeline samples (tools/sky_noise.py). */
+    private static final Identifier NOISE_TEXTURE = Identifier.fromNamespaceAndPath("fellesvisuals", "textures/sky/noise.png");
+
+    /** Loads the noise on first use. Loading uploads it, so this must run before a render pass is opened. */
+    static GpuTextureView noiseView() {
+        return Minecraft.getInstance().getTextureManager().getTexture(NOISE_TEXTURE).getTextureView();
+    }
+
+    static void bindNoise(com.mojang.renderpearl.api.commands.RenderPass pass, GpuTextureView noise) {
+        pass.setUniform("SkyNoise", noise, RenderSystem.getSamplerCache().getSampler(
+            com.mojang.renderpearl.api.textures.AddressMode.REPEAT, com.mojang.renderpearl.api.textures.AddressMode.REPEAT,
+            FilterMode.LINEAR, FilterMode.LINEAR, false));
+    }
     /** The reflection texture includes a border for wave-normal distortion at screen edges. */
     public static final float REFLECTION_OVERSCAN = 1.4f;
 
@@ -71,7 +84,8 @@ public final class PremiumSkyRenderer {
 
         private RenderPipeline create(SkyStyle style) {
             var shader = Identifier.fromNamespaceAndPath("fellesvisuals", "core/premium_sky");
-            var layout = BindGroupLayout.builder().withUniform("SkyData", UniformType.UNIFORM_BUFFER);
+            var layout = BindGroupLayout.builder().withUniform("SkyData", UniformType.UNIFORM_BUFFER)
+                .withUniform("SkyNoise", UniformType.COMBINED_IMAGE_SAMPLER);
             var builder = RenderPipeline.builder()
                 .withLocation(Identifier.fromNamespaceAndPath("fellesvisuals", "pipeline/sky_" + ordinal() + "_" + (style == null ? "shared" : style.ordinal())))
                 .withVertexShader(shader).withFragmentShader(shader)
@@ -126,8 +140,8 @@ public final class PremiumSkyRenderer {
         RenderPipelines.registerOptional(RESOLVE_PIPELINE);
     }
 
-    // mat4 plus nineteen vec4s (five of them the sky palette), all naturally aligned for std140.
-    private static final int UNIFORM_BYTES = 64 + 19 * 16;
+    // mat4 plus twenty vec4s (six of them the sky palette), all naturally aligned for std140.
+    private static final int UNIFORM_BYTES = 64 + 20 * 16;
     private static DynamicGpuDataStorage<SkyData> uniforms;
     /** The hub's sky previews draw with slots of their own, never the world sky's. */
     private static DynamicGpuDataStorage<SkyData> thumbnailUniforms;
@@ -285,13 +299,18 @@ public final class PremiumSkyRenderer {
         if (camera.entity() instanceof LivingEntity living
             && (living.hasEffect(MobEffects.BLINDNESS) || living.hasEffect(MobEffects.DARKNESS))) return;
         fog.color.set(color[0], color[1], color[2], 1f);
+        // Under a recoloured sky the far land melts into the haze instead of ending at a line.
+        var palette = settings.palette(settings.style);
+        boolean hazy = palette != null && palette.repaints() || settings.style == dev.felle.visuals.SkyStyle.NEBULA;
+        if (hazy && fog.renderDistanceEnd > 0)
+            fog.renderDistanceStart = Math.min(fog.renderDistanceStart, fog.renderDistanceEnd * 0.55f);
     }
 
     /** The fixed horizon colour world fog takes for these settings, or null to leave the world's fog alone. */
     static float[] horizonFog(dev.felle.visuals.SkySettings settings, float sunAngle) {
         if (!settings.style.fixedLook() && !settings.style.painted() && !settings.fixedTime) return null;
         float[] color = styleFog(settings, settings.style, (float) Math.cos(sunAngle));
-        if (settings.style == dev.felle.visuals.SkyStyle.LIGHTNING) {
+        if (settings.style == dev.felle.visuals.SkyStyle.LIGHTNING || settings.style == dev.felle.visuals.SkyStyle.NEBULA) {
             float[] tint = settings.styleTint();
             return styleTint(color, tint[0], tint[1]);
         }
@@ -531,9 +550,11 @@ public final class PremiumSkyRenderer {
     private static void drawSky(DynamicGpuDataStorage<SkyData> storage, CommandEncoder encoder, CompiledRenderPipeline pipeline,
                                 GpuTextureView output, CloudCache clouds, SkyData data) {
         var buffer = storage.writeData(data);
+        var noise = noiseView();
         try (var pass = encoder.createRenderPass(() -> "FellesVisuals procedural sky", output, Optional.empty())) {
             pass.setPipeline(pipeline);
             pass.setUniform("SkyData", buffer);
+            bindNoise(pass, noise);
             if (clouds != null) pass.setUniform("CloudCache", clouds.view(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             pass.draw(3, 1, 0, 0);
         }

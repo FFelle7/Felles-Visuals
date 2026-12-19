@@ -11,7 +11,7 @@ import java.util.List;
  * <p>The four shape numbers mean something different for each sky:
  * <ul>
  * <li>Eclipse: disc radius (radians), corona reach, ring squash, ring roll (radians)
- * <li>Singularity: disc gain, nebula strength, unused, unused
+ * <li>Singularity: unused (every palette shares one composition)
  * <li>Ringed World: planet radius (radians), ring squash, ring roll (radians), aurora strength
  * <li>Cosmic Vortex: squash (1 round, below 0.45 a torn rift), twist, arm count, roll (radians)
  * <li>Inferno: eye radius (radians), twist, arm count, cloud edge contrast
@@ -20,40 +20,40 @@ import java.util.List;
  * <p>A palette with no owner is a reserved hook for a future sky and is never offered.
  */
 public enum SkyPalette {
-    //                owner, label,            core,     glow,     accent,   deep,     horizon,  shape a, b, c, d, traits
-    ECLIPSE_SILVER(SkyStyle.ECLIPSE, "Silver",       0xF0F4FF, 0xC9D4E8, 0x5A6A8A, 0x080A12, 0x0D1014, 0.100f, 1.00f, 0.28f, -0.35f, Trait.SHIPPED),
-    ECLIPSE_SOLAR(SkyStyle.ECLIPSE, "Solar",         0xFFEBB0, 0xFF9C22, 0xB5651D, 0x140C07, 0x6A4527, 0.140f, 1.60f, 0.26f, -0.38f, 0),
-    ECLIPSE_CRIMSON(SkyStyle.ECLIPSE, "Crimson",     0xFFD27A, 0xFF3A18, 0x8E1A14, 0x16070A, 0x6C1C17, 0.175f, 1.70f, 0.22f, -0.20f, 0),
-    ECLIPSE_VIOLET(SkyStyle.ECLIPSE, "Violet",       0xFFE8FF, 0xC263FF, 0x5B3A96, 0x100B1C, 0x3A2A55, 0.078f, 2.40f, 0.30f, -0.30f, 0),
-    ECLIPSE_CYAN(SkyStyle.ECLIPSE, "Cyan violet",    0xE8FBFF, 0x66E0FF, 0xC45BFF, 0x090D20, 0x1C2746, 0.130f, 1.20f, 0.27f, -0.36f, 0),
+    //                owner, label,            core,     glow,     accent,   deep,     horizon,  second gas, shape a, b, c, d, traits
+    ECLIPSE_SILVER(SkyStyle.ECLIPSE, "Silver",       0xF0F4FF, 0xC9D4E8, 0x5A6A8A, 0x080A12, 0x0D1014, 0x404858, 0.100f, 1.00f, 0.28f, -0.35f, Trait.SHIPPED),
+    ECLIPSE_SOLAR(SkyStyle.ECLIPSE, "Solar",         0xFFEBB0, 0xFF9C22, 0xB5651D, 0x140C07, 0x2C1C10, 0x5A2A10, 0.120f, 1.60f, 0.26f, -0.38f, 0),
+    ECLIPSE_CRIMSON(SkyStyle.ECLIPSE, "Crimson",     0xFFD27A, 0xFF3A18, 0x8E1A14, 0x16070A, 0x2E0D0C, 0x5A1420, 0.140f, 1.70f, 0.22f, -0.20f, 0),
+    ECLIPSE_VIOLET(SkyStyle.ECLIPSE, "Violet",       0xF2E8FF, 0xC29CE4, 0x6E4E96, 0x0B0A1C, 0x32263F, 0x3C2C48, 0.062f, 2.40f, 0.30f, -0.30f, 0),
+    ECLIPSE_CYAN(SkyStyle.ECLIPSE, "Cyan violet",    0xE8F8FF, 0x74C8EA, 0xA468D4, 0x090D20, 0x141C34, 0x54387A, 0.108f, 1.20f, 0.27f, -0.36f, 0),
 
-    HOLE_EMBER(SkyStyle.SINGULARITY, "Ember",        0xFFE0C0, 0xFF7A22, 0x5A2EA0, 0x050308, 0x0D1014, 1.00f, 0.00f, 0f, 0f, Trait.SHIPPED),
-    HOLE_GOLDEN(SkyStyle.SINGULARITY, "Golden",      0xFFF4DC, 0xFFC36B, 0x6B48C0, 0x07091A, 0x152440, 1.15f, 1.00f, 0f, 0f, 0),
-    HOLE_CYAN(SkyStyle.SINGULARITY, "Cyan violet",   0xEAFBFF, 0x63D8FF, 0xC061FF, 0x080A1C, 0x18233F, 1.00f, 0.90f, 0f, 0f, 0),
-    HOLE_CRIMSON(SkyStyle.SINGULARITY, "Crimson",    0xFFE0C0, 0xFF4A2A, 0x8A1C38, 0x0E0508, 0x2A0F12, 1.00f, 0.80f, 0f, 0f, 0),
+    HOLE_EMBER(SkyStyle.SINGULARITY, "Ember",        0xFFE0C0, 0xFF7A22, 0x5A2EA0, 0x050308, 0x0D1014, 0x402870, 1.00f, 0.00f, 0f, 0f, Trait.SHIPPED),
+    HOLE_CYAN(SkyStyle.SINGULARITY, "Nebula",        0xF2EAFF, 0xB84DFF, 0x3CF2FF, 0x070A18, 0x10172B, 0x121830, 1.00f, 0.00f, 0f, 0f, 0),
+    HOLE_GOLDEN(SkyStyle.SINGULARITY, "Solar",       0xFFF4D8, 0xD97218, 0xFFD478, 0x0D0906, 0x3B2C1E, 0x1F1712, 1.00f, 0.00f, 0f, 0f, 0),
+    HOLE_CRIMSON(SkyStyle.SINGULARITY, "Crimson",    0xFFE8D2, 0xD0303A, 0xFF7A2A, 0x0C0406, 0x2C1014, 0x26101A, 1.00f, 0.00f, 0f, 0f, 0),
 
-    RING_EMBER(SkyStyle.RINGED_PLANET, "Ember",      0xFFE27A, 0xFF6A1C, 0xB83622, 0x120A0C, 0x4E2620, 0.170f, 0.30f, 0.36f, 0f, 0),
-    RING_EMERALD(SkyStyle.RINGED_PLANET, "Emerald",  0xD8FFB0, 0x4CE06A, 0x1FA58A, 0x06121A, 0x1C6A58, 0.170f, 0.30f, 0.36f, 0f, 0),
-    RING_GOLDEN(SkyStyle.RINGED_PLANET, "Golden",    0xFFF3C0, 0xF0C050, 0x3E8CA0, 0x14110C, 0x86704E, 0.170f, 0.30f, 0.36f, 0f, 0),
-    RING_TURQUOISE(SkyStyle.RINGED_PLANET, "Turquoise", 0xD6FFF6, 0x3FD8C8, 0x2F9E6A, 0x06101C, 0x22566A, 0.170f, 0.30f, 0.36f, 0f, 0),
-    RING_FROST(SkyStyle.RINGED_PLANET, "Frost",      0xF6FFFF, 0xA6DCFF, 0x55C4E6, 0x12306A, 0x8FA8CE, 0.200f, 0.28f, 0.34f, 1f, 0),
+    RING_EMBER(SkyStyle.RINGED_PLANET, "Ember",      0xFFE27A, 0xFF6A1C, 0xB83622, 0x120A0C, 0x4E2620, 0x70345C, 0.135f, 0.30f, 0.36f, 0f, 0),
+    RING_EMERALD(SkyStyle.RINGED_PLANET, "Emerald",  0xD8FFB0, 0x4CE06A, 0x1FA58A, 0x06121A, 0x1C6A58, 0x24587C, 0.135f, 0.30f, 0.36f, 0f, 0),
+    RING_GOLDEN(SkyStyle.RINGED_PLANET, "Golden",    0xFFF3C0, 0xF0C050, 0x3E8CA0, 0x14110C, 0x86704E, 0x2A6680, 0.135f, 0.30f, 0.36f, 0f, 0),
+    RING_TURQUOISE(SkyStyle.RINGED_PLANET, "Turquoise", 0xD6FFF6, 0x3FD8C8, 0x2F9E6A, 0x06101C, 0x22566A, 0x20508C, 0.135f, 0.30f, 0.36f, 0f, 0),
+    RING_FROST(SkyStyle.RINGED_PLANET, "Frost",      0xF6FFFF, 0xBCE2FF, 0x6A9CD0, 0x081230, 0xA6BAD8, 0x56699E, 0.360f, 0.28f, 0.34f, 1f, 0),
 
-    VORTEX_AZURE(SkyStyle.COSMIC_VORTEX, "Azure",    0xE8FCFF, 0x35C8FF, 0x1466A8, 0x041018, 0x0F5874, 0.88f, 3.2f, 3f, 0.00f, 0),
-    VORTEX_GOLD(SkyStyle.COSMIC_VORTEX, "Golden rift", 0xFFF6D8, 0xFFB040, 0xB04A28, 0x100A08, 0x66472A, 0.60f, 1.8f, 2f, 0.55f, Trait.FLARE),
-    VORTEX_AMETHYST(SkyStyle.COSMIC_VORTEX, "Amethyst", 0xFFD0FF, 0xD848C8, 0x6A48C8, 0x0C0818, 0x43305E, 0.32f, 1.0f, 2f, 0.55f, 0),
+    VORTEX_AZURE(SkyStyle.COSMIC_VORTEX, "Azure",    0xE8FCFF, 0x45D4EE, 0x1C58B4, 0x030A1C, 0x0E4660, 0x1C5660, 0.88f, 3.0f, 3f, 0.00f, 0),
+    VORTEX_GOLD(SkyStyle.COSMIC_VORTEX, "Golden rift", 0xFFF6D8, 0xFFB040, 0xB04A28, 0x100A08, 0x66472A, 0x6A2430, 0.60f, 1.8f, 2f, 0.55f, Trait.FLARE),
+    VORTEX_AMETHYST(SkyStyle.COSMIC_VORTEX, "Amethyst", 0xFFD0FF, 0xB050C4, 0x4C3894, 0x0C0818, 0x3C2C54, 0x564660, 0.32f, 1.0f, 2f, 0.55f, 0),
 
-    INFERNO_FIRESTORM(SkyStyle.INFERNO, "Firestorm", 0xFFE08A, 0xFF5A12, 0xB01E0A, 0x1C0605, 0x7C220E, 0.34f, 3.0f, 3f, 1.0f, 0),
+    INFERNO_FIRESTORM(SkyStyle.INFERNO, "Firestorm", 0xFFE6A8, 0xFF7414, 0xAE2A0C, 0x1E0808, 0x8E2C12, 0x54342C, 0.15f, 3.0f, 3f, 1.0f, 0),
     /** The Brimstone Crags hook, worn on the Inferno silhouette. */
-    INFERNO_BRIMSTONE(SkyStyle.INFERNO, "Brimstone", 0xFFC0E0, 0xF02860, 0x7A0E3C, 0x14040C, 0x4E0F28, 0.34f, 3.4f, 4f, 1.15f, 0),
+    INFERNO_BRIMSTONE(SkyStyle.INFERNO, "Brimstone", 0xFFC0E0, 0xF02860, 0x7A0E3C, 0x14040C, 0x4E0F28, 0x3C1830, 0.15f, 3.4f, 4f, 1.15f, 0),
 
     // Reserved hooks: give one an owner (a new, appended SkyStyle) to offer it.
-    HALLOW_PRISM(null, "Hallow",                     0xFFFFFF, 0xFF8AD8, 0x6FD8FF, 0x2A1E5A, 0xC8A8E8, 0f, 0f, 0f, 0f, 0),
-    ABYSSAL_VENT(null, "Abyssal vent",               0xC8FFE8, 0x20D8A8, 0x0C5C6E, 0x010508, 0x052A30, 0f, 0f, 0f, 0f, 0);
+    HALLOW_PRISM(null, "Hallow",                     0xFFFFFF, 0xFF8AD8, 0x6FD8FF, 0x2A1E5A, 0xC8A8E8, 0x9AB0FF, 0f, 0f, 0f, 0f, 0),
+    ABYSSAL_VENT(null, "Abyssal vent",               0xC8FFE8, 0x20D8A8, 0x0C5C6E, 0x010508, 0x052A30, 0x103848, 0f, 0f, 0f, 0f, 0);
 
     /** Bits of the shader's PaletteHorizon.w; they must match premium_sky.fsh. */
     public static final int FLAG_REPAINT = 1, FLAG_RING = 2, FLAG_EYE = 4, FLAG_FLARE = 8;
-    /** Floats in the shader's five palette vec4s. */
-    public static final int UNIFORM_FLOATS = 20;
+    /** Floats in the shader's six palette vec4s. */
+    public static final int UNIFORM_FLOATS = 24;
 
     /** Properties of a preset; a holder class so the constants above can name them. */
     private static final class Trait {
@@ -63,11 +63,11 @@ public enum SkyPalette {
 
     public final SkyStyle owner;
     public final String label;
-    public final int core, glow, accent, deep, horizon;
+    public final int core, glow, accent, deep, horizon, cloud;
     private final float a, b, c, d;
     private final int traits;
 
-    SkyPalette(SkyStyle owner, String label, int core, int glow, int accent, int deep, int horizon,
+    SkyPalette(SkyStyle owner, String label, int core, int glow, int accent, int deep, int horizon, int cloud,
                float a, float b, float c, float d, int traits) {
         this.owner = owner;
         this.label = label;
@@ -76,6 +76,7 @@ public enum SkyPalette {
         this.accent = accent;
         this.deep = deep;
         this.horizon = horizon;
+        this.cloud = cloud;
         this.a = a;
         this.b = b;
         this.c = c;
@@ -101,7 +102,7 @@ public enum SkyPalette {
     /** The horizon colour, which world fog takes so distant terrain fades into the sky. */
     public float[] horizonColor() { return new float[] {channel(horizon, 16), channel(horizon, 8), channel(horizon, 0)}; }
 
-    /** The shader's PaletteCore, Glow, Accent, Deep and Horizon; all zero for skies without presets. */
+    /** The shader's PaletteCore, Glow, Accent, Deep, Horizon and Cloud; all zero for skies without presets. */
     public static float[] uniforms(SkyPalette p, boolean eclipseRing, boolean infernoEye) {
         float[] out = new float[UNIFORM_FLOATS];
         if (p == null) return out;
@@ -114,6 +115,7 @@ public enum SkyPalette {
         put(out, 8, p.accent, p.c);
         put(out, 12, p.deep, p.d);
         put(out, 16, p.horizon, flags);
+        put(out, 20, p.cloud, 0f);
         return out;
     }
 

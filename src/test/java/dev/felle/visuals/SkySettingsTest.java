@@ -13,34 +13,39 @@ public final class SkySettingsTest {
             : "An existing config keeps the shipped eclipse and black hole";
         assert !old.palette(SkyStyle.ECLIPSE).repaints() && !old.palette(SkyStyle.SINGULARITY).repaints();
         assert !old.eclipseRing && old.infernoVortex && old.palette(SkyStyle.AZURE) == null;
-        assert !old.shieldEnabled && !old.weaponEnabled && old.shieldStyle.equals("SINGULARITY_SHIELD")
+        assert !old.shieldEnabled && !old.weaponEnabled && old.shieldStyle.equals("VANGUARD_SHIELD")
             && old.weaponStyle.equals("VORTEX_GREATSWORD") && !old.hideShields && !old.hideBackWeapons && old.shieldHideWhenHeld;
         SkySettings settings = new SkySettings();
         for (SkyStyle style : SkyStyle.values()) if (!SkyPalette.of(style).isEmpty()) settings.setPalette(SkyPalette.of(style).getLast());
         settings.style = SkyStyle.COSMIC_VORTEX;
         settings.eclipseRing = true;
         settings.infernoVortex = false;
-        settings.shieldEnabled = settings.weaponEnabled = true;
-        settings.shieldStyle = "FROST_SHIELD";
+        settings.capeEnabled = true;
+        settings.wearOnBack(dev.felle.visuals.cosmetics.CosmeticCategory.BACK_WEAPON);
+        assert settings.weaponEnabled && !settings.capeEnabled && !settings.shieldEnabled : "The back slot holds one thing";
         settings.weaponStyle = "CELESTIAL_KATANA";
-        var shield = dev.felle.visuals.cosmetics.BackGear.FROST_SHIELD;
-        shield.setColor(settings, true, 0x123456);
+        var claymore = dev.felle.visuals.cosmetics.BackGear.CRYSTAL_CLAYMORE;
+        claymore.setColor(settings, true, 0x123456);
         settings.weaponMatchSky = true;
         settings.save(file);
         SkySettings copy = SkySettings.load(file);
         assert copy.style == SkyStyle.COSMIC_VORTEX && copy.eclipseRing && !copy.infernoVortex;
         assert copy.skyPalettes.equals(settings.skyPalettes) : copy.skyPalettes;
-        assert copy.shieldEnabled && copy.weaponEnabled && copy.shieldStyle.equals("FROST_SHIELD") && copy.weaponStyle.equals("CELESTIAL_KATANA");
-        assert shield.color(copy, true) == 0x123456 && shield.color(copy, false) == shield.metal && copy.weaponMatchSky;
+        assert !copy.shieldEnabled && copy.weaponEnabled && !copy.capeEnabled && copy.weaponStyle.equals("CELESTIAL_KATANA");
+        assert claymore.chosenColor(copy, true) == 0x123456 && claymore.chosenColor(copy, false) == claymore.metal && copy.weaponMatchSky;
         var katana = dev.felle.visuals.cosmetics.BackGear.CELESTIAL_KATANA;
         assert katana.color(copy, true) == copy.palette(SkyStyle.COSMIC_VORTEX).glow : "Match sky takes the worn preset's light";
         Files.writeString(file, "{\"skyPalettes\":{\"ECLIPSE\":\"HOLE_GOLDEN\",\"NOPE\":\"x\"},\"shieldStyle\":\"CELESTIAL_KATANA\","
             + "\"weaponStyle\":\"UNKNOWN\",\"gearColors\":{\"FROST_SHIELD:P\":\"red\"}}");
         SkySettings repaired = SkySettings.load(file);
-        assert repaired.skyPalettes.isEmpty() && repaired.shieldStyle.equals("SINGULARITY_SHIELD")
+        assert repaired.skyPalettes.isEmpty() && repaired.shieldStyle.equals("VANGUARD_SHIELD")
             && repaired.weaponStyle.equals("VORTEX_GREATSWORD") && repaired.gearColors.isEmpty();
         for (SkyStyle style : SkyStyle.values())
             assert settings.paletteUniforms(style).length == SkyPalette.UNIFORM_FLOATS;
+        // A retired shield becomes the one there is, and a config with several back items keeps one.
+        Files.writeString(file, "{\"shieldStyle\":\"FROST_SHIELD\",\"shieldEnabled\":true,\"weaponEnabled\":true,\"capeEnabled\":true}");
+        SkySettings crowded = SkySettings.load(file);
+        assert crowded.shieldStyle.equals("VANGUARD_SHIELD") && crowded.shieldEnabled && !crowded.weaponEnabled && !crowded.capeEnabled;
     }
 
     public static void main(String[] args) throws Exception {

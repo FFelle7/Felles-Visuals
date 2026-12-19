@@ -42,9 +42,11 @@ final class CloudCache {
         if (end <= rows) return;
         if (rows == 0) snapshot = data;
         var buffer = storage.writeData(snapshot);
+        var noise = PremiumSkyRenderer.noiseView();
         try (var pass = encoder.createRenderPass(() -> "FellesVisuals sky layer", views[1-front], Optional.empty())) {
             pass.setPipeline(pipeline);
             pass.setUniform("SkyData", buffer);
+            PremiumSkyRenderer.bindNoise(pass, noise);
             pass.enableScissor(0, rows, size, end - rows);
             pass.draw(3, 1, 0, 0);
         }

@@ -29,7 +29,9 @@ abstract class WingsLayerMixin {
         // short mounting bones reach forward to the back itself.
         boolean armour = !state.chestEquipment.isEmpty();
         // The back surface sits just outside the skin's jacket layer (or the chestplate).
-        float origin = armour ? 0.25f : 0.21f, back = armour ? 0.19f : 0.143f;
+        // A worn shield takes the back's place: the wings mount outside it.
+        float shield = dev.felle.visuals.cosmetics.BackGearRenderer.wingClearance(state, settings);
+        float origin = (armour ? 0.25f : 0.21f) + shield, back = (armour ? 0.19f : 0.143f) + shield;
         pose.translate(0, 0, origin);
         WingsRenderer.submit(pose, collector, light, back - origin, settings);
         pose.popPose();
