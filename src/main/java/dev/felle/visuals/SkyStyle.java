@@ -70,7 +70,7 @@ public enum SkyStyle {
         return switch (this) {
             case COSMIC, GALAXY, CAUSTICS, ECLIPSE, SINGULARITY -> new float[] {0.050f, 0.062f, 0.078f};
             // The violet haze along the foot of the nebula (recoloured by its hue setting).
-            case NEBULA -> new float[] {0.180f, 0.149f, 0.373f};
+            case NEBULA -> new float[] {0.133f, 0.133f, 0.282f};
             case LIGHTNING -> new float[] {0.240f, 0.165f, 0.440f};
             // The palette skies: their default preset's horizon (a worn preset overrides it).
             case INFERNO, RINGED_PLANET, COSMIC_VORTEX -> SkyPalette.chosen(this, null).horizonColor();

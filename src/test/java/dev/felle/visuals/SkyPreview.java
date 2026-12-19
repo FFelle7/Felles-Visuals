@@ -457,7 +457,8 @@ public final class SkyPreview {
         data.put(new float[] {
                 shot.name.contains("meteor-") ? 120f + Integer.parseInt(shot.name.substring(shot.name.lastIndexOf('-') + 1)) * 0.45f : 120f, shot.sunAngle, shot.rain, shot.style,
                 1f, SkyStyle.values()[shot.style].hasClouds() ? shot.coverage : 0f, shot.detail, shot.steps,
-                WIDTH, HEIGHT, night ? 0.5f : 0f, 0f,
+                // The recolourable skies are shown at 1x sampling, as the game draws them; at 0x they leave out layers.
+                WIDTH, HEIGHT, night ? 0.5f : 0f, shot.name.startsWith("fx-") && !shot.name.endsWith("-0x") ? 1f : 0f,
                 0.47f, 0.65f, 1f, palette,
                 shot.sunAngle + (float) Math.PI, 0f, shot.sunAngle + starOffset, 1f,
                 fog[0], fog[1], fog[2], tint[1],
