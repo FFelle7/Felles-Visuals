@@ -3,11 +3,12 @@ package dev.felle.visuals.cosmetics;
 /** Stable settings keys for the back slot. Vanguard remains the existing Founder reward. */
 public enum BackGear {
     VANGUARD_SHIELD(CosmeticCategory.SHIELD, "Vanguard Shield", -1),
-    DAWNFIRE(CosmeticCategory.SHIELD, "Dawnfire", 0),
-    LEVIATHAN(CosmeticCategory.SHIELD, "Leviathan", 1),
-    LUNARIA(CosmeticCategory.SHIELD, "Lunaria", 2),
-    HOLLOW_FANG(CosmeticCategory.SHIELD, "Hollow Fang", 3),
-    WORLDROOT(CosmeticCategory.SHIELD, "Worldroot", 4),
+    // Preserve the five original save keys when replacing their meshes and display names.
+    DAWNFIRE(CosmeticCategory.SHIELD, "Blackout", 0),
+    LEVIATHAN(CosmeticCategory.SHIELD, "Northguard", 1),
+    LUNARIA(CosmeticCategory.SHIELD, "Warhawk", 2),
+    HOLLOW_FANG(CosmeticCategory.SHIELD, "Vanguard Mk II", 3),
+    WORLDROOT(CosmeticCategory.SHIELD, "Red Keep", 4),
     VANILLA_SWORD(CosmeticCategory.BACK_WEAPON, "Diamond Sword", -1);
 
     private static final BackGear[] ALL = values();

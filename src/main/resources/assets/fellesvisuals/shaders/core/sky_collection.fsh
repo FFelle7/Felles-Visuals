@@ -65,55 +65,27 @@ vec3 tapestry(int look,vec2 uv,vec3 jewel,float time) {
     float scale=tile==17 ? .34 : tile==4 ? .88 : .69;
     vec2 xy=(p-vec2(.5,.46))*vec2(1.,1.60);
     vec2 q=f+xy*scale*vec2(1.0,1.33333);
-    // Fold quiet clouds into the hem. Suppress the reflected planet beneath the clasp.
+    // Fold quiet clouds into the hem without repeating the central planet.
     float fall=smoothstep(.87,1.04,q.y);
     q.y=1.-abs(1.-abs(q.y));
-    q.x+=fall*(.28-q.x)*.85;
+    // Winterglass and Red Requiem have central planets. Keep the lower fold west of their discs.
+    float lowerX=(tile==4 || tile==16) ? .166+.299*xy.x : .26+.45*xy.x;
+    q.x=mix(q.x,lowerX,fall);
+    q.y=mix(q.y,.94-.73*(1.-q.y),fall);
     vec3 sky=scene(look,q);
-float aa=clamp(.65*max(fwidth(p.x),fwidth(p.y)*1.6),.002,.048);
-    float x=abs(xy.x), y=p.y*1.6, side=.5-x;
-    float rim=min(side,min(y,1.6-y));
-    float sweep=.5+.5*cos(10.*x+7.*y-time*1.9);
-    float glint=sweep*sweep; glint*=glint;
-    vec3 silk=vec3(.014,.011,.043)+jewel*.062;
-    vec3 gilt=mix(jewel,vec3(1.,.92,.74),.60);
-    vec3 metal=mix(gilt*.86,mix(gilt,vec3(1.),.66),.30+.7*glint);
-    // Gather the corners into a pointed frame, supporting the sky at the centre.
-    float falloff=smoothstep(.22,.72,length(xy));
-    float rise=look%3==0 ? .58*x : look%3==1 ? .86*x*x+.16*x : .33*x+.14*abs(x-.24);
-    float hem=(1.475-y)-rise;
-    float neck=y-.115+.22*x;
-    float outer=min(min(side-.061,neck),hem);
-    float inner=min(outer-.038,min(side+.55*hem-.19,side+.7*neck-.143));
-    float lining=1.-smoothstep(-.04,.04,inner);
-    vec3 color=mix(sky*1.22,silk,falloff*.54);
-    color=mix(color,silk+sky*.115,lining);
-    // Raised welt, fine inner thread, alternating links and small inset stones.
-    float wire=line(rim-.024,.014,aa)+line(outer,.010,aa)+.82*line(inner,.005,aa);
-    float link=abs(fract((y-.056)*4.)-.5)*.25;
-    float setting=abs(side-.063)+link*.52;
-    float chain=line(setting-.036,.009,aa)*smoothstep(.13,.25,y)*(1.-smoothstep(1.13,1.22,y));
-    float corners=abs(x-.356)+.67*abs(hem-.016);
-    float inlay=line(corners-.062,.009,aa)+line(corners-.039,.004,aa);
-    // The hem carries three hanging points, the central one set in a long cut stone.
-    float mount=x+.53*abs(y-1.397);
-    float claw=line(mount-.085,.011,aa)+line(mount-.064,.004,aa);
-    float lace=abs(fract(x*6.6)-.5);
-    float point=line(abs(hem+.046)+lace*.105-.054,.006,aa)*smoothstep(.09,.15,x);
-    float tip=abs(x-.165)+.62*abs(hem-.066);
-    float pendants=line(tip-.036,.006,aa)+line(x,.005,aa)*smoothstep(1.11,1.26,y);
-    float arc=length(xy)-.391;
-    float orbit=line(arc,.005,aa)*smoothstep(.178,.32,abs(xy.y));
-    float crest=line(x+.57*abs(y-.122)-.057,.008,aa);
-    float edge=max(max(wire,chain),max(crest,max(inlay,max(claw,point))));
-    float filigree=max(edge,max(.76*pendants,.77*orbit));
-    color=mix(color,metal,clamp(filigree,0.,1.));
-    float fillet=line(rim-.016,.004,aa);
-    color+=fillet*.17*vec3(1.,.98,.93);
-    float gems=max(1.-smoothstep(.036-aa,.036+aa,mount),1.-smoothstep(.024-aa,.024+aa,corners));
-    gems=max(gems,1.-smoothstep(.016-aa,.016+aa,tip));
-    color=mix(color,jewel*(.77+.95*glint)+.52*(1.-smoothstep(0.,.021,mount)),gems);
-    return rim<0. ? silk*1.35 : color;
+    // A flat bias binding. The same straight edge runs across the shoulders and the hem.
+    vec2 seam = min(p,1.-p)*vec2(1.,1.6);
+    float d = min(seam.x,seam.y);
+    float aa = clamp(.58*max(fwidth(p.x),fwidth(p.y)*1.6),.002,.03);
+    vec3 thread = mix(jewel,vec3(.90,.92,.97),.22);
+    vec3 ink = vec3(.012,.012,.021)+jewel*.055;
+    vec3 painted = sky*(1.12+.09*smoothstep(.02,.19,d));
+    painted *= 1.-.49*smoothstep(.74,1.,p.y);
+    vec3 cloth = mix(ink,painted,smoothstep(.02,.105,d));
+    float seamLine = line(d-.020,.006,aa);
+    float stitch = line(d-.039,.0025,aa);
+    float sheen = .68+.15*cos(6.*p.x+3.*p.y-time*.88);
+    return d<0. ? ink : mix(cloth,thread,clamp(sheen*seamLine+.44*stitch,0.,1.));
 }
 
 vec3 silkBand(int look,int motif,vec2 uv,vec3 tint,float t) {
@@ -139,17 +111,34 @@ vec3 silkBand(int look,int motif,vec2 uv,vec3 tint,float t) {
     return mix(base,tint*1.17+.28,star)*(.30+.70*fold);
 }
 
-vec3 relic(int tile,int part,vec2 uv,vec3 metal,float t) {
-    float angle=uv.x+.58*uv.y;
-    float flash=1.-smoothstep(.0,.145,abs(fract(t*.153)*3.2-.7-angle));
-    if(part==10) {
-        vec2 st=(vec2(float(tile),0.)+clamp(uv,.002,.998))/vec2(5.,1.);
-        vec3 crest=texture(Sampler0,st).rgb;
-        float high=smoothstep(.50,.96,max(crest.g,crest.r));
-        return crest*(.89+.14*(1.-uv.y)) + high*(.073+.25*flash);
+vec3 shield(int part,vec2 uv,vec3 metal) {
+    // All five pieces use one of three small swatches. Wood has baked paint and no metal specular.
+    if (part==13) return metal;
+    vec2 st=(vec2(float(part-10),0.)+clamp(uv,.002,.998))/vec2(3.,1.);
+    vec3 grain=texture(Sampler0,st).rgb;
+    if (part==11) return grain*metal;
+    vec3 n=normalize(vertexNormal);
+    vec3 view=dot(orthoView,orthoView)>.5 ? orthoView : normalize(-vertexPosition);
+    float facing=abs(dot(n,view));
+    vec3 r=reflect(-view,n);
+    float reflection=abs(dot(r,lightDir0));
+    float polish=reflection*reflection;
+    polish*=polish;
+    float base=dot(metal,vec3(.28,.6,.12));
+    float scratch=max(grain.r-.765,0.);
+    vec3 finish=metal*(.33+.84*grain.r);
+    vec2 radial=uv-.5;
+    if (part==10) {
+        // Paired highlights along the grain of the turned metal, moving with the camera.
+        vec2 axis=vec2(.79+.24*r.x,-.42+.32*r.z);
+        float glint=dot(radial,axis);
+        glint=clamp(glint*glint/max(.0001,dot(radial,radial)*dot(axis,axis)),0.,1.);
+        glint*=glint;
+        finish*=.80+.42*glint;
+        finish+=.115*glint*glint;
     }
-    float polish=.5+.5*cos(uv.x*13.-uv.y*9.+t*.72);
-    return metal*(.73+.27*polish+flash*.42)+(part==12 ? metal*.38 : vec3(.035)*polish);
+    finish+=vec3(.93,.96,1.)*(scratch*.38+(.07+.14*base)*polish+.075*(1.-facing));
+    return finish;
 }
 
 void main() {
@@ -162,7 +151,7 @@ void main() {
     if(part>=20) {
         color=silkBand(look,part-20,uv,tint,t);
     } else if(part>=10) {
-        color=relic(material.x,part,uv,tint,t);
+        color=shield(part,uv,tint);
     } else if(part==5) {
         color=tapestry(look,uv,tint,t);
     } else if(part==0) {
