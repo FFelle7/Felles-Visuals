@@ -23,7 +23,7 @@ public final class WingsRenderer {
     /** Whether this state wears wings: your own player, or a preview carrying its own loadout. */
     public static boolean shouldRender(net.minecraft.client.renderer.entity.state.AvatarRenderState state, SkySettings settings) {
         if (CosmeticLoadout.hidden(state, CosmeticCategory.WINGS)) return false;
-        if (SkyCollection.piece(settings.wingsPattern) && !(OfflineAvatar.isYou(state) && SkyCollection.allowed())) return false;
+        if (SkyCollection.privateStyle(settings.wingsPattern) && !(OfflineAvatar.isYou(state) && SkyCollection.allowed())) return false;
         if (FounderEffects.special(settings.wingsPattern) && !(OfflineAvatar.isYou(state) && FounderEffects.allowed())) return false;
         return !state.isInvisible && OfflineAvatar.wears(state) && settings.wingsEnabled && !settings.hideWings
             && !CosmeticCatalog.retiredWing(settings.wingsPattern) && !CosmeticCatalog.concealedWing(settings, settings.wingsPattern);

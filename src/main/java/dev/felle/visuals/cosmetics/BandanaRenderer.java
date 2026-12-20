@@ -23,7 +23,7 @@ public final class BandanaRenderer {
     public static boolean shouldRender(AvatarRenderState state) {
         if (CosmeticLoadout.hidden(state, CosmeticCategory.HEADBAND)) return false;
         var settings = CosmeticLoadout.of(state, FellesVisualsClient.settings());
-        if (SkyCollection.piece(settings.bandanaPattern) && !(OfflineAvatar.isYou(state) && SkyCollection.allowed())) return false;
+        if (SkyCollection.privateStyle(settings.bandanaPattern) && !(OfflineAvatar.isYou(state) && SkyCollection.allowed())) return false;
         if (FounderEffects.special(settings.bandanaPattern) && !(OfflineAvatar.isYou(state) && FounderEffects.allowed())) return false;
         return settings.bandanaEnabled && !settings.hideHeadbands && !CosmeticCatalog.retiredHeadband(settings.bandanaPattern)
             && !CosmeticCatalog.concealedSet(settings, settings.bandanaPattern)

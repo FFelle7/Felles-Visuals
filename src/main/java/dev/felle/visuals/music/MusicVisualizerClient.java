@@ -103,8 +103,11 @@ public final class MusicVisualizerClient implements ClientModInitializer {
             }
         });
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, id("music_hud"), (graphics, deltaTracker) -> {
-            if (manager == null || hudRenderFailed || preview != null) return;
-            try { HUD_RENDERER.render(graphics, snapshot(), manager.artwork(), config); }
+            if (hudRenderFailed || manager == null && preview == null) return;
+            try {
+                if (preview != null) HUD_RENDERER.render(graphics, preview.track, null, preview.settings);
+                else HUD_RENDERER.render(graphics, snapshot(), manager.artwork(), config);
+            }
             catch (RuntimeException error) {
                 hudRenderFailed = true;
                 LOGGER.log(Level.SEVERE, "FellesVisuals music HUD disabled after a rendering error", error);

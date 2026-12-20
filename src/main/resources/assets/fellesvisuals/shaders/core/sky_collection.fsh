@@ -147,6 +147,9 @@ void main() {
     vec2 uv=texCoord0;
     vec3 tint=vertexColor.rgb;
     vec3 color;
+    // Dark ribs suit saturated skies. Frost, sun gold and prismatic cloth retain metalwork.
+    bool black=look==0 || look==1 || look==2 || look==5 || look==6 || look==10 || look==11
+            || look==13 || look==16 || look==17 || look==18 || look==19 || look==20;
     float pulse=.5+.5*sin(uv.y*8.-t*2.7+float(look));
     if(part>=20) {
         color=silkBand(look,part-20,uv,tint,t);
@@ -179,7 +182,10 @@ void main() {
         color+=tint*(.26*edge+.46*marks*(.35+.65*shine));
         float w=clamp(fwidth(edge)*.65,.02,.28);
         float thread=line(edge-.62,.037,w)+.55*line(edge-.83,.023,w);
-        color=mix(color,mix(tint,vec3(1.,.93,.78),.54),thread*(.53+.33*shine));
+        if (black) {
+            color=mix(color,vec3(.009,.009,.017),smoothstep(.38,.96,edge)*.87);
+            color=mix(color,tint*.26,thread*.49);
+        } else color=mix(color,mix(tint,vec3(1.,.93,.78),.54),thread*(.53+.33*shine));
     } else if(part==1) {
         // Diamond-section ribs. The crest and a pair of narrow wires catch the light.
         float x=abs(uv.y);
@@ -189,6 +195,7 @@ void main() {
         float spec=.5+.5*cos(9.*uv.x-4.*t);
         color=vec3(.032,.023,.052)+tint*(.15+.26*max(uv.y,0.)+.19*spec);
         color+=mix(tint,vec3(1.,.94,.83),.54)*(wire*.64+ridge*(.66+.48*spec));
+        if(black) color=vec3(.011,.013,.021)+tint*(.015+.043*max(uv.y,0.)+.056*ridge*spec);
     } else if(part==3) {
         float e=abs(uv.y-.5);
         float w=clamp(fwidth(uv.y)*.6,.02,.20);

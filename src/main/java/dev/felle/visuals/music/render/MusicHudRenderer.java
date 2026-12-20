@@ -2,6 +2,7 @@ package dev.felle.visuals.music.render;
 
 import dev.felle.visuals.music.MusicVisualizerManager;
 import dev.felle.visuals.music.config.HudCorner;
+import dev.felle.visuals.music.config.LyricsMode;
 import dev.felle.visuals.music.config.LyricsReveal;
 import dev.felle.visuals.music.config.MusicVisualizerConfig;
 import dev.felle.visuals.music.lyrics.LyricLine;
@@ -9,11 +10,17 @@ import dev.felle.visuals.music.lyrics.LyricWord;
 import dev.felle.visuals.music.lyrics.LyricsResult;
 import dev.felle.visuals.music.playback.PlaybackSnapshot;
 import dev.felle.visuals.music.playback.TimingSource;
+import dev.felle.visuals.ui.Glass;
 import java.util.Locale;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
+import net.minecraft.network.chat.Style;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
 
 /**
  * Compact "now playing" card: album art, title (scrolls when long), artist, progress, play state and
@@ -30,6 +37,7 @@ public final class MusicHudRenderer {
     private PlaybackSnapshot lastShown;
     private LyricLine soloLine;
     private SoloTiming solo;
+    private Strip strip;
     private SoloTiming.Cue soloCue;
     private Caption soloCaption;
     private LyricLine lastLine;
@@ -112,18 +120,19 @@ public final class MusicHudRenderer {
         }
     }
 
-    /**
-     * Whether the world lyrics are showing the active line, judged with the same clock and timeline as the
-     * world renderer, so auto-hide never hides the HUD while the world shows nothing.
-     */
-    private SoloTiming.Cue activeWord(LyricLine line, long time) {
+    private SoloTiming score(LyricLine line) {
         if (line != soloLine) {
             soloLine = line;
             solo = new SoloTiming(line);
         }
-        return solo.at(time);
+        return solo;
     }
 
+    private SoloTiming.Cue activeWord(LyricLine line, long time) {
+        return score(line).at(time);
+    }
+
+    /** Both the HUD and the world renderer use the same timeline and offset. */
     private boolean hiddenForWorldLyrics(PlaybackSnapshot snapshot, MusicVisualizerConfig config, long now) {
         if (!config.hudAutoHide || !config.worldLyrics || !config.showLyrics
                 || !snapshot.timing().usable() || !snapshot.lyrics().hasLyrics()) return false;
@@ -136,21 +145,136 @@ public final class MusicHudRenderer {
         return worldLyricsSeenNanos != 0 && now - worldLyricsSeenNanos < AUTO_HIDE_LINGER_NANOS;
     }
 
+    // Each run holds exactly one complete word, including any joined syllables.
+    // Quantise text to the GUI scale for clean edges, but move the highlight at pixel precision.
+    private record Run(FormattedCharSequence text, int x, int width) {}
+
+    private static final class Strip {
+        final SoloTiming score;
+        final int scale;
+        final Run[] runs;
+        final int width;
+        long seek;
+        int snapped;
+
+        Strip(Font font, SoloTiming score, int scale, long seek) {
+            this.score = score;
+            this.scale = scale;
+            this.seek = seek;
+            this.snapped = -1;
+            this.runs = new Run[score.size()];
+            var face = Style.EMPTY.withFont(new FontDescription.Resource(
+                    Identifier.fromNamespaceAndPath("fellesvisuals", "ui_inter_" + scale)));
+            int x = 0;
+            for (int i = 0; i < runs.length; i++) {
+                var text = Component.literal(score.get(i).text()).withStyle(face).getVisualOrderText();
+                int w = font.width(text);
+                runs[i] = new Run(text, x, w);
+                x += w + 5;
+            }
+            width = Math.max(0, x - 5);
+        }
+
+        // Retain the last position in a breath, with the capsule off.
+        int index(long time) {
+            int lo = 0, hi = runs.length;
+            while (lo < hi) {
+                int mid = (lo + hi) >>> 1;
+                if (score.get(mid).start() <= time) lo = mid + 1;
+                else hi = mid;
+            }
+            return Math.max(0, lo - 1);
+        }
+    }
+
+    private void drawStrip(GuiGraphicsExtractor graphics, Font font, MusicVisualizerConfig config,
+                           PlaybackSnapshot shown, int x, int y, int width, float ease, long time) {
+        Strip row = strip;
+        int index = row.index(time);
+        SoloTiming.Cue cue = row.score.get(index);
+        Run current = row.runs[index];
+        boolean active = time >= cue.start() && time < cue.end();
+        if (row.seek != shown.seekGeneration()) {
+            row.seek = shown.seekGeneration();
+            row.snapped = index;
+        }
+        // Animation follows the song clock. A pause freezes the exact frame and a seek snaps to the new word.
+        float transit = 1;
+        if (!config.reduceMotion && index > 0 && row.snapped != index
+                && cue.start() - row.score.get(index - 1).end() < 150) {
+            float duration = Math.clamp((cue.end() - cue.start()) * .27f, 1f, 94f);
+            float t = Math.clamp((time - cue.start()) / duration, 0f, 1f);
+            transit = LyricsAnimator.easeOutCubic(t);
+        }
+        Run prior = row.runs[Math.max(0, index - 1)];
+        float left = prior.x + transit * (current.x - prior.x);
+        float span = prior.width + transit * (current.width - prior.width);
+        int start = x + 23, space = width - 46;
+        // Put short phrases in the centre and leave more space for upcoming words on a long phrase.
+        float offset = Math.clamp(left + .5f * span - .4f * space, 0, Math.max(0, row.width - space));
+        int origin = start + Math.max(0, (space - row.width) / 2) - Math.round(offset);
+        int accent = config.accentRgb();
+        int jewel = Lyrics3DRenderer.mix(0x7947D8, accent, .45f);
+        int bright = Lyrics3DRenderer.mix(0xCEBAFF, accent, .67f);
+        graphics.enableScissor(start - 4, y + 1, start + space + 4, y + 17);
+        if (active) {
+            float w = Math.max(12f, span + 6f);
+            float l = origin + left + (span - w) * .5f;
+            int first = Lyrics3DRenderer.mix(0x28164D, jewel, .72f);
+            int last = Lyrics3DRenderer.mix(0x241938, accent, .38f);
+            Glass.gradientPill(graphics, l, y + 3, w, 12, alpha(0xFF000000 | first, ease), alpha(0xFF000000 | last, ease));
+            Glass.outline(graphics, l, y + 3, w, 12, 6, alpha(0x88000000 | bright, ease), alpha(0x32000000 | jewel, ease));
+        }
+        int firstRun = index;
+        while (firstRun > 0 && origin + row.runs[firstRun].x > start - 4) firstRun--;
+        for (int i = firstRun; i < row.runs.length; i++) {
+            Run word = row.runs[i];
+            int pos = origin + word.x;
+            if (pos > start + space + 4) break;
+            int face = i == index && active ? 0xFFFFFFFF : i < index ? 0xFFB6B5CB : 0xFFD8D5EA;
+            graphics.text(font, word.text, pos, y + 5, alpha(face, ease), false);
+        }
+        graphics.disableScissor();
+
+        // The small playback mark responds to the same cue, including gaps and slow held words.
+        int right = x + width - 17;
+        if (!shown.playing()) {
+            drawPlayState(graphics, right + 2, y + 6, false, alpha(0xFF000000 | bright, ease));
+            return;
+        }
+        float hit = active && !config.reduceMotion
+                ? 1f - LyricsAnimator.smooth((time - cue.start()) / 245f) : 0;
+        for (int i = 0; i < 5; i++) {
+            float level = config.reduceMotion || !active ? 0 : (float)Math.sin(time * .014 + i * 1.48);
+            int bar = Math.round((i == 2 ? 5 : i % 2 == 0 ? 2 : 4) + level * 1.65f + hit * 2f);
+            float h = Math.clamp(bar, 2, 9);
+            Glass.rect(graphics, right + 2f*i, y + 9 - h*.5f, 1.25f, h, .55f,
+                    alpha(0xFF000000 | bright, ease * (active ? 1f : .52f)));
+        }
+    }
+
     /** A slim pill with the active lyric line (sung group lit), small artwork and elapsed time. */
     private void drawTopPill(GuiGraphicsExtractor graphics, Font font, PlaybackSnapshot shown,
                              MusicVisualizerConfig config, boolean hasArt, float ease, long now) {
         // Keep the bar steady through short words and the spaces between them.
         boolean compact = config.lyricsReveal == LyricsReveal.SINGLE && config.showLyrics
                 && shown.timing().usable() && shown.lyrics().hasLyrics();
-        int width = Math.min(compact ? 158 : 280, graphics.guiWidth() - 60);
+        boolean studio = config.lyricsMode == LyricsMode.STUDIO;
+        boolean readAhead = studio && config.showLyrics && shown.timing().usable() && shown.lyrics().hasLyrics()
+                && (config.lyricsReveal == LyricsReveal.WORD_BY_WORD || config.lyricsReveal == LyricsReveal.HIGHLIGHT);
+        int width = Math.min(compact ? 158 : readAhead ? 226 : 280, graphics.guiWidth() - 60);
         if (width < 130) width = graphics.guiWidth() - MARGIN * 2;
+        if (studio && config.portraitFraming) width = Math.min(width, graphics.guiHeight() * 9 / 16 - 12);
         if (width < 60) return;
         int height = 18;
         int x = (graphics.guiWidth() - width) / 2;
         int y = MARGIN - 2 - (config.reduceMotion ? 0 : Math.round((1 - ease) * 8));
         int accent = config.accentRgb();
         int lit = Lyrics3DRenderer.mix(LAVENDER, accent, .78f);
-        rounded(graphics, x, y, width, height, 9, alpha(0xB40E0C18, ease));
+        if (studio) {
+            Glass.rect(graphics, x, y, width, height, 9, alpha(0xEC100F1E, ease));
+            Glass.outline(graphics, x, y, width, height, 9, alpha(0x48F5EFFF, ease), alpha(0x21BFB4F0, ease));
+        } else rounded(graphics, x, y, width, height, 9, alpha(0xB40E0C18, ease));
 
         int iconX = x + 4, iconY = y + 3;
         if (hasArt) {
@@ -171,6 +295,21 @@ public final class MusicHudRenderer {
             int progress = Math.round((right-left)*Math.clamp(position/(float)shown.track().durationMs(),0,1));
             graphics.fill(left,y+height-2,right,y+height-1,alpha(0x34FFFFFF,ease));
             graphics.fill(left,y+height-2,left+progress,y+height-1,alpha(0xBE000000 | accent,ease));
+        }
+        if (readAhead) {
+            var lyrics = shown.lyrics().lyrics();
+            long time = position - config.timingOffsetMs;
+            int index = LyricsTimeline.activeLine(lyrics, time);
+            if (index >= 0) {
+                SoloTiming score = score(lyrics.lines().get(index));
+                int scale = Math.clamp(Minecraft.getInstance().getWindow().getGuiScale(), 1, 6);
+                if (strip == null || strip.score != score || strip.scale != scale)
+                    strip = new Strip(font, score, scale, shown.seekGeneration());
+                if (score.size() > 0) {
+                    drawStrip(graphics, font, config, shown, x, y, width, ease, time);
+                    return;
+                }
+            }
         }
         int clockWidth = Math.round(font.width(clock) * 0.75f);
         int textX = x + 21, textY = y + 5, textWidth = width - 21 - clockWidth - 14;

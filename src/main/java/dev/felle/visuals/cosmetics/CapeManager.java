@@ -195,7 +195,7 @@ public final class CapeManager {
 
     /** Whether a cape is worn with these settings; the player's own settings use the loaded image, a preview loads its own. */
     public static boolean active(SkySettings s) {
-        if (SkyCollection.piece(s.capeTheme) && !SkyCollection.allowed()) return false;
+        if (SkyCollection.privateStyle(s.capeTheme) && !SkyCollection.allowed()) return false;
         if (!s.capeEnabled || s.hideCapes || CosmeticCatalog.retiredCapeTheme(s.capeTheme) || CosmeticCatalog.concealedCape(s)
                 || (s.capeTheme.isEmpty() && CosmeticCatalog.retiredCapeFile(s.capeName))) return false;
         if (!s.capeTheme.isEmpty()) return true;

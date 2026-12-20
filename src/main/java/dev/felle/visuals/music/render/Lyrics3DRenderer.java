@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.textures.FilterMode;
 import dev.felle.visuals.music.config.LyricsAnimationStyle;
 import dev.felle.visuals.music.config.LyricsFontStyle;
 import dev.felle.visuals.music.config.LyricsMode;
+import dev.felle.visuals.music.config.LyricsLayout;
 import dev.felle.visuals.music.config.LyricsReveal;
 import dev.felle.visuals.music.config.MusicVisualizerConfig;
 import dev.felle.visuals.music.lyrics.LyricLine;
@@ -63,6 +64,7 @@ public final class Lyrics3DRenderer {
     private Object anchorLevel, anchorDimension;
     private long lastFrameNanos;
     private double phase;
+    private final WorldWords worldWords = new WorldWords();
     private final StudioLyrics studio = new StudioLyrics();
     private final SoloLyrics solo = new SoloLyrics();
     private LyricLine anchorLine;
@@ -80,6 +82,7 @@ public final class Lyrics3DRenderer {
 
     /** Explicit relocation: the next lines start a fresh stage ahead; outgoing phrases finish in place. */
     public void resetAnchor() {
+        worldWords.clear();
         soloPlacement = null;
         stage = null;
         titlePlacement = null;
@@ -163,6 +166,11 @@ public final class Lyrics3DRenderer {
         long lyricTime = LyricsTimeline.lyricTime(snapshot, config.timingOffsetMs, now);
         wordByWord = config.lyricsReveal == LyricsReveal.WORD_BY_WORD;
         int active = lyrics == null ? -1 : LyricsTimeline.activeLine(lyrics, lyricTime);
+        if (config.lyricsMode == LyricsMode.STUDIO && config.lyricsLayout != LyricsLayout.FIXED) {
+            if (active >= 0) worldWords.draw(context, camera, minecraft.font, config, lyrics.lines().get(active),
+                    active, lyricTime, snapshot.playing());
+            return;
+        }
         // A solo cue never enters the phrase lanes, whose previews and exits overlap.
         if (config.lyricsReveal == LyricsReveal.SINGLE) {
             if (active >= 0) drawSolo(context, camera, minecraft.font, config, lyrics.lines().get(active),
@@ -594,6 +602,7 @@ public final class Lyrics3DRenderer {
     }
 
     private void clearAll() {
+        worldWords.clear();
         soloPlacement = null;
         anchorLine = null;
         for (Slot slot : slots) {

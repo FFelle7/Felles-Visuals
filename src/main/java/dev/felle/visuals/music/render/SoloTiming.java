@@ -67,6 +67,9 @@ final class SoloTiming {
         return !value.isEmpty() && value.codePoints().allMatch(c -> ".,!?;:…。，！？)]}”’".indexOf(c) >= 0);
     }
 
+    int size() { return cues.length; }
+    Cue get(int index) { return cues[index]; }
+
     Cue at(long time) {
         int lo = 0, hi = cues.length;
         while (lo < hi) {

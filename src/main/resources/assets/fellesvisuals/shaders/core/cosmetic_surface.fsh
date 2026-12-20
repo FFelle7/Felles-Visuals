@@ -2734,6 +2734,16 @@ void main() {
     int style = material.x, part = material.y;
     float t = GameTime * 1200.0;
     vec3 tint = vertexColor.rgb;
+    if (style == S_SOLID && (part == P_MEMBRANE || part == P_BONE)) {
+        // Keep the neutral preset jet black, without changing hand-picked dyes.
+        float edge = smoothstep(.0,.24,vertexColor.a);
+        float standard = 1.-smoothstep(.005,.030,length(tint-vec3(34./255.)));
+        vec3 pigment = mix(tint,vec3(.039,.039,.047),standard);
+        vec3 outInk = part == P_BONE ? pigment*(.26+.26*abs(texCoord0.y)) : pigment*(.58+.42*edge);
+        fragColor=apply_fog(vec4(outInk,1.)*ColorModulator,sphericalVertexDistance,cylindricalVertexDistance,
+                   FogEnvironmentalStart,FogEnvironmentalEnd,FogRenderDistanceStart,FogRenderDistanceEnd,FogColor);
+        return;
+    }
     vec3 n = normalize(vertexNormal);
     // Toward the eye; in GUI previews (orthographic) the position says nothing about it.
     vec3 v = dot(orthoView, orthoView) > 0.5 ? orthoView : normalize(-vertexPosition);

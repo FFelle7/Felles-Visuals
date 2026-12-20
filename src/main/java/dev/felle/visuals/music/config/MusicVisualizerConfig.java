@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import dev.felle.visuals.SettingsFiles;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -39,8 +40,11 @@ public final class MusicVisualizerConfig {
     public boolean showLyrics = true;
     /** Draws lyrics in the world. Off keeps lyric lookup and the HUD caption without any world text. */
     public boolean worldLyrics = true;
-    /** Ambient keeps world lyrics small, faint and high; Cinematic uses the full 3D stage. */
+    /** Studio adds a choice of layouts for recording clips. */
     public LyricsMode lyricsMode = LyricsMode.CINEMATIC;
+    public LyricsLayout lyricsLayout = LyricsLayout.SCATTER;
+    /** Limit new world placements to the central 9 × 16 crop. */
+    public boolean portraitFraming = false;
     /** Lettering reacts subtly to the music, judged from lyric density. */
     public boolean lyricsReactive = true;
     /** Places lyrics farther away when their initial placement points into open sky. */
@@ -54,8 +58,8 @@ public final class MusicVisualizerConfig {
     public boolean hudAutoHide = false;
     public LyricsAnimationStyle animationStyle = LyricsAnimationStyle.KINETIC;
     public LyricsFontStyle fontStyle = LyricsFontStyle.SCRIPT;
-    // Save a marker so an explicit switch back to Highlight survives the next load.
-    private final int lyricsLayoutVersion = 2;
+    // Keep an explicit choice of Single or Highlight after the Studio preset changes.
+    private final int lyricsLayoutVersion = 3;
     public LyricsReveal lyricsReveal = LyricsReveal.SINGLE;
     public boolean glow = true;
     public boolean showNextLine = true;
@@ -102,6 +106,7 @@ public final class MusicVisualizerConfig {
         if (source == null) source = MusicSourcePreference.AUTOMATIC;
         if (hudCorner == null) hudCorner = HudCorner.TOP_CENTER;
         if (lyricsMode == null) lyricsMode = LyricsMode.CINEMATIC;
+        if (lyricsLayout == null) lyricsLayout = LyricsLayout.SCATTER;
         if (animationStyle == null) animationStyle = LyricsAnimationStyle.KINETIC;
         if (fontStyle == null) fontStyle = LyricsFontStyle.SCRIPT;
         if (lyricsReveal == null) lyricsReveal = LyricsReveal.SINGLE;
@@ -121,15 +126,22 @@ public final class MusicVisualizerConfig {
         return copy;
     }
 
-    /** One action sets up recording without changing music source, colour or sync. */
+    /** Each layout starts with a matching font. The font control can override it. */
+    public void layout(LyricsLayout value) {
+        lyricsLayout = value;
+        fontStyle = value.font;
+    }
+
+    /** Set up the recording preset without changing source, colours, sync or accessibility. */
     public void studio() {
         worldLyrics = showLyrics = true;
         lyricsMode = LyricsMode.STUDIO;
-        lyricsReveal = LyricsReveal.SINGLE;
-        fontStyle = LyricsFontStyle.DUET;
+        layout(LyricsLayout.SCATTER);
+        lyricsReveal = LyricsReveal.WORD_BY_WORD;
         animationStyle = LyricsAnimationStyle.KINETIC;
-        hudAutoHide = true;
-        opacity = textScale = animationSpeed = animationIntensity = 1f;
+        showHud = true;
+        hudCorner = HudCorner.TOP_CENTER;
+        hudAutoHide = false;
         verticalPosition = .16f;
     }
 
@@ -138,6 +150,7 @@ public final class MusicVisualizerConfig {
         preferSkyLyrics = other.preferSkyLyrics;
         lyricsSkyOnly = other.lyricsSkyOnly;
         worldLyrics = other.worldLyrics; lyricsMode = other.lyricsMode; lyricsReactive = other.lyricsReactive;
+        lyricsLayout = other.lyricsLayout; portraitFraming = other.portraitFraming;
         hudAutoHide = other.hudAutoHide;
         showAlbumArt = other.showAlbumArt; hudCorner = other.hudCorner; animationStyle = other.animationStyle;
         fontStyle = other.fontStyle; lyricsReveal = other.lyricsReveal; glow = other.glow; showNextLine = other.showNextLine; textColor = other.textColor;
@@ -176,6 +189,8 @@ public final class MusicVisualizerConfig {
             read(json, "lyricsSkyOnly", value -> result.lyricsSkyOnly = bool(value));
             read(json, "worldLyrics", value -> result.worldLyrics = bool(value));
             read(json, "lyricsMode", value -> result.lyricsMode = LyricsMode.valueOf(value.getAsString()));
+            read(json, "lyricsLayout", value -> result.lyricsLayout = LyricsLayout.valueOf(value.getAsString()));
+            read(json, "portraitFraming", value -> result.portraitFraming = bool(value));
             read(json, "lyricsReactive", value -> result.lyricsReactive = bool(value));
             read(json, "hudAutoHide", value -> result.hudAutoHide = bool(value));
             read(json, "showHud", value -> result.showHud = bool(value));
@@ -197,11 +212,19 @@ public final class MusicVisualizerConfig {
             // Older configs kept reduced motion under the removed True Cinema settings.
             read(json, "cinemaReduceMotion", value -> result.reduceMotion = bool(value));
             read(json, "reduceMotion", value -> result.reduceMotion = bool(value));
-            // Migrate only the previous Studio preset. Preserve hand-picked reveals.
-            if (!json.has("lyricsLayoutVersion") && result.lyricsMode == LyricsMode.STUDIO
-                    && result.lyricsReveal == LyricsReveal.HIGHLIGHT && result.fontStyle == LyricsFontStyle.DUET
-                    && result.hudAutoHide && result.animationStyle == LyricsAnimationStyle.KINETIC)
-                result.lyricsReveal = LyricsReveal.SINGLE;
+            // Studio originally used Highlight, then Single. Match each preset only
+            // in the version where it was the default, preserving deliberate choices.
+            boolean previousReveal = !json.has("lyricsLayoutVersion")
+                    ? result.lyricsReveal == LyricsReveal.HIGHLIGHT
+                    : new JsonPrimitive(2).equals(json.get("lyricsLayoutVersion"))
+                        && result.lyricsReveal == LyricsReveal.SINGLE;
+            if (previousReveal && !json.has("lyricsLayout") && result.lyricsMode == LyricsMode.STUDIO
+                    && result.fontStyle == LyricsFontStyle.DUET && result.hudAutoHide
+                    && result.animationStyle == LyricsAnimationStyle.KINETIC) {
+                result.layout(LyricsLayout.SCATTER);
+                result.lyricsReveal = LyricsReveal.WORD_BY_WORD;
+                result.hudAutoHide = false;
+            }
             result.normalize();
         } catch (IOException | RuntimeException error) {
             LOGGER.warning("Could not read music settings (" + error.getClass().getSimpleName() + "). Using defaults.");

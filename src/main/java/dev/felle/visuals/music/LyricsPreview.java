@@ -15,7 +15,7 @@ final class LyricsPreview {
     private static final LyricsResult LINES = new LyricsResult(LyricsResult.Status.SYNCED, LrcParser.parse("""
             [00:00.00]<00:00.00>We <00:00.44>chased <00:01.08>the <00:01.41>sunrise
             [00:02.76]<00:02.76>past <00:03.33>the <00:03.66>last <00:04.25>train
-            [00:05.67]<00:05.67>Just <00:06.18>you <00:06.88>and <00:07.29>me
+            [00:05.67]<00:05.67>Streetlights <00:06.18>lit <00:06.88>our <00:07.29>way
             [00:08.61]<00:08.61>still <00:09.10>running <00:09.84>through <00:10.20>the <00:10.60>rain
             [00:12.00]
             """), "");

@@ -10,6 +10,10 @@ public final class SkyCollection {
     private SkyCollection() {}
     public static void registerOwner(BooleanSupplier check) { owner = check; }
     public static boolean allowed() { return owner.getAsBoolean(); }
+    public static boolean privateStyle(String name) {
+        CosmeticStyle style=CosmeticStyle.of(name);
+        return style.celestial() || style.id >= 52 && style.id <= 56;
+    }
     public static boolean piece(String name) { return CosmeticStyle.of(name).celestial(); }
     enum Cut { Lotus, Spires, Arch, Halo }
     enum Aura { Lanterns, Comets, Moons, Orrery, Snowfall, Wildfire, Tempest, Constellation }

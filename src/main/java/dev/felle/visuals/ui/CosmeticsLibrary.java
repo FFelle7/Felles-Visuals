@@ -164,14 +164,14 @@ final class CosmeticsLibrary {
     /** Status line text, e.g. "Fire wings · Crown · Galaxy cape" or "Nothing worn". */
     static String activeName(SkySettings s) {
         List<String> worn = new ArrayList<>();
-        if (s.wingsEnabled && !s.hideWings && !CosmeticCatalog.concealedWing(s, s.wingsPattern))
+        if (s.wingsEnabled && !s.hideWings && (SkyCollection.allowed() || !SkyCollection.privateStyle(s.wingsPattern)) && !CosmeticCatalog.concealedWing(s, s.wingsPattern))
             worn.add(CosmeticStyle.label(CosmeticStyle.of(s.wingsPattern)) + " wings");
-        if (s.bandanaEnabled && !s.hideHeadbands && !CosmeticCatalog.concealedSet(s, s.bandanaPattern))
+        if (s.bandanaEnabled && !s.hideHeadbands && (SkyCollection.allowed() || !SkyCollection.privateStyle(s.bandanaPattern)) && !CosmeticCatalog.concealedSet(s, s.bandanaPattern))
             worn.add(CosmeticStyle.label(CosmeticStyle.of(s.bandanaPattern)) + " headband");
         if (Hats.settings().enabled && !s.hideHats && !CosmeticCatalog.concealedHat(s, Hats.settings().selected))
             worn.add(Hats.name(Hats.settings().selected));
         if (s.auraEnabled && !s.hideAuras) worn.add("Aura");
-        if (s.capeEnabled && !s.hideCapes && !CosmeticCatalog.concealedCape(s)) worn.add((s.capeTheme.isEmpty() ? stripExtension(s.capeName) : capeName(s.capeTheme)) + " cape");
+        if (s.capeEnabled && !s.hideCapes && (SkyCollection.allowed() || !SkyCollection.privateStyle(s.capeTheme)) && !CosmeticCatalog.concealedCape(s)) worn.add((s.capeTheme.isEmpty() ? stripExtension(s.capeName) : capeName(s.capeTheme)) + " cape");
         if (s.shieldEnabled && !s.hideShields) {
             BackGear shield = BackGear.of(s.shieldStyle, CosmeticCategory.SHIELD);
             if (shield.privatePiece() ? SkyCollection.allowed() : FounderEffects.allowed()) worn.add(shield.label);
@@ -192,9 +192,18 @@ final class CosmeticsLibrary {
         for (Entry e : allEntries()) {
             if (e.category() != null && e.category().hidden(s)) continue;
             if (e.gear() && gear(e).privatePiece() != owner) continue;
-            if (SkyCollection.piece(e.value()) ? !owner : concealed(e, s)) continue;
+            if (SkyCollection.privateStyle(e.value()) ? !owner : concealed(e, s)) continue;
             Family family = family(e);
-            if (family != null && !family.choice(e.kind(), s, match).equals(e.value())) continue;
+            // The chosen style takes the base tile's place so a click never moves the popup.
+            if (family != null) {
+                if (!family.ids.getFirst().equals(e.value())) continue;
+                String choice = family.choice(e.kind(), s, match);
+                if (!choice.equals(e.value())) {
+                    for (Entry member : allEntries()) {
+                        if (member.kind() == e.kind() && member.value().equals(choice)) { e = member; break; }
+                    }
+                }
+            }
             if (e.kind() == Kind.SET && e.value().equals(match)) visible.add(0, e);
             else visible.add(e);
         }
@@ -239,6 +248,9 @@ final class CosmeticsLibrary {
 
     private static final Family LOGO = new Family("FClient", List.of("FCLIENT", "GALAXY_VEIL"), List.of("Classic", "Galaxy Nova"));
     private static final Family PLAIN = new Family("FClient", List.of("SOLID", "GALAXY_VEIL"), List.of("Classic", "Galaxy Nova"));
+    private static final Family PRIVATE_LOGO = new Family("FClient", List.of("FCLIENT", "GALAXY_VEIL", "PYRE", "GLITCH", "PHANTOM", "PIXEL_RUBY", "RED_NOVA"),
+            List.of("Classic","Galaxy Nova","Pyre","Glitch","Phantom","Ruby Pixels","Red Nova"));
+    private static final Family PRIVATE_PLAIN = new Family("FClient", List.of("SOLID", "GALAXY_VEIL", "PYRE", "GLITCH", "PHANTOM", "PIXEL_RUBY", "RED_NOVA"), PRIVATE_LOGO.labels());
     private static final Family RINGS = new Family("Ringed World", List.of("VERDANT_COURT", "CINDERFALL", "SEAFOAM", "IMPERIAL"),
             List.of("Emerald", "Ember", "Turquoise", "Gold"));
     private static final Family HOLE = new Family("Singularity", List.of("EVENT_HORIZON", "PARALLAX", "RED_SHIFT"),
@@ -247,8 +259,8 @@ final class CosmeticsLibrary {
 
     private static Family family(Entry e) {
         return switch (e.value()) {
-            case "FCLIENT", "GALAXY_VEIL", "SOLID" -> !CosmeticStyle.exists("GALAXY_VEIL") ? null
-                    : e.kind() == Kind.WINGS || e.kind() == Kind.HEADBAND ? PLAIN : LOGO;
+            case "FCLIENT", "GALAXY_VEIL", "SOLID", "PYRE", "GLITCH", "PHANTOM", "PIXEL_RUBY", "RED_NOVA" -> !CosmeticStyle.exists("GALAXY_VEIL") ? null
+                    : e.kind() == Kind.WINGS || e.kind() == Kind.HEADBAND ? (SkyCollection.allowed() ? PRIVATE_PLAIN : PLAIN) : (SkyCollection.allowed() ? PRIVATE_LOGO : LOGO);
             case "VERDANT_COURT", "CINDERFALL", "SEAFOAM", "IMPERIAL" -> RINGS;
             case "EVENT_HORIZON", "PARALLAX", "RED_SHIFT" -> HOLE;
             case "SUNDER", "HELLCROWN" -> FIRESTORM;
@@ -273,10 +285,12 @@ final class CosmeticsLibrary {
     }
 
     private CycleControl<String> styles;
+    private static final ColorWheelControl SIZE_SAMPLE = new ColorWheelControl(() -> 0xFFFFFF, c -> {});
+
 
     private void selectStyle(String id) {
         Family family = family(popup);
-        if (family == null || !family.ids.contains(id) || SkyCollection.piece(id) && !SkyCollection.allowed()) return;
+        if (family == null || !family.ids.contains(id) || SkyCollection.privateStyle(id) && !SkyCollection.allowed()) return;
         SkySettings s = FellesVisualsClient.settings();
         Kind kind = popup.kind();
         Entry next = allEntries().stream().filter(e -> e.kind() == kind && e.value().equals(id)).findFirst().orElseThrow();
@@ -284,9 +298,9 @@ final class CosmeticsLibrary {
         Entry oldSet = new Entry(Kind.SET, popup.value(), popup.name());
         boolean matching = kind == Kind.THEME_CAPE && worn(oldSet, s);
         s.wardrobeStyles.put(family.ids.getFirst(), id);
-        if (family == LOGO || family == PLAIN) {
-            s.wardrobeStyles.put("SOLID", id.equals("GALAXY_VEIL") ? id : "SOLID");
-            s.wardrobeStyles.put("FCLIENT", id.equals("GALAXY_VEIL") ? id : "FCLIENT");
+        if (family == LOGO || family == PLAIN || family == PRIVATE_LOGO || family == PRIVATE_PLAIN) {
+            s.wardrobeStyles.put("SOLID", id.equals("FCLIENT") ? "SOLID" : id);
+            s.wardrobeStyles.put("FCLIENT", id.equals("SOLID") ? "FCLIENT" : id);
         }
         if (matching) {
             if (!s.hideWings) s.selectCosmeticStyle(CosmeticCategory.WINGS, id.equals("FCLIENT") ? "SOLID" : id);
@@ -402,6 +416,7 @@ final class CosmeticsLibrary {
 
     /** Wears this entry in its slot (wings, headband, hat or cape); what is worn in the other slots stays on. */
     private static void wear(Entry e, SkySettings s) {
+        if (SkyCollection.privateStyle(e.value()) && !SkyCollection.allowed()) return;
         if (SkyCollection.piece(e.value())) {
             if (!SkyCollection.allowed()) return;
             if (e.kind() == Kind.AURA) { s.auraEnabled = true; s.collectionAura = e.value(); return; }
@@ -760,7 +775,7 @@ final class CosmeticsLibrary {
         List<Prop> out = new ArrayList<>();
         if (e.kind() == Kind.WINGS || e.kind() == Kind.HEADBAND) {
             boolean wings = e.kind() == Kind.WINGS;
-            if (!"SOLID".equals(e.value())) {
+            if (!"SOLID".equals(e.value()) && !"MIST".equals(e.value()) && !(SkyCollection.privateStyle(e.value()) && !SkyCollection.piece(e.value()))) {
                 out.add(new Prop("Aura", () -> wings ? s.wingsAura : s.bandanaAura, v -> { if (wings) s.wingsAura = v; else s.bandanaAura = v; }));
             }
         }
@@ -792,10 +807,19 @@ final class CosmeticsLibrary {
         List<Prop> rows = new ArrayList<>(props(popup, FellesVisualsClient.settings()));
         boolean hasWheel = wheel != null;
         float wheelH = hasWheel ? wheel.preferredHeight() : 0;
-        float pw = hasWheel ? wheel.preferredWidth(ui.font()) + 2 * POPUP_PAD : 170;
+        Family group = family(popup);
+        boolean logo = group == PRIVATE_LOGO || group == PRIVATE_PLAIN || group == LOGO || group == PLAIN;
+        float pw = hasWheel || logo ? SIZE_SAMPLE.preferredWidth(ui.font()) + 2 * POPUP_PAD : 170;
         float ph = 2 * POPUP_PAD + (styles != null ? PROP_H : 0) + (hasWheel ? wheelH + 6 : 0) + rows.size() * PROP_H + (pixelSlider != null ? 38 : 0);
         float px = Math.max(4, anchor.x() + anchor.w() - pw), py = anchor.y() + tileH + 4;
-        if (py + ph > viewBottom) py = Math.max(viewTop, anchor.y() - ph - 4);
+        float reserved = ph;
+        if (logo) {
+            // Reserve enough room for Nova's colour picker and switch even on a fixed-colour style.
+            if (!hasWheel) reserved += SIZE_SAMPLE.preferredHeight() + 6;
+            if ((popup.kind()==Kind.WINGS || popup.kind()==Kind.HEADBAND) && !popup.value().equals("GALAXY_VEIL"))
+                reserved += PROP_H;
+        }
+        if (py + reserved > viewBottom) py = Math.max(viewTop, anchor.y() - reserved - 4);
         Glass.gradient(ui.g(), px, py, pw, ph, 10, ui.c(0xF01E1F21), ui.c(0xF60E0F10));
         Glass.outline(ui.g(), px, py, pw, ph, 10, ui.c(0x40FFFFFF), ui.c(0x12FFFFFF));
         float ry = py + POPUP_PAD;

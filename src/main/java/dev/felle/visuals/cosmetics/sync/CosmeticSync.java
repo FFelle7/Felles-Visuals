@@ -213,14 +213,14 @@ public final class CosmeticSync {
         data.addProperty("v", VERSION);
         data.add("settings", worn);
         worn.addProperty("enableImperfection", own.enableImperfection);
-        if (own.wingsEnabled && !SkyCollection.piece(own.wingsPattern) && !own.hideWings && CosmeticCatalog.selectableWing(own.wingsPattern)
+        if (own.wingsEnabled && !SkyCollection.privateStyle(own.wingsPattern) && !own.hideWings && CosmeticCatalog.selectableWing(own.wingsPattern)
                 && !CosmeticCatalog.concealedWing(own, own.wingsPattern)) {
             worn.addProperty("wingsEnabled", true);
             worn.addProperty("wingsPattern", own.wingsPattern);
             worn.addProperty("wingsColor", own.wingsColor);
             worn.addProperty("wingsAura", own.wingsAura);
         }
-        if (own.bandanaEnabled && !SkyCollection.piece(own.bandanaPattern) && !own.hideHeadbands && CosmeticCatalog.selectableHeadband(own.bandanaPattern)
+        if (own.bandanaEnabled && !SkyCollection.privateStyle(own.bandanaPattern) && !own.hideHeadbands && CosmeticCatalog.selectableHeadband(own.bandanaPattern)
                 && !CosmeticCatalog.concealedSet(own, own.bandanaPattern)) {
             worn.addProperty("bandanaEnabled", true);
             worn.addProperty("bandanaPattern", own.bandanaPattern);
@@ -241,7 +241,7 @@ public final class CosmeticSync {
             worn.addProperty("auraGround", own.auraGround);
         }
         if (own.capeEnabled && !own.hideCapes && !CosmeticCatalog.concealedCape(own)) {
-            if (!SkyCollection.piece(own.capeTheme) && CosmeticStyle.exists(own.capeTheme) && CosmeticStyle.of(own.capeTheme).hasThemedCape()) {
+            if (!SkyCollection.privateStyle(own.capeTheme) && CosmeticStyle.exists(own.capeTheme) && CosmeticStyle.of(own.capeTheme).hasThemedCape()) {
                 worn.addProperty("capeTheme", own.capeTheme);
                 worn.addProperty("capeColor", own.capeColor);
             } else if (own.capeTheme.isEmpty() && (CosmeticCatalog.bundledCapes().contains(own.capeName)
@@ -422,9 +422,9 @@ public final class CosmeticSync {
         if (!BackGear.VANGUARD_SHIELD.name().equals(settings.shieldStyle)) settings.shieldEnabled = false;
         settings.normalize();
         // Never accept a private collection piece from a peer, including a hand-written loadout.
-        if (SkyCollection.piece(settings.wingsPattern)) settings.wingsEnabled = false;
-        if (SkyCollection.piece(settings.bandanaPattern)) settings.bandanaEnabled = false;
-        if (SkyCollection.piece(settings.capeTheme)) settings.capeEnabled = false;
+        if (SkyCollection.privateStyle(settings.wingsPattern)) settings.wingsEnabled = false;
+        if (SkyCollection.privateStyle(settings.bandanaPattern)) settings.bandanaEnabled = false;
+        if (SkyCollection.privateStyle(settings.capeTheme)) settings.capeEnabled = false;
         if (SkyCollection.piece(settings.collectionAura)) settings.auraEnabled = false;
         settings.hatPreview = "";
         JsonObject cape = data.has("cape") && data.get("cape").isJsonObject() ? data.getAsJsonObject("cape") : null;
