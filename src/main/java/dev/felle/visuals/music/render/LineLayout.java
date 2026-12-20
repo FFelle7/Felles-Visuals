@@ -21,10 +21,23 @@ final class LineLayout {
     private static final Style SCRIPT = Style.EMPTY.withFont(new FontDescription.Resource(
             Identifier.fromNamespaceAndPath("fellesvisuals", "lyrics_script")));
 
+    private static final Style INTER = Style.EMPTY.withFont(new FontDescription.Resource(
+            Identifier.fromNamespaceAndPath("fellesvisuals", "lyrics_inter")));
+
+    static Style style(LyricsFontStyle type) {
+        return switch (type) {
+            case SCRIPT, DUET -> SCRIPT;
+            case INTER -> INTER;
+            case REGULAR -> Style.EMPTY;
+            case BOLD, UPPERCASE -> Style.EMPTY.withBold(true);
+        };
+    }
+
     final LyricLine line;
     final FormattedCharSequence[] text;
     final float[] width, centerX, rowY;
     final WordReveal reveal;
+    final Phrasing phrasing;
     final float fit;
     final float maxWidth;
     final float height;
@@ -41,20 +54,19 @@ final class LineLayout {
         width = new float[count];
         centerX = new float[count];
         rowY = new float[count];
-        reveal = WordReveal.of(line);
-        Style style = switch (fontStyle) {
-            case SCRIPT -> SCRIPT;
-            case REGULAR -> Style.EMPTY;
-            case BOLD, UPPERCASE -> Style.EMPTY.withBold(true);
-        };
-        float rowSpacing = fontStyle == LyricsFontStyle.SCRIPT ? 15f : ROW_SPACING;
-        textOffsetY = fontStyle == LyricsFontStyle.SCRIPT ? -6f : -4f;
+        phrasing = new Phrasing(line);
+        reveal = phrasing.reveal;
+        Style style = style(fontStyle);
+        boolean smooth = fontStyle == LyricsFontStyle.SCRIPT || fontStyle == LyricsFontStyle.DUET || fontStyle == LyricsFontStyle.INTER;
+        float rowSpacing = smooth ? 15f : ROW_SPACING;
+        textOffsetY = smooth ? -5.5f : -4f;
         float space = font.width(FormattedCharSequence.forward(" ", style));
         float total = 0, longest = 0;
         for (int i = 0; i < count; i++) {
             String value = words.get(i).text();
             if (fontStyle == LyricsFontStyle.UPPERCASE) value = value.toUpperCase(Locale.ROOT);
-            text[i] = FormattedCharSequence.forward(value, style);
+            Style face = fontStyle == LyricsFontStyle.DUET && i < count-1 ? INTER : style;
+            text[i] = FormattedCharSequence.forward(value, face);
             width[i] = font.width(text[i]);
             total += width[i] + (i > 0 && !words.get(i).joinsPrevious() ? space : 0);
             longest = Math.max(longest, width[i]);
@@ -87,7 +99,9 @@ final class LineLayout {
         for (int i = 0; i < words.size(); i++) {
             boolean joins = words.get(i).joinsPrevious();
             float gap = rowWidth[current] > 0 && !joins ? space : 0;
-            if (rowWidth[current] > 0 && !joins && current < MAX_ROWS - 1 && rowWidth[current] + gap + width[i] > limit) {
+            float group = width[i];
+            if (!joins) for (int k = i+1; k < words.size() && words.get(k).joinsPrevious(); k++) group += width[k];
+            if (rowWidth[current] > 0 && !joins && current < MAX_ROWS - 1 && rowWidth[current] + gap + group > limit) {
                 current++;
                 gap = 0;
             }

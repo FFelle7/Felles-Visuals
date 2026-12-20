@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class LyricsGlyphRenderTypesMixin {
     @Inject(method = "createForGrayscaleTexture", at = @At("RETURN"), cancellable = true)
     private static void fellesvisuals$lyricsBlend(Identifier name, CallbackInfoReturnable<GlyphRenderTypes> cir) {
-        if (!name.getNamespace().equals("fellesvisuals") || !name.getPath().startsWith("lyrics_script/")) return;
+        if (!name.getNamespace().equals("fellesvisuals") || !(name.getPath().startsWith("lyrics_script/") || name.getPath().startsWith("lyrics_inter/"))) return;
         GlyphRenderTypes stock = cir.getReturnValue();
         cir.setReturnValue(new GlyphRenderTypes(stock.normal(), Lyrics3DRenderer.blendedLyricsType(name),
                 stock.polygonOffset(), stock.guiPipeline()));

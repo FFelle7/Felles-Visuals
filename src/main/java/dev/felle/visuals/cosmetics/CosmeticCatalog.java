@@ -6,19 +6,19 @@ import java.util.Set;
 
 /** Shared library policy, separate from stable shader ids and from files owned by the player. */
 public final class CosmeticCatalog {
-    private static final Set<String> RETIRED_CAPE_STEMS = Set.of("solar eclipse", "abyssal jellyfish", "swedish flag",
+    private static final Set<String> RETIRED_CAPE_STEMS = Set.of("gilded oath", "verdant plain", "sakura gate", "night harbour",
+            "solar eclipse", "abyssal jellyfish", "swedish flag",
             "pocket pond", "meteor dino", "wide eyed kitten", "crimson comet", "redshift",
             "lara croft", "nevermore", "pale eclipse", "runic veil", "verdant oath",
             "duskwatch", "fallen king", "dune lantern", "soul sand moon", "wisp ring");
-    private static final Set<String> RETIRED_THEMES = Set.of("PORTAL_LIQUID", "PORTAL_VORTEX", "PORTAL_RIFT", "PORTAL_STARFIELD", "BLEEDING_HEART", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
+    private static final Set<String> RETIRED_THEMES = Set.of("MOONLIT_OCEAN", "PELAGIC", "ASHEN_OATH", "PORTAL_LIQUID", "PORTAL_VORTEX", "PORTAL_RIFT", "PORTAL_STARFIELD", "BLEEDING_HEART", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
     private static final Set<String> RETIRED_HATS = Set.of("builtin:crown", "builtin:halo", "builtin:seraph_halo");
     /** Thornrose keeps only its cape. */
-    private static final Set<String> RETIRED_WINGS = Set.of("SERAPH", "THORNROSE", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
-    private static final Set<String> RETIRED_HEADBANDS = Set.of("THORNROSE", "BLEEDING_HEART", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
+    private static final Set<String> RETIRED_WINGS = Set.of("MOONLIT_OCEAN", "PELAGIC", "ASHEN_OATH", "SERAPH", "THORNROSE", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
+    private static final Set<String> RETIRED_HEADBANDS = Set.of("MOONLIT_OCEAN", "PELAGIC", "ASHEN_OATH", "THORNROSE", "BLEEDING_HEART", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
     private static final List<String> BUNDLED_CAPES = List.of("Snow Leopard.gif",
-            "Black Velvet.png", "Gilded Oath.png", "Mire Rune.png",
-            "Verdant Plain.png", "Glowberry Vine.gif", "Midnight Petal.gif",
-            "Night Harbour.gif", "Sakura Gate.gif",
+            "Black Velvet.png", "Mire Rune.png",
+            "Glowberry Vine.gif", "Midnight Petal.gif",
             "Moonlit Road.png");
     /** Official Minecraft capes, most common first. The file prefix keeps them apart from capes players add themselves. */
     private static final String MOJANG_PREFIX = "Mojang - ";
@@ -39,14 +39,12 @@ public final class CosmeticCatalog {
     private static final Set<String> IMPERFECT_SETS = Set.of();
     private static final Set<String> IMPERFECT_WINGS = Set.of("BLEEDING_HEART");
     private static final Set<String> IMPERFECT_HATS = Set.of("builtin:straw", "builtin:horns_silver", "builtin:horns_gold");
-    private static final Set<String> IMPERFECT_CAPES = Set.of("Gilded Oath.png", "Verdant Plain.png");
 
     private CosmeticCatalog() {}
 
     public static boolean imperfectSet(String style) { return style != null && IMPERFECT_SETS.contains(style); }
     public static boolean imperfectWing(String style) { return imperfectSet(style) || style != null && IMPERFECT_WINGS.contains(style); }
     public static boolean imperfectHat(String id) { return id != null && IMPERFECT_HATS.contains(id); }
-    public static boolean imperfectCapeFile(String file) { return file != null && IMPERFECT_CAPES.contains(file); }
     public static boolean mojangCapeFile(String file) { return file != null && file.startsWith(MOJANG_PREFIX); }
 
     /** Whether these settings keep a wing style out of sight. The choice stays saved, so the toggle restores it. */
@@ -55,7 +53,7 @@ public final class CosmeticCatalog {
     public static boolean concealedSet(dev.felle.visuals.SkySettings s, String style) { return !s.enableImperfection && imperfectSet(style); }
     public static boolean concealedHat(dev.felle.visuals.SkySettings s, String id) { return !s.enableImperfection && imperfectHat(id); }
     public static boolean concealedCapeFile(dev.felle.visuals.SkySettings s, String file) {
-        return s.hideMojangCapes && mojangCapeFile(file) || !s.enableImperfection && imperfectCapeFile(file);
+        return s.hideMojangCapes && mojangCapeFile(file) || retiredCapeFile(file);
     }
     /** The cape these settings have selected: a themed one, or else the image file. */
     public static boolean concealedCape(dev.felle.visuals.SkySettings s) {

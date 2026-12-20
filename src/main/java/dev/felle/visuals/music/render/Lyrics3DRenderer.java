@@ -63,6 +63,10 @@ public final class Lyrics3DRenderer {
     private Object anchorLevel, anchorDimension;
     private long lastFrameNanos;
     private double phase;
+    private final StudioLyrics studio = new StudioLyrics();
+    private LyricsReveal lastReveal;
+    private long lastSeek = Long.MIN_VALUE;
+    private float lastScale;
     private long generation = Long.MIN_VALUE;
     private Slot current;
     private LineLayout titleLayout, artistLayout;
@@ -115,7 +119,7 @@ public final class Lyrics3DRenderer {
         long now = System.nanoTime();
         float dt = lastFrameNanos == 0 ? 0 : Math.min(0.1f, (now - lastFrameNanos) / 1e9f);
         lastFrameNanos = now;
-        phase += dt * config.animationSpeed;
+        if (snapshot.playing() && !config.reduceMotion) phase += dt * config.animationSpeed;
         LyricsPresentation look = LyricsPresentation.of(config.lyricsMode);
         boolean reduced = LyricsPresentation.reducedMotion(config);
         animator.configure(config.animationStyle, config.animationSpeed, config.animationIntensity * look.motion());
@@ -132,13 +136,19 @@ public final class Lyrics3DRenderer {
             titlePlacement = null;
             stage = null;
             clearAll();
-            prepareTitleCard(snapshot, now);
+            if (config.lyricsMode != LyricsMode.STUDIO) prepareTitleCard(snapshot, now);
         }
-        if (config.lyricsMode != stageMode) {
+        if (config.lyricsMode != stageMode || config.lyricsReveal != lastReveal || snapshot.seekGeneration() != lastSeek || lastScale != config.textScale) {
+            if ((config.lyricsMode != stageMode && stageMode != null) || (lastSeek != Long.MIN_VALUE && snapshot.seekGeneration() != lastSeek))
+                titleLayout = null;
+            clearAll();
+            lastScale = config.textScale;
+            lastReveal = config.lyricsReveal;
+            lastSeek = snapshot.seekGeneration();
             stageMode = config.lyricsMode;
             resetAnchor();
         }
-        if (!snapshot.hasTrack()) return;
+        if (!show) { if (anyVisible()) clearAll(); return; }
         CameraRenderState camera = context.levelState().cameraRenderState;
         if (camera == null || camera.pos == null || camera.orientation == null || camera.projectionMatrix == null) return;
         if (level == null) return;
@@ -148,6 +158,11 @@ public final class Lyrics3DRenderer {
         long lyricTime = LyricsTimeline.lyricTime(snapshot, config.timingOffsetMs, now);
         wordByWord = config.lyricsReveal == LyricsReveal.WORD_BY_WORD;
         int active = lyrics == null ? -1 : LyricsTimeline.activeLine(lyrics, lyricTime);
+        if (config.lyricsMode == LyricsMode.STUDIO) {
+            if (active >= 0) studio.draw(context,camera,minecraft.font,config,lyrics.lines().get(active),lyricTime,snapshot.playing());
+            return;
+        }
+        if (current != null && active >= 0 && current.index == active && current.line != lyrics.lines().get(active)) clearAll();
         if (current != null && (current.index != active || current.exiting)) { retire(current); current = null; }
         if (active >= 0 && current == null) {
             current = freeSlot();
@@ -302,7 +317,7 @@ public final class Lyrics3DRenderer {
         float heightFit = frame.maxHeight / Math.max(1, layout.height);
         float room = Math.min(layout.maxWidth / Math.max(1, extent * 2), heightFit);
         // Quiet passages letter smaller; powerful ones slightly larger, never beyond the line's reserved room.
-        float energyScale = LyricsEnergy.scale(slot.energy) * (frame.reduced ? 1 : LyricsEnergy.expansion(slot.energy, slot.age));
+        float energyScale = frame.reduced ? 1 : LyricsEnergy.scale(slot.energy) * LyricsEnergy.expansion(slot.energy, slot.age);
         float fit = Math.min(Math.min(layout.fit, heightFit) * energyScale, room) * scale;
         float intensity = frame.config.animationIntensity * look.motion();
         float curve = look.curvature() * Math.min(1.5f, frame.config.animationIntensity);
@@ -322,6 +337,16 @@ public final class Lyrics3DRenderer {
                 // The whole line fades in at its start; word timing then drives each word's emphasis.
                 long revealedFor = reveal == LyricsReveal.WORD_BY_WORD ? lyricTime - layout.reveal.start(i) : lyricTime - line.startMs() - i * stagger;
                 animator.word(pose, revealedFor, i, phase, sung, line.wordTimed());
+                if (reveal == LyricsReveal.HIGHLIGHT) {
+                    float focus = layout.phrasing.emphasis(i,lyricTime);
+                    float arrive = LyricsAnimator.easeOutCubic(Math.clamp((lyricTime - line.startMs()) / 155f, 0, 1));
+                    pose.alpha = arrive * (lyricTime < layout.reveal.start(i) ? .65f : .91f + .09f*focus);
+                    pose.highlight = focus;
+                    pose.scale = 1 + .046f*focus*intensity;
+                    pose.y = ((1-arrive)*1.6f - focus*.95f)*intensity;
+                    pose.z = focus*1.14f*intensity;
+                    pose.glow = focus;
+                }
                 if (reveal == LyricsReveal.WORD_BY_WORD) {
                     // Each new word grows into its place in the row.
                     float grown = LyricsAnimator.easeOutCubic(Math.clamp(revealedFor / WORD_GROW_MS, 0f, 1f));
@@ -382,14 +407,14 @@ public final class Lyrics3DRenderer {
         // A soft drop shadow keeps letters legible against bright sky without a heavy bloom. Layers are
         // separated physically so distance sorting keeps the core in front from every angle.
         submitLayer(frame, layout, i, x + 0.55f, y + 0.6f, -0.6f, argb(alpha * 0.45f, SHADOW));
-        int lavender = mix(LAVENDER, config.accentRgb(), 0.3f);
-        if (config.glow && glow > 0.01f) {
+        int lavender = mix(LAVENDER, config.accentRgb(), 0.78f);
+        if (config.glow && alpha * glow * frame.look.glow() > .55f) {
             // A faint lavender halo only around the brightest (sung) words.
             int halo = argb(alpha * glow * frame.look.glow() * 0.18f, lavender);
             for (int k = 0; k < HALO_OFFSETS.length; k += 2)
                 submitLayer(frame, layout, i, x + HALO_OFFSETS[k], y + HALO_OFFSETS[k + 1], -0.3f, halo);
         }
-        int color = argb(alpha, mix(config.textRgb(), lavender, 0.08f + 0.5f * Math.clamp(highlight, 0f, 1f)));
+        int color = argb(alpha, mix(config.textRgb(), config.accentRgb(), .96f * highlight));
         submitLayer(frame, layout, i, x, y, 0.5f, color);
     }
 

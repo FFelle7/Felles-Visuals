@@ -30,7 +30,9 @@ public final class MusicVisualizerConfig {
             new ColorTheme("Sunset", 0xFFE9D6, 0xFF8A5B),
             new ColorTheme("Mint", 0xF0FFF7, 0x5CF2A6),
             new ColorTheme("Gold", 0xFFF6DD, 0xFFC94D),
-            new ColorTheme("Mono", 0xFFFFFF, 0xB8C4D6));
+            new ColorTheme("Mono", 0xFFFFFF, 0xB8C4D6),
+            new ColorTheme("Orchid", 0xFFF9FF, 0xDEABFF),
+            new ColorTheme("Ice", 0xF5FAFF, 0x88CBFF));
 
     public boolean enabled = false;
     public MusicSourcePreference source = MusicSourcePreference.AUTOMATIC;
@@ -70,8 +72,17 @@ public final class MusicVisualizerConfig {
     /** Static words that only fade. */
     public boolean reduceMotion = false;
 
-    public int textRgb() { return parseColor(textColor, 0xFFFFFF); }
-    public int accentRgb() { return parseColor(accentColor, 0x70D8DC); }
+    // These are also read in the inner word loop. Reparse only on an edit.
+    private transient String lastText, lastAccent;
+    private transient int paper = 0xFFFFFF, ink = 0x70D8DC;
+    public int textRgb() {
+        if (lastText != textColor) { lastText = textColor; paper = parseColor(lastText, 0xFFFFFF); }
+        return paper;
+    }
+    public int accentRgb() {
+        if (lastAccent != accentColor) { lastAccent = accentColor; ink = parseColor(lastAccent, 0x70D8DC); }
+        return ink;
+    }
 
     public String themeLabel() {
         for (ColorTheme theme : THEMES) if (theme.text == textRgb() && theme.accent == accentRgb()) return theme.label;
@@ -107,6 +118,18 @@ public final class MusicVisualizerConfig {
         MusicVisualizerConfig copy = new MusicVisualizerConfig();
         copy.copyFrom(this);
         return copy;
+    }
+
+    /** One action sets up recording without changing music source, colour or sync. */
+    public void studio() {
+        worldLyrics = showLyrics = true;
+        lyricsMode = LyricsMode.STUDIO;
+        lyricsReveal = LyricsReveal.HIGHLIGHT;
+        fontStyle = LyricsFontStyle.DUET;
+        animationStyle = LyricsAnimationStyle.KINETIC;
+        hudAutoHide = true;
+        opacity = textScale = animationSpeed = animationIntensity = 1f;
+        verticalPosition = .22f;
     }
 
     public void copyFrom(MusicVisualizerConfig other) {

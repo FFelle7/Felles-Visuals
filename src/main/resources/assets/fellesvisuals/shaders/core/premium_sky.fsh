@@ -2608,44 +2608,81 @@ vec4 nebulaSky(vec3 rd, float footprint, float time) {
 }
 
 #ifdef SKY_ART
-// The north view uses the original 68-degree lens. The remaining dome is covered with
+// The north view uses the original 68-degree lens. The remaining sphere is covered with
 // overlapping charts cut from quiet cloud banks, avoiding a second sun and a pole seam.
 // A manual angular footprint keeps mip selection continuous across chart boundaries.
 vec3 artSample(vec2 uv, float pixelWidth) {
     return textureLod(SkyArtwork,uv*vec2(1.0,1530.0/816.0),max(0.0,log2(max(pixelWidth,1.0))-0.32)).rgb;
 }
 
+// A belt of oblique projections looks across the original nebula banks.
+// Angular coordinates stay continuous across y=0, with no plane intersection,
+// reflected planets or horizon strip. Clamp the source to clean areas on
+// either side of the focal disc. The cap is one chart across the south pole.
+vec3 cloudPanel(vec3 rd, vec2 axis, vec2 wind, float footprint, float tier) {
+    float along=dot(rd.xz,axis);
+    float side=dot(rd.xz,vec2(-axis.y,axis.x));
+    vec2 tilt=mix(vec2(.990216,.139543),vec2(.696707,.717356),tier);
+    float facing=along*tilt.x-rd.y*tilt.y;
+    vec2 q=vec2(side,rd.y*tilt.x+along*tilt.y)*2.0/(1.0+facing);
+    float reverse=axis.x-axis.y;
+    float hand=reverse*(1.0-2.0*tier);
+    // Art on the right is narrower. Turn its wisps onto a diagonal.
+    float right=step(0.0,hand);
+    float angle=axis.x*.48+axis.y*.15+tier*.46;
+    q=swirl(q,angle);
+    vec2 origin=mix(vec2(.194,.226),vec2(.862,.193),right);
+    vec2 scale=mix(vec2(.218,.408),vec2(.158,.33),right);
+    q+=wind*.039;
+    q.x+=.048*sin(5.1*q.y+reverse+q.x*2.7);
+    // Compress only the outer overlap, where the adjacent panel takes over.
+    vec2 local=q*scale;
+    vec2 reach=mix(vec2(.180,.205),vec2(.127,.174),right);
+    vec2 k=local/reach;
+    local*=inversesqrt(sqrt(1.0+k*k*k*k));
+    vec2 uv=origin+local*vec2(hand,-1.0);
+    return artSample(uv,footprint*mix(615.0,445.0,right));
+}
+vec3 skyBelt(vec3 rd, vec2 wind, float footprint, float tier) {
+    vec2 d=abs(rd.xz);
+    float join=smoothstep(-.145,.145,d.x-d.y);
+    vec3 col=vec3(0);
+    if (join<1.0) col=cloudPanel(rd,vec2(0,sign(rd.z)),wind,footprint,tier);
+    if (join>0.0) col=mix(col,cloudPanel(rd,vec2(sign(rd.x),0),wind,footprint,tier),join);
+    return col;
+}
+vec3 deepCanvas(vec3 rd, vec2 wind, float footprint) {
+    float deep=-rd.y;
+    float tier=smoothstep(.34,.58,deep+.063*wind.x);
+    float pole=smoothstep(.825,.944,deep);
+    vec3 col=vec3(0);
+    if (tier<1.) col=skyBelt(rd,wind,footprint,0.0);
+    if (tier>0. && pole<1.) col=mix(col,skyBelt(rd,wind,footprint,1.0),tier);
+    if (pole>0.) {
+        vec2 p=swirl(rd.xz,1.75)+wind*.029;
+        vec2 uv=vec2(.202,.225)+p*vec2(.312,.35);
+        col=mix(col,artSample(uv,footprint*815.0),pole);
+    }
+    return col*(.98-.095*smoothstep(.12,1.0,deep));
+}
+
 vec3 outerDome(vec3 rd, vec2 wind, float footprint) {
-    // Side charts and a south chart. None cross the focal region in the middle of the canvas.
-    float back=smoothstep(-0.19,0.22,rd.z-0.85*abs(rd.x));
-    // Let the zenith chart descend over the north edge. Its UVs remain continuous
-    // through x=0, including the narrow area above the original composition.
-    float cap=smoothstep(.43,.78,rd.y+.42*max(-rd.z-abs(rd.x)*.9,0.0));
-    vec3 sky=vec3(0.0);
-    if (cap<1.0) {
-        float e=max(rd.y,0.0);
-        if (back<1.0) {
-            vec2 q=vec2(rd.z,e)/(1.0+abs(rd.x));
-            vec2 offset=wind*vec2(.044,.054)*smoothstep(0.0,.35,e);
-            vec2 east=vec2(.216+.225*q.x,.486-.81*q.y)+offset;
-            vec2 west=vec2(.188-.204*q.x,.488-.92*q.y)+offset;
-            float join=smoothstep(-.30,.30,rd.x);
-            if (join<1.0) sky=artSample(west,footprint*560.0);
-            if (join>0.0) sky=mix(sky,artSample(east,footprint*560.0),join);
-        }
-        if (back>0.0) {
-            vec2 q=vec2(rd.x,e)/(1.0+max(rd.z,0.0));
-            vec2 uv=vec2(.883+.160*q.x,.493-.75*q.y)+wind*.032;
-            vec3 far=artSample(uv,footprint*530.0);
-            sky=mix(sky,far,back);
-        }
+    // At the horizon use exactly the same directional belt on both sides.
+    // The upper belt has its own orientation. Near zenith a single bounded
+    // tangent patch takes over before a lateral projection can run off-canvas.
+    float cap=smoothstep(.83,.946,rd.y);
+    float band=smoothstep(.16,.51,rd.y+wind.x*.052);
+    vec3 col=vec3(0);
+    if (band<1.) col=skyBelt(rd,wind,footprint,0.0);
+    if (band>0. && cap<1.) {
+        vec2 p=swirl(rd.xz,1.96);
+        col=mix(col,skyBelt(vec3(p.x,-rd.y,p.y),wind,footprint,1.),band);
     }
-    if (cap>0.0) {
-        vec2 uv=vec2(.198,.179)+swirl(rd.xz,-.8)*vec2(.185,.17)+wind*.031;
-        vec3 zenith=artSample(uv,footprint*545.0);
-        sky=mix(sky,zenith*(1.0-.27*smoothstep(.70,1.0,rd.y)),cap);
+    if (cap>0.) {
+        vec2 uv=vec2(.188,.192)+swirl(rd.xz,-.8)*vec2(.293,.292)+wind*.024;
+        col=mix(col,artSample(uv,footprint*762.0),cap);
     }
-    return sky;
+    return col;
 }
 
 vec3 artTint(vec3 rgb, int mode, int style) {
@@ -2700,7 +2737,7 @@ vec3 artEclipse(vec3 base, vec3 beyond, vec2 p, float pixel, bool bakedRing, flo
 // Stereographic projection has no seams inside either hemisphere.
 vec3 artGlints(vec3 rd, float footprint, float time) {
     if (Stars.x<=0.0 || Stars.y<=0.0 || Screen.w<.5) return vec3(0.0);
-    vec2 pos=skyChart(rd)*19.0;
+    vec2 pos=skyChart(vec3(rd.x,abs(rd.y),rd.z))*19.0;
     vec3 p=fract(floor(pos).xyx*vec3(.1031,.1030,.0973));
     p+=dot(p,p.yzx+33.33);
     vec3 rnd=fract((p.xxy+p.yzz)*p.zyx);
@@ -2716,18 +2753,9 @@ vec3 artSky(int style, vec3 rd, float footprint, float aa, float time, vec3 moon
     int mode=int(PaletteCloud.w+.5);
     bool fire=style==18;
     bool spin=mode==4 || (fire && paletteFlag(4));
-    vec3 fog=style==4 ? FogColor.rgb : PaletteHorizon.rgb;
-// A second, offset hemisphere uses the same resident canvas. Keep the true
-    // view direction outside this function for weather, world fog and occlusion.
-    float hemisphere=1.0;
-    if (rd.y < 0.0) {
-        rd.y=-rd.y;
-        rd.xz=vec2(-rd.z,rd.x);
-        hemisphere=1.0-.12*smoothstep(0.0,.38,rd.y);
-        moonVisible=0.0;
-    }
-    vec3 depth=fog; // the two hemispheres meet at exactly the same horizon colour
-    vec2 chart=skyChart(rd);
+    // Preserve the actual ray for lighting and weather. Only the wind field
+    // uses two stereographic charts, joined at their common equator.
+    vec2 chart=skyChart(vec3(rd.x,abs(rd.y),rd.z));
     vec2 wind=drift(chart*.24+vec2(time*.0041,-time*.0016));
     vec2 plane=rd.xy/max(-rd.z,.28);
     vec2 uv=vec2(.5,.51)+plane*vec2(1.0/2.40,-1.0/1.35);
@@ -2737,10 +2765,15 @@ vec3 artSky(int style, vec3 rd, float footprint, float aa, float time, vec3 moon
     vec2 focus=vec2(PaletteCore.w,PaletteGlow.w);
     vec2 p=(uv-focus)*vec2(1.0,.5625)/PaletteAccent.w;
     float r=length(p);
+    float focusWeight=(1.0-smoothstep(1.0,1.68,r))*(1.0-blend);
+    float height=mix(.17+.046*wind.x+.023*sin(6.0*rd.x+3.0*rd.z),.067,focusWeight);
+    float below=1.0-smoothstep(.009,height,rd.y);
+    vec3 continuation=vec3(0.0);
+    if (below>0.0) continuation=deepCanvas(rd,wind,footprint);
     vec3 around=vec3(0.0);
-    if (blend>0.0 || (mode==2 && !paletteFlag(2))) around=outerDome(rd,wind,footprint);
+    if (below<1.0 && (blend>0.0 || (mode==2 && !paletteFlag(2)))) around=outerDome(rd,wind,footprint);
     vec3 rgb=around;
-    if (blend<1.0) {
+    if (below<1.0 && blend<1.0) {
         vec2 at=uv;
         float mask=smoothstep(.95,2.4,r);
         // Gas drifts gently. A planet's limb, stars near the disc and the accretion plane stay rigid.
@@ -2771,17 +2804,26 @@ vec3 artSky(int style, vec3 rd, float footprint, float aa, float time, vec3 moon
         }
         rgb=mix(rgb,around,blend);
     }
-    rgb=artTint(rgb,mode,style);
-    // Soft, moving foreground mist. The central veil bridges any part of a low orbit
-    // hidden in the source. It disappears before reaching the planet's equator.
-    float near=exp(-square((uv.x-.5)*18.0))*(1.0-blend);
-    float veil=(mode==3 ? .134 : .119)*near;
-    float haze=1.0-smoothstep(.0,.082+veil+wind.x*.032,rd.y);
+    // Complete the ringed planet's shadow where the reference dissolves
+    // into the old horizon. The neighbouring gas remains visible behind it.
+    if (focusWeight>0.0 && below>0.0 && (mode==2 || (style==19 && mode!=3))) {
+        float limb=1.0-smoothstep(.969,1.018,r);
+        float rim=exp(-abs(r-.987)*35.0);
+        vec3 shadow=PaletteGlow.rgb*(.034+.079*r*r);
+        if (style==19 && r<1.04) {
+            // Recover striped cloud detail from the sunlit latitude, drifting
+            // along the tilted orbit into shadow instead of a flat black cap.
+            vec2 lat=vec2(p.x*.62-.15,-.20-.38*(p.y-.56)-.13*p.x);
+            vec3 bands=artSample(focus+lat*PaletteAccent.w*vec2(1.,1.777778),footprint*955.);
+            shadow=mix(bands*.56,bands*.19,smoothstep(.42,.98,p.y+.26*p.x))+PaletteGlow.rgb*.06;
+        }
+        continuation=mix(continuation,shadow,limb)+PaletteGlow.rgb*rim*.31;
+    }
+    rgb=artTint(mix(rgb,continuation,below),mode,style);
     float pulse=textureLod(SkyNoise,chart*.42+vec2(-time*.003,.13),0.0).a-.5;
-    rgb=mix(rgb*(1.0+.075*pulse),depth*(1.0+.045*wind.y*smoothstep(.0,.11,rd.y)),haze);
-    vec3 light=unpaint(rgb * hemisphere);
+    vec3 light=unpaint(rgb*(1.0+.065*pulse));
     float clear=smoothstep(.02,.17,rd.y);
-    float visible=mix(smoothstep(1.05,1.6,r),1.0,blend)*clear;
+    float visible=mix(smoothstep(1.05,1.6,r),1.0,max(blend,below));
     if (fire) {
         float bolt=distantBolt(rd,-.67,.37,.31,footprint,time)+distantBolt(rd,.65,.31,.77,footprint,time)
                    +distantBolt(rd,-2.4,.30,.12,footprint,time);
@@ -2838,8 +2880,12 @@ void main() {
         && PaletteCloud.w < .5
 #endif
     ) {
-        rd.y = -rd.y;
-        rd.xz = swirl(rd.xz, 1.15 * rd.y * rd.y);
+        // Telescope the procedural dome smoothly through the equator. The
+        // small rounded transition avoids a hard mirrored crease at zero.
+        float y = -rd.y;
+        rd.y = y * smoothstep(0.0,.085,y);
+        rd.xz = swirl(rd.xz, y * (.64 + .86*y));
+        rd = normalize(rd);
     }
 #endif
     gRdDx=dFdx(rd);

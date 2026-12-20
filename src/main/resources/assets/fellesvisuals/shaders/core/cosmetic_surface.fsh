@@ -2474,7 +2474,7 @@ float boxDistance(vec2 p, vec2 b) {
 Mat fclientCape(vec2 uv, vec3 tint, float t) {
     vec3 hue = emissiveTint(tint);
     vec2 p = vec2(uv.x * 10.0, uv.y * 16.0);
-    vec3 base = mix(vec3(0.030, 0.034, 0.080), vec3(0.085, 0.045, 0.150), smoothstep(0.0, 1.0, uv.y));
+    vec3 base = mix(vec3(0.014), vec3(0.076), smoothstep(0.0, 1.0, uv.y));
     base = mix(base, base + hue * 0.035, 0.6);
     // Diagonal streaks of light, drifting slowly downwards, as on the logo's background.
     float diagonal = p.x * 0.55 + p.y;

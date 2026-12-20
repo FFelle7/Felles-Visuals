@@ -161,11 +161,13 @@ public final class SkySettings {
     /** The themed cape last chosen (kept while a custom cape is worn) and its colour for recolourable themes. */
     public String capeThemeChoice = "FIRE";
     public int capeColor = dev.felle.visuals.cosmetics.CosmeticStyle.FIRE.signatureColor();
-    /** One colour per slot and style; legacy scalar fields remain the currently worn colours. */
+    /** Selected colourways for wardrobe families. The actual pieces keep their stable names. */
+    public java.util.Map<String, String> wardrobeStyles = new java.util.LinkedHashMap<>();
+    /** One colour per slot and style. Scalar fields hold the worn colours. */
     public java.util.Map<String, Integer> cosmeticColors = new java.util.LinkedHashMap<>();
     /** Which built-in default colours this file was saved with; older files are moved to the current ones once. */
     public int cosmeticDefaultsVersion = COSMETIC_DEFAULTS;
-    private static final int COSMETIC_DEFAULTS = 1;
+    private static final int COSMETIC_DEFAULTS = 2;
 
     public int cosmeticColor(CosmeticCategory category, String cosmetic) {
         Integer chosen = cosmeticColors == null ? null : cosmeticColors.get(category.name() + ":" + cosmetic);
@@ -189,6 +191,14 @@ public final class SkySettings {
             case HEADBAND -> 0xFFFFFF;
             default -> 0;
         };
+    }
+
+    private void upgradeTint(String id, int previous) {
+        if (!dev.felle.visuals.cosmetics.CosmeticStyle.exists(id)) return;
+        int next = dev.felle.visuals.cosmetics.CosmeticStyle.of(id).signatureColor();
+        for (CosmeticCategory slot : java.util.List.of(CosmeticCategory.WINGS, CosmeticCategory.HEADBAND, CosmeticCategory.CAPE)) {
+            if (cosmeticColor(slot, id) == previous) setCosmeticColor(slot, id, next);
+        }
     }
 
     /** A set wears one colour: its wings, headband and cape all take it. */
@@ -304,16 +314,29 @@ public final class SkySettings {
         arenaReflectionStrength = bound(arenaReflectionStrength, 0f, 1f, 1f);
         if (arenaStyle == null) arenaStyle = dev.felle.visuals.pvp.ArenaStyle.DARK_WATER;
         if (style == null || !style.selectable()) style = SkyStyle.AZURE;
+        if (wardrobeStyles == null) wardrobeStyles = new java.util.LinkedHashMap<>();
+        if (collectionAura == null) collectionAura = "";
+        if ("ASHEN_OATH".equals(collectionAura) || "PELAGIC".equals(collectionAura)) {
+            collectionAura = "";
+            auraEnabled = false;
+        }
+        if (dev.felle.visuals.cosmetics.CosmeticCatalog.retiredHeadband(bandanaPattern)) { bandanaEnabled = false; bandanaPattern = "SOLID"; }
         if (dev.felle.visuals.cosmetics.CosmeticCatalog.retiredWing(wingsPattern)) { wingsEnabled = false; wingsPattern = "SOLID"; }
         if (!dev.felle.visuals.cosmetics.FounderEffects.special(wingsPattern) && !dev.felle.visuals.cosmetics.CosmeticStyle.exists(wingsPattern)) wingsPattern = "SOLID";
         if (!dev.felle.visuals.cosmetics.FounderEffects.FOUNDER.equals(bandanaPattern) && !validBodyStyle(bandanaPattern)) bandanaPattern = "SOLID";
-        if (dev.felle.visuals.cosmetics.CosmeticCatalog.retiredHeadband(bandanaPattern)) { bandanaEnabled = false; bandanaPattern = "SOLID"; }
         wingsColor &= 0xFFFFFF; bandanaColor &= 0xFFFFFF;
         if (dev.felle.visuals.cosmetics.CosmeticCatalog.retiredCapeTheme(capeTheme)) { capeEnabled = false; capeTheme = ""; }
         if (!validCapeTheme(capeTheme)) capeTheme = "";
         if (capeThemeChoice == null || capeThemeChoice.isEmpty() || !validCapeTheme(capeThemeChoice)) capeThemeChoice = "FIRE";
         capeColor &= 0xFFFFFF;
-        if (cosmeticDefaultsVersion < COSMETIC_DEFAULTS) adoptSignatureColors();
+        if (cosmeticDefaultsVersion < 1) adoptSignatureColors();
+        if (cosmeticDefaultsVersion < 2) {
+            // Migrate only the former factory colours. Leave player tints alone.
+            upgradeTint("FCLIENT", 0xA884FF);
+            upgradeTint("MIST", 0xA7B6DC);
+            upgradeTint("RUNE", 0xC2F447);
+            upgradeTint("SAKURA_BLOOM", 0xFF86AB);
+        }
         cosmeticDefaultsVersion = COSMETIC_DEFAULTS;
         normalizeCosmeticColors();
         if (capeName == null || capeName.contains("/") || capeName.contains("\\") || capeName.contains("..")) capeName = "";
@@ -644,6 +667,13 @@ public final class SkySettings {
             // A file without the marker was saved with the old default colours.
             result.cosmeticDefaultsVersion = 0;
             read(json, "cosmeticDefaultsVersion", value -> result.cosmeticDefaultsVersion = value.getAsInt());
+            read(json, "wardrobeStyles", value -> {
+                for (var entry : value.getAsJsonObject().entrySet()) {
+                    if (entry.getKey().length() > 64 || result.wardrobeStyles.size() >= 64) break;
+                    if (entry.getValue().isJsonPrimitive() && entry.getValue().getAsString().length() <= 48)
+                        result.wardrobeStyles.put(entry.getKey(), entry.getValue().getAsString());
+                }
+            });
             read(json, "cosmeticColors", value -> {
                 if (!value.isJsonObject()) throw new IllegalArgumentException("Expected cosmetic colours");
                 value.getAsJsonObject().entrySet().forEach(entry -> {

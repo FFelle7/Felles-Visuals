@@ -19,6 +19,7 @@ import dev.felle.visuals.portal.PortalSettings;
 import dev.felle.visuals.portal.Portals;
 import dev.felle.visuals.killlab.DeathMotion;
 import dev.felle.visuals.ui.control.ColorWheelControl;
+import dev.felle.visuals.ui.control.CycleControl;
 import dev.felle.visuals.ui.control.GlassControl;
 import dev.felle.visuals.ui.control.ToggleControl;
 import dev.felle.visuals.ui.control.SliderControl;
@@ -192,6 +193,8 @@ final class CosmeticsLibrary {
             if (e.category() != null && e.category().hidden(s)) continue;
             if (e.gear() && gear(e).privatePiece() != owner) continue;
             if (SkyCollection.piece(e.value()) ? !owner : concealed(e, s)) continue;
+            Family family = family(e);
+            if (family != null && !family.choice(e.kind(), s, match).equals(e.value())) continue;
             if (e.kind() == Kind.SET && e.value().equals(match)) visible.add(0, e);
             else visible.add(e);
         }
@@ -210,6 +213,92 @@ final class CosmeticsLibrary {
         };
     }
 
+    // Store normal style IDs on every slot. Older loadouts, sync and sky matching
+    // continue to resolve the exact artwork and aura they were saved with.
+    private record Family(String name, List<String> ids, List<String> labels) {
+        String label(String id) { return labels.get(ids.indexOf(id)); }
+        String choice(Kind kind, SkySettings s, String match) {
+            String slot = switch (kind) {
+                case WINGS -> s.wingsEnabled ? s.wingsPattern : "";
+                case HEADBAND -> s.bandanaEnabled ? s.bandanaPattern : "";
+                case AURA -> s.auraEnabled ? s.collectionAura : "";
+                case THEME_CAPE -> s.capeEnabled ? s.capeTheme : "";
+                default -> "";
+            };
+            if (slot != null && ids.contains(slot)) return slot;
+            if (kind == Kind.SET) {
+                if (s.capeEnabled && ids.contains(s.capeTheme)) return s.capeTheme;
+                if (s.wingsEnabled && ids.contains(s.wingsPattern)) return s.wingsPattern;
+                if (s.bandanaEnabled && ids.contains(s.bandanaPattern)) return s.bandanaPattern;
+            }
+            String saved = s.wardrobeStyles.get(ids.getFirst());
+            if (saved != null && ids.contains(saved)) return saved;
+            return ids.contains(match) ? match : ids.getFirst();
+        }
+    }
+
+    private static final Family LOGO = new Family("FClient", List.of("FCLIENT", "GALAXY_VEIL"), List.of("Classic", "Galaxy Nova"));
+    private static final Family PLAIN = new Family("FClient", List.of("SOLID", "GALAXY_VEIL"), List.of("Classic", "Galaxy Nova"));
+    private static final Family RINGS = new Family("Ringed World", List.of("VERDANT_COURT", "CINDERFALL", "SEAFOAM", "IMPERIAL"),
+            List.of("Emerald", "Ember", "Turquoise", "Gold"));
+    private static final Family HOLE = new Family("Singularity", List.of("EVENT_HORIZON", "PARALLAX", "RED_SHIFT"),
+            List.of("Solar", "Nebula", "Crimson"));
+    private static final Family FIRESTORM = new Family("Inferno", List.of("SUNDER", "HELLCROWN"), List.of("Firestorm", "Brimstone"));
+
+    private static Family family(Entry e) {
+        return switch (e.value()) {
+            case "FCLIENT", "GALAXY_VEIL", "SOLID" -> !CosmeticStyle.exists("GALAXY_VEIL") ? null
+                    : e.kind() == Kind.WINGS || e.kind() == Kind.HEADBAND ? PLAIN : LOGO;
+            case "VERDANT_COURT", "CINDERFALL", "SEAFOAM", "IMPERIAL" -> RINGS;
+            case "EVENT_HORIZON", "PARALLAX", "RED_SHIFT" -> HOLE;
+            case "SUNDER", "HELLCROWN" -> FIRESTORM;
+            default -> null;
+        };
+    }
+
+    private static boolean styleMatches(Entry e, String filter) {
+        Family family = family(e);
+        if (family == null) return false;
+        if (family.name.toLowerCase(Locale.ROOT).contains(filter)) return true;
+        for (String id : family.ids) {
+            if (family.label(id).toLowerCase(Locale.ROOT).contains(filter)
+                    || CosmeticStyle.label(CosmeticStyle.of(id)).toLowerCase(Locale.ROOT).contains(filter)
+                    || SkyCollection.piece(id) && SkyCollection.hint(id).toLowerCase(Locale.ROOT).contains(filter)) return true;
+        }
+        return false;
+    }
+
+    private static String cloth(Entry e) {
+        return e.kind() == Kind.SET && "FCLIENT".equals(e.value()) ? "SOLID" : e.value();
+    }
+
+    private CycleControl<String> styles;
+
+    private void selectStyle(String id) {
+        Family family = family(popup);
+        if (family == null || !family.ids.contains(id) || SkyCollection.piece(id) && !SkyCollection.allowed()) return;
+        SkySettings s = FellesVisualsClient.settings();
+        Kind kind = popup.kind();
+        Entry next = allEntries().stream().filter(e -> e.kind() == kind && e.value().equals(id)).findFirst().orElseThrow();
+        // Choosing a cape while wearing the complete outfit switches its matching cloth too.
+        Entry oldSet = new Entry(Kind.SET, popup.value(), popup.name());
+        boolean matching = kind == Kind.THEME_CAPE && worn(oldSet, s);
+        s.wardrobeStyles.put(family.ids.getFirst(), id);
+        if (family == LOGO || family == PLAIN) {
+            s.wardrobeStyles.put("SOLID", id.equals("GALAXY_VEIL") ? id : "SOLID");
+            s.wardrobeStyles.put("FCLIENT", id.equals("GALAXY_VEIL") ? id : "FCLIENT");
+        }
+        if (matching) {
+            if (!s.hideWings) s.selectCosmeticStyle(CosmeticCategory.WINGS, id.equals("FCLIENT") ? "SOLID" : id);
+            if (!s.hideHeadbands) s.selectCosmeticStyle(CosmeticCategory.HEADBAND, id.equals("FCLIENT") ? "SOLID" : id);
+            if (!s.hideAuras && SkyCollection.piece(id)) s.collectionAura = id;
+        }
+        wear(next, s);
+        popup = next;
+        wheel = next.colourable() ? new ColorWheelControl(colour(next, s), setColour(next, s)) : null;
+        toggles.clear();
+        FellesVisualsClient.saveSettings();
+    }
     private static List<Entry> cachedEntries;
     private static long cachedEntriesAt;
 
@@ -233,6 +322,7 @@ final class CosmeticsLibrary {
         out.add(new Entry(Kind.WINGS, prism, "Prism • Animated Wings"));
         out.add(new Entry(Kind.AURA, prism, "Prism • Eclipse Aura"));
         // A set is one look across wings, headband and cape.
+        if (CosmeticStyle.exists("GALAXY_VEIL")) out.add(new Entry(Kind.SET, "FCLIENT", "FClient"));
         for (CosmeticStyle style : CosmeticStyle.values())
             if (style != CosmeticStyle.SOLID && CosmeticCatalog.selectableHeadband(style.name()) && CosmeticCatalog.selectableWing(style.name()))
                 out.add(new Entry(Kind.SET, style.name(), CosmeticStyle.label(style)));
@@ -289,8 +379,8 @@ final class CosmeticsLibrary {
         }
         return switch (e.kind()) {
             case SET -> (!SkyCollection.piece(e.value()) || s.hideAuras || s.auraEnabled && e.value().equals(s.collectionAura))
-                    && (s.hideWings || s.wingsEnabled && e.value().equals(s.wingsPattern))
-                    && (s.hideHeadbands || s.bandanaEnabled && e.value().equals(s.bandanaPattern))
+                    && (s.hideWings || s.wingsEnabled && cloth(e).equals(s.wingsPattern))
+                    && (s.hideHeadbands || s.bandanaEnabled && cloth(e).equals(s.bandanaPattern))
                     && (s.hideCapes || s.capeEnabled && (CosmeticCatalog.setCapeFile(e.value()) != null
                         ? s.capeTheme.isEmpty() && CosmeticCatalog.setCapeFile(e.value()).equals(s.capeName)
                         : e.value().equals(s.capeTheme)))
@@ -331,8 +421,8 @@ final class CosmeticsLibrary {
                 if (SkyCollection.piece(e.value()) && !s.hideAuras) { s.auraEnabled = true; s.collectionAura = e.value(); }
                 s.shieldEnabled = s.weaponEnabled = false;
                 if (Hats.settings().enabled) { Hats.settings().enabled = false; Hats.save(); }
-                if (!s.hideWings) { s.wingsEnabled = true; s.selectCosmeticStyle(CosmeticCategory.WINGS, e.value()); }
-                if (!s.hideHeadbands) { s.bandanaEnabled = true; s.selectCosmeticStyle(CosmeticCategory.HEADBAND, e.value()); }
+                if (!s.hideWings) { s.wingsEnabled = true; s.selectCosmeticStyle(CosmeticCategory.WINGS, cloth(e)); }
+                if (!s.hideHeadbands) { s.bandanaEnabled = true; s.selectCosmeticStyle(CosmeticCategory.HEADBAND, cloth(e)); }
                 if (!s.hideCapes) {
                     s.wearOnBack(CosmeticCategory.CAPE);
                     String image = CosmeticCatalog.setCapeFile(e.value());
@@ -340,8 +430,8 @@ final class CosmeticsLibrary {
                     else s.selectCosmeticStyle(CosmeticCategory.CAPE, e.value());
                 }
             }
-            case WINGS -> { s.wingsEnabled = true; s.selectCosmeticStyle(CosmeticCategory.WINGS, e.value()); }
-            case HEADBAND -> { s.bandanaEnabled = true; s.selectCosmeticStyle(CosmeticCategory.HEADBAND, e.value()); }
+            case WINGS -> { s.wingsEnabled = true; s.selectCosmeticStyle(CosmeticCategory.WINGS, cloth(e)); }
+            case HEADBAND -> { s.bandanaEnabled = true; s.selectCosmeticStyle(CosmeticCategory.HEADBAND, cloth(e)); }
             case HAT -> {
                 Hats.settings().enabled = true;
                 Hats.settings().selected = e.value();
@@ -389,8 +479,8 @@ final class CosmeticsLibrary {
             wear(e, loadout);
             return loadout;
         }
-        loadout.wingsColor = s.cosmeticColor(CosmeticCategory.WINGS, e.value());
-        loadout.bandanaColor = s.cosmeticColor(CosmeticCategory.HEADBAND, e.value());
+        loadout.wingsColor = s.cosmeticColor(CosmeticCategory.WINGS, cloth(e));
+        loadout.bandanaColor = s.cosmeticColor(CosmeticCategory.HEADBAND, cloth(e));
         loadout.capeColor = s.cosmeticColor(CosmeticCategory.CAPE, e.value());
         loadout.wingsAura = s.wingsAura;
         loadout.bandanaAura = s.bandanaAura;
@@ -402,9 +492,9 @@ final class CosmeticsLibrary {
             else loadout.weaponStyle = e.value();
         }
         loadout.wingsEnabled = e.kind() == Kind.WINGS || set && !s.hideWings;
-        if (e.kind() == Kind.WINGS || set) loadout.wingsPattern = e.value();
+        if (e.kind() == Kind.WINGS || set) loadout.wingsPattern = cloth(e);
         loadout.bandanaEnabled = e.kind() == Kind.HEADBAND || set && !s.hideHeadbands;
-        if (e.kind() == Kind.HEADBAND || set) loadout.bandanaPattern = e.value();
+        if (e.kind() == Kind.HEADBAND || set) loadout.bandanaPattern = cloth(e);
         loadout.hatPreview = e.kind() == Kind.HAT ? e.value() : "";
         boolean celestial = SkyCollection.piece(e.value());
         loadout.auraEnabled = e.kind() == Kind.AURA || celestial && set && !s.hideAuras;
@@ -441,7 +531,7 @@ final class CosmeticsLibrary {
     private static IntSupplier colour(Entry e, SkySettings s) {
         return switch (e.kind()) {
             case HAT -> () -> Hats.settings().color(e.value());
-            case SET -> () -> s.cosmeticColor(CosmeticCategory.WINGS, e.value());
+            case SET -> () -> "FCLIENT".equals(e.value()) ? s.cosmeticColor(CosmeticCategory.CAPE, e.value()) : s.cosmeticColor(CosmeticCategory.WINGS, cloth(e));
             default -> () -> s.cosmeticColor(e.category(), e.value());
         };
     }
@@ -449,7 +539,14 @@ final class CosmeticsLibrary {
     private static IntConsumer setColour(Entry e, SkySettings s) {
         return switch (e.kind()) {
             case HAT -> c -> { Hats.settings().setColor(e.value(), c); Hats.save(); };
-            case SET -> c -> { s.setSetColor(e.value(), c); FellesVisualsClient.saveSettings(); };
+            case SET -> c -> {
+                if ("FCLIENT".equals(e.value())) {
+                    s.setCosmeticColor(CosmeticCategory.WINGS, "SOLID", c);
+                    s.setCosmeticColor(CosmeticCategory.HEADBAND, "SOLID", c);
+                    s.setCosmeticColor(CosmeticCategory.CAPE, "FCLIENT", c);
+                } else s.setSetColor(e.value(), c);
+                FellesVisualsClient.saveSettings();
+            };
             default -> c -> { s.setCosmeticColor(e.category(), e.value(), c); FellesVisualsClient.saveSettings(); };
         };
     }
@@ -472,7 +569,7 @@ final class CosmeticsLibrary {
                 .filter(e -> category != Filter.CAPES || capeSource.kind == null || e.kind() == capeSource.kind)
                 .filter(e -> filter.isEmpty() || e.name().toLowerCase(Locale.ROOT).contains(filter)
                 || SkyCollection.piece(e.value()) && SkyCollection.hint(e.value()).toLowerCase(Locale.ROOT).contains(filter)
-                || header(e.kind()).toLowerCase(Locale.ROOT).contains(filter)).toList();
+                || styleMatches(e, filter) || header(e.kind()).toLowerCase(Locale.ROOT).contains(filter)).toList();
         // The chosen row count, but never tiles too narrow to show a player.
         int cols = Math.max(1, Math.min(HubLook.get().cosmeticsPerRow, (int) ((w + GAP) / (52 + GAP))));
         float tw = (w - GAP * (cols - 1)) / cols;
@@ -501,6 +598,10 @@ final class CosmeticsLibrary {
                     : "Click to take everything off and wear this set: wings, headband and cape.";
             else if (over) hoverHint = worn(e, s) ? "Click to take it off."
                     : e.colourable() ? "Click to wear it · right-click to change its colour." : "Click to wear it in place of what is worn in its slot.";
+            if (over && family(e) != null) {
+                Family family = family(e);
+                hoverHint = family.name + " · " + family.label(e.value()) + " · Right-click for styles";
+            }
             hits.add(new Hit(e, tx, ty, tw));
             index++;
         }
@@ -596,7 +697,13 @@ final class CosmeticsLibrary {
             Glass.rect(ui.g(), tx + (tw - chip) / 2, ty + previewH - 20, chip, 14, 5, ui.c(0xE6101420));
             ui.centered("Founder only", tx + tw / 2, ty + previewH - 17, 0xFF55FFFF);
         }
-        ui.centered(ui.fit(e.name(), tw - 10), tx + tw / 2, ty + previewH + 2, isWorn || over ? UiContext.TEXT : UiContext.TEXT_DIM);
+        Family family = family(e);
+        if (family != null) {
+            float chip = ui.font().width("Styles") + 9;
+            Glass.rect(ui.g(), tx + 5, ty + previewH - 16, chip, 12, 4, ui.c(0xDB0C1420));
+            ui.centered("Styles", tx + 5 + chip / 2, ty + previewH - 14, 0xFFE1EFFC);
+        }
+        ui.centered(ui.fit(family != null ? family.name : e.name(), tw - 10), tx + tw / 2, ty + previewH + 2, isWorn || over ? UiContext.TEXT : UiContext.TEXT_DIM);
     }
 
     /** The player turning on the background beside the window, wearing whatever is worn. */
@@ -686,12 +793,17 @@ final class CosmeticsLibrary {
         boolean hasWheel = wheel != null;
         float wheelH = hasWheel ? wheel.preferredHeight() : 0;
         float pw = hasWheel ? wheel.preferredWidth(ui.font()) + 2 * POPUP_PAD : 170;
-        float ph = 2 * POPUP_PAD + (hasWheel ? wheelH + 6 : 0) + rows.size() * PROP_H + (pixelSlider != null ? 38 : 0);
-        float px = anchor.x() + anchor.w() - pw, py = anchor.y() + tileH + 4;
+        float ph = 2 * POPUP_PAD + (styles != null ? PROP_H : 0) + (hasWheel ? wheelH + 6 : 0) + rows.size() * PROP_H + (pixelSlider != null ? 38 : 0);
+        float px = Math.max(4, anchor.x() + anchor.w() - pw), py = anchor.y() + tileH + 4;
         if (py + ph > viewBottom) py = Math.max(viewTop, anchor.y() - ph - 4);
         Glass.gradient(ui.g(), px, py, pw, ph, 10, ui.c(0xF01E1F21), ui.c(0xF60E0F10));
         Glass.outline(ui.g(), px, py, pw, ph, 10, ui.c(0x40FFFFFF), ui.c(0x12FFFFFF));
         float ry = py + POPUP_PAD;
+        if (styles != null) {
+            ui.text("Style", px + POPUP_PAD, ry + 6, UiContext.TEXT);
+            styles.at(px + POPUP_PAD + 33, ry + 1, pw - POPUP_PAD * 2 - 33, 18).render(ui);
+            ry += PROP_H;
+        }
         if (hasWheel) {
             wheel.at(px + POPUP_PAD, ry, pw - 2 * POPUP_PAD, wheelH).render(ui);
             ry += wheelH + 6;
@@ -728,6 +840,10 @@ final class CosmeticsLibrary {
             return true;
         }
         if (popup != null) {
+            if (styles != null && styles.contains(mx, my)) {
+                styles.mouseClicked(mx, my);
+                return true;
+            }
             if (pixelSlider != null && pixelSlider.contains(mx, my)) {
                 if (pixelSlider.mouseClicked(mx, my)) drag = pixelSlider;
                 return true;
@@ -751,7 +867,9 @@ final class CosmeticsLibrary {
             SkySettings s = FellesVisualsClient.settings();
             Entry e = hit.entry();
             if (right) {
-                if (e.colourable() || !props(e, s).isEmpty()) {
+                Family family = family(e);
+                if (family != null || e.colourable() || !props(e, s).isEmpty()) {
+                    styles = family == null ? null : new CycleControl<>(family.ids, family::label, () -> popup.value(), this::selectStyle);
                     popup = e;
                     wheel = e.colourable() ? new ColorWheelControl(colour(e, s), setColour(e, s)) : null;
                     pixelSlider = e.imageCape() ? new SliderControl(0, 1, 0.01,

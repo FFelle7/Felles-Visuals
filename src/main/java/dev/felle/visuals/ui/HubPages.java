@@ -424,23 +424,32 @@ final class HubPages {
                                                 () -> c.hudCorner, v -> { c.hudCorner = v; MusicVisualizerClient.applyConfig(); })),
                                 new Row("Album art", "Show artwork in the HUD.", music(() -> c.showAlbumArt, v -> c.showAlbumArt = v))),
                         new Section("Lyrics",
+                                new Row("Vertical clips", "Set up short camera-facing phrases for a 9 × 16 crop. Keeps your colours, timing and motion preference.",
+                                        new ButtonControl("Use Studio", false, () -> {
+                                            c.studio();
+                                            MusicVisualizerClient.applyConfig();
+                                            MusicVisualizerClient.repositionLyrics();
+                                        })),
+                                new Row("Try the look", "Play a silent 12-second example with your current typography in this world.",
+                                        new ButtonControl("Preview 12s", false, MusicVisualizerClient::previewLyrics),
+                                        () -> net.minecraft.client.Minecraft.getInstance().level != null),
                                 new Row("Lyrics", "Find synchronized lyrics for the HUD and the world.", music(() -> c.showLyrics, v -> c.showLyrics = v)),
                                 new Row("World lyrics", "Lyrics placed in the world. Off keeps them in the HUD only.",
                                         music(() -> c.worldLyrics, v -> c.worldLyrics = v), () -> c.showLyrics),
-                                new Row("Mode", "Ambient: small and high, clear of the crosshair. Cinematic: full 3D stage.",
+                                new Row("Mode", "Ambient stays high. Cinematic places words in the world. Studio follows your camera for vertical clips.",
                                         new SegmentedControl<>(List.of(LyricsMode.values()), mode -> mode.label,
                                                 () -> c.lyricsMode, v -> {
                                                     c.lyricsMode = v;
                                                     MusicVisualizerClient.applyConfig();
                                                     MusicVisualizerClient.repositionLyrics();
                                                 }), () -> c.worldLyrics),
-                                new Row("Reveal", "Word by word: each word appears in its place as it is sung, building the row up. Whole line: the full row at once.",
+                                new Row("Reveal", "Build adds words in time. Highlight follows the vocal in colour. Line shows the phrase together.",
                                         new SegmentedControl<>(List.of(dev.felle.visuals.music.config.LyricsReveal.values()), reveal -> reveal.label,
                                                 () -> c.lyricsReveal, v -> { c.lyricsReveal = v; MusicVisualizerClient.applyConfig(); }), () -> c.worldLyrics),
                                 new Row("Style", "Float, Kinetic or Slow fade motion.",
                                         new SegmentedControl<>(List.of(LyricsAnimationStyle.values()), style -> style.label,
                                                 () -> c.animationStyle, v -> { c.animationStyle = v; MusicVisualizerClient.applyConfig(); })),
-                                new Row("Font", "Typeface of the lyrics.",
+                                new Row("Font", "Duet pairs a clean sans serif with a handwritten ending. Inter keeps every word in the same typeface.",
                                         new CycleControl<>(List.of(LyricsFontStyle.values()), font -> font.label,
                                                 () -> c.fontStyle, v -> { c.fontStyle = v; MusicVisualizerClient.applyConfig(); })),
                                 new Row("Colors", "Text and accent colour theme.",
@@ -450,18 +459,18 @@ final class HubPages {
                                             MusicVisualizerClient.applyConfig();
                                         })),
                                 new Row("Glow", "Soft glow around the letters.", music(() -> c.glow, v -> c.glow = v)),
-                                new Row("Next line preview", "Shows the upcoming line faintly.", music(() -> c.showNextLine, v -> c.showNextLine = v)),
+                                new Row("Next line preview", "Shows the upcoming line faintly.", music(() -> c.showNextLine, v -> c.showNextLine = v), () -> c.lyricsMode != LyricsMode.STUDIO && c.lyricsReveal == dev.felle.visuals.music.config.LyricsReveal.WHOLE_LINE),
                                 new Row("Music reaction", "Delicate lettering when quiet, slightly larger when powerful.",
                                         music(() -> c.lyricsReactive, v -> c.lyricsReactive = v)),
                                 new Row("Reduce motion", "Static words that only fade.",
                                         music(() -> c.reduceMotion, v -> c.reduceMotion = v)),
                                 new Row("Lyrics only in the sky", "Every line floats high up in the sky, wherever you look.",
-                                        music(() -> c.lyricsSkyOnly, v -> { c.lyricsSkyOnly = v; MusicVisualizerClient.repositionLyrics(); })),
+                                        music(() -> c.lyricsSkyOnly, v -> { c.lyricsSkyOnly = v; MusicVisualizerClient.repositionLyrics(); }), () -> c.lyricsMode != LyricsMode.STUDIO),
                                 new Row("Prefer open sky", "When you look up, place lyrics against the open sky.",
                                         music(() -> c.preferSkyLyrics, v -> { c.preferSkyLyrics = v; MusicVisualizerClient.repositionLyrics(); }),
-                                        () -> !c.lyricsSkyOnly),
+                                        () -> !c.lyricsSkyOnly && c.lyricsMode != LyricsMode.STUDIO),
                                 new Row("Placement", "Move the lyrics in front of where you are looking.",
-                                        new ButtonControl("Place ahead", false, MusicVisualizerClient::repositionLyrics))),
+                                        new ButtonControl("Place ahead", false, MusicVisualizerClient::repositionLyrics), () -> c.lyricsMode != LyricsMode.STUDIO)),
                         new Section("Look & timing",
                                 new Row("Size", "Scale of the lyric text.", musicSlider(0.5, 2, 0.05, () -> c.textScale, v -> c.textScale = (float) v, "%.2f×")),
                                 new Row("Opacity", "Overall lyric opacity.", musicSlider(0.2, 1, 0.05, () -> c.opacity, v -> c.opacity = (float) v, "pct")),
@@ -474,7 +483,7 @@ final class HubPages {
                                 new Row("Animation speed", "Speed of the lyric motion.", musicSlider(0.25, 2.5, 0.05, () -> c.animationSpeed, v -> c.animationSpeed = (float) v, "%.2f×")),
                                 new Row("Intensity", "How much the words move.", musicSlider(0, 2, 0.05, () -> c.animationIntensity, v -> c.animationIntensity = (float) v, "pct")),
                                 new Row("Timing offset", "Shift lyrics if they run early or late for your player.",
-                                        new SliderControl(-3000, 3000, 50, () -> c.timingOffsetMs, v -> {
+                                        new SliderControl(-5000, 5000, 25, () -> c.timingOffsetMs, v -> {
                                             c.timingOffsetMs = (int) Math.round(v);
                                             MusicVisualizerClient.applyConfig();
                                         }, v -> (v > 0 ? "+" : "") + Math.round(v) + " ms"))),

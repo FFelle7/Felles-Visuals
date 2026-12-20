@@ -11,6 +11,13 @@ import java.util.List;
 public final class CosmeticCatalogTests {
     public static void main(String[] args) throws Exception {
         wornImage();
+        SkySettings upgrade = new SkySettings();
+        upgrade.cosmeticDefaultsVersion = 1;
+        upgrade.setCosmeticColor(CosmeticCategory.CAPE, "FCLIENT", 0xA884FF);
+        upgrade.setCosmeticColor(CosmeticCategory.HEADBAND, "FIRE", 0xF41E98);
+        upgrade.normalize();
+        check(upgrade.cosmeticColor(CosmeticCategory.CAPE, "FCLIENT") == 0xFFFFFF, "Neutral logo default");
+        check(upgrade.cosmeticColor(CosmeticCategory.HEADBAND, "FIRE") == 0xF41E98, "Preserve handpicked colours");
         check(!SkyCollection.allowed(), "Private collection defaults to hidden");
         var art = java.util.EnumSet.noneOf(dev.felle.visuals.SkyArt.class);
         for (var style : CosmeticStyle.values()) if (style.celestial()) {
@@ -18,7 +25,9 @@ public final class CosmeticCatalogTests {
             check(WingSkeleton.Shape.of(style) == WingSkeleton.Shape.of(CosmeticStyle.SOLID), "Starter model " + style);
             check(!WingsRenderer.isSculpted(style), "Original frame " + style);
         }
-        check(art.size() == dev.felle.visuals.SkyArt.values().length, "Missing sky pairing");
+        var unpaired = java.util.EnumSet.complementOf(art);
+        check(unpaired.equals(java.util.EnumSet.of(dev.felle.visuals.SkyArt.NEBULA, dev.felle.visuals.SkyArt.ASH)),
+                "Only Pelagic and Ashen Oath leave their skies without a cosmetic pairing");
         Path dir = Files.createTempDirectory(Path.of("build"), "cosmetic-catalog-");
         try {
             for (String file : List.of("Solar Eclipse.gif", "Abyssal Jellyfish.gif", "Swedish Flag.gif", "Pocket Pond.gif", "Meteor Dino.gif", "Wide Eyed Kitten.gif", "Crimson Comet.png", "Redshift.png",
@@ -56,9 +65,8 @@ public final class CosmeticCatalogTests {
             SkySettings rose = new SkySettings(); rose.wingsEnabled = rose.bandanaEnabled = rose.capeEnabled = true;
             rose.wingsPattern = rose.bandanaPattern = rose.capeTheme = rose.capeThemeChoice = "THORNROSE"; rose.normalize();
             check(!rose.wingsEnabled && !rose.bandanaEnabled && rose.capeEnabled && rose.capeTheme.equals("THORNROSE"), "Thornrose keeps only its cape");
-            for (String file : List.of("Black Velvet.png", "Gilded Oath.png", "Mire Rune.png",
-            "Verdant Plain.png", "Glowberry Vine.gif", "Midnight Petal.gif",
-            "Night Harbour.gif", "Sakura Gate.gif",
+            for (String file : List.of("Black Velvet.png", "Mire Rune.png",
+            "Glowberry Vine.gif", "Midnight Petal.gif",
             "Moonlit Road.png"))
                 check(CosmeticCatalog.bundledCapes().contains(file), "Builtin available: " + file);
             SkySettings imperfect = new SkySettings();
@@ -67,11 +75,9 @@ public final class CosmeticCatalogTests {
                 check(!CosmeticCatalog.imperfectSet(graduated) && !CosmeticCatalog.concealedSet(imperfect, graduated)
                     && !CosmeticCatalog.concealedWing(imperfect, graduated), graduated + " is promoted out of Enable Imperfection");
             }
-            check(CosmeticCatalog.concealedWing(imperfect, "BLEEDING_HEART")
-                && CosmeticCatalog.concealedCapeFile(imperfect, "Gilded Oath.png"), "Remaining imperfect items stay hidden by default");
+            check(CosmeticCatalog.concealedWing(imperfect, "BLEEDING_HEART"), "Remaining imperfect items stay hidden by default");
             imperfect.enableImperfection = true;
-            check(!CosmeticCatalog.concealedWing(imperfect, "BLEEDING_HEART")
-                && !CosmeticCatalog.concealedCapeFile(imperfect, "Gilded Oath.png"), "Imperfect items appear when Enable Imperfection is enabled");
+            check(!CosmeticCatalog.concealedWing(imperfect, "BLEEDING_HEART"), "Imperfect items appear when Enable Imperfection is enabled");
             check(CosmeticCatalog.setCapeFile("BLACK_VELVET").equals("Black Velvet.png") && CosmeticCatalog.setCapeFile("FIRE") == null,
                 "Black Velvet set wears the Black Velvet image cape");
             check(!CosmeticStyle.BLACK_VELVET.hasThemedCape() && CosmeticStyle.FIRE.hasThemedCape(), "No themed Black Velvet cape");
@@ -108,7 +114,16 @@ public final class CosmeticCatalogTests {
         s.enableImperfection = false;
         check(CosmeticCatalog.wornImage(s).isEmpty(), "a concealed image has no texture");
         s.enableImperfection = true;
-        check(CosmeticCatalog.wornImage(s).equals(s.capeName), "revealing a cape restores its texture");
+        check(CosmeticCatalog.wornImage(s).isEmpty(), "retired pieces cannot return through Imperfection");
+        for (String id : List.of("MOONLIT_OCEAN", "ASHEN_OATH", "PELAGIC")) {
+            SkySettings old = new SkySettings();
+            old.wingsEnabled = old.bandanaEnabled = old.capeEnabled = true;
+            old.wingsPattern = old.bandanaPattern = old.capeTheme = id;
+            old.normalize();
+            check(!old.wingsEnabled && !old.bandanaEnabled && !old.capeEnabled, "Retired set " + id);
+        }
+        for (String file : List.of("Night Harbour.gif", "Gilded Oath.png", "Verdant Plain.png", "Sakura Gate.gif"))
+            check(!CosmeticCatalog.bundledCapes().contains(file) && CosmeticCatalog.retiredCapeFile(file), file);
         s.capeName = "Solar Eclipse.gif";
         check(CosmeticCatalog.wornImage(s).isEmpty(), "retired artwork stays unloaded");
         s.capeName = "Solar Eclipse (custom).gif";

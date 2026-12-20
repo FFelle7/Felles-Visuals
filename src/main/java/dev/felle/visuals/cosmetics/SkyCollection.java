@@ -17,10 +17,10 @@ public final class SkyCollection {
     private static final String[] LABELS = {
         "Ringed World · Emerald", "Cosmic Vortex · Azure", "Eclipse · Cyan violet", "Singularity · Solar",
         "Ringed World · Frost", "Inferno · Firestorm with eye", "Inferno · Firestorm", "Cosmic Vortex · Prismatic",
-        "Eclipse · Solar", "Nebula · Turquoise", "Cosmic Vortex · Violet", "Cosmic Vortex · Amethyst",
+        "Eclipse · Solar", null, "Cosmic Vortex · Violet", "Cosmic Vortex · Amethyst",
         "Cosmic Vortex · Golden rift", "Ringed World · Ember", "Ringed World · Turquoise", "Ringed World · Golden",
         "Eclipse · Crimson", "Eclipse · Violet", "Singularity · Nebula", "Singularity · Crimson",
-        "Inferno · Brimstone with eye", "Inferno · Brimstone"
+        "Inferno · Brimstone with eye"
     };
     private static final Design[] DESIGNS = {
         new Design(SkyArt.EMERALD, Cut.Lotus, Aura.Lanterns, 0x48ffa2, 0x1f9f92, 0xffe59e),
@@ -32,7 +32,7 @@ public final class SkyCollection {
         new Design(SkyArt.STORM, Cut.Spires, Aura.Tempest, 0xff3620, 0xa42245, 0xffc266),
         new Design(SkyArt.PRISM, Cut.Lotus, Aura.Lanterns, 0x64fff6, 0xef6dff, 0xfff3aa),
         new Design(SkyArt.SOLAR, Cut.Arch, Aura.Orrery, 0xffad34, 0xff6740, 0xfff9da),
-        new Design(SkyArt.NEBULA, Cut.Arch, Aura.Comets, 0x24f7e7, 0x167ca5, 0xc3fffa),
+        null, // retired slot 40
         new Design(SkyArt.SPIRAL, Cut.Halo, Aura.Moons, 0xc482ff, 0x6636ff, 0xf6caff),
         new Design(SkyArt.RIFT, Cut.Spires, Aura.Tempest, 0xdf60ff, 0x6843de, 0xffc6ff),
         new Design(SkyArt.FLARE, Cut.Spires, Aura.Constellation, 0xffca59, 0xff883b, 0xfffbd6),
@@ -44,10 +44,9 @@ public final class SkyCollection {
         new Design(SkyArt.BLUE_HOLE, Cut.Halo, Aura.Comets, 0x42eeff, 0x8c5afa, 0xbaf6ff),
         new Design(SkyArt.RED_HOLE, Cut.Halo, Aura.Orrery, 0xff5141, 0x712d95, 0xffd690),
         new Design(SkyArt.BRIMSTONE, Cut.Spires, Aura.Wildfire, 0xff294e, 0xa00b67, 0xffa358),
-        new Design(SkyArt.ASH, Cut.Arch, Aura.Snowfall, 0xf0567d, 0x92374e, 0xffe2ae),
     };
     static {
-        for (int i = 0; i < LABELS.length; i++) LABELS[i] += "  ·  " + DESIGNS[i].aura + " aura";
+        for (int i = 0; i < LABELS.length; i++) if (DESIGNS[i] != null) LABELS[i] += "  ·  " + DESIGNS[i].aura + " aura";
     }
     static Design design(CosmeticStyle style) { return DESIGNS[style.id - 31]; }
 

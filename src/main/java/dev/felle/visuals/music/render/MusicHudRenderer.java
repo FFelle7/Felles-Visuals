@@ -27,6 +27,15 @@ public final class MusicHudRenderer {
     private float visibility;
     private long lastNanos, worldLyricsSeenNanos;
     private PlaybackSnapshot lastShown;
+    private LyricLine lastLine;
+    private Caption cached;
+    private Phrasing phrasing;
+    private long activeStamp = Long.MIN_VALUE;
+    private float scrollX;
+    private String previousText;
+    private long previousTick, previousSeek = -1;
+    private long elapsedSecond = -1;
+    private String clockLabel;
 
     public void render(GuiGraphicsExtractor graphics, PlaybackSnapshot snapshot, MusicVisualizerManager.Artwork artwork, MusicVisualizerConfig config) {
         long now = System.nanoTime();
@@ -46,10 +55,11 @@ public final class MusicHudRenderer {
             drawTopPill(graphics, font, shown, config, hasArt, ease, now);
             return;
         }
-        String status = lyricStatus(shown, config);
+        Caption caption = caption(shown, config, now);
+        String status = caption.lyric() ? caption.text() : lyricStatus(shown, config);
         int height = PAD * 2 + ART + (status.isEmpty() ? 0 : 11);
         HudCorner corner = config.hudCorner;
-        int slide = Math.round((1 - ease) * 12);
+        int slide = config.reduceMotion ? 0 : Math.round((1 - ease) * 12);
         int x = corner.right() ? graphics.guiWidth() - WIDTH - MARGIN + slide : MARGIN - slide;
         int y = corner.bottom() ? graphics.guiHeight() - height - MARGIN - (corner.right() ? 0 : 52) : MARGIN;
         int accent = config.accentRgb();
@@ -83,8 +93,18 @@ public final class MusicHudRenderer {
             drawSmall(graphics, font, time(position), textX, barY + 4, alpha(0xFF82A9BA, ease), false);
             drawSmall(graphics, font, time(duration), barX1, barY + 4, alpha(0xFF82A9BA, ease), true);
         }
-        if (!status.isEmpty())
+        if (caption.lyric()) {
+            int cy = y + PAD + ART + 3;
+            graphics.enableScissor(x + PAD, cy-1, x + WIDTH - PAD, cy+10);
+            int focus = caption.activeStart() < 0 ? 0 : font.width(status.substring(0, caption.activeStart()));
+            int origin = x+PAD - follow(caption.text(), focus, font.width(status), WIDTH-2*PAD, now, shown, config);
+            graphics.text(font, status, origin, cy, alpha(0xFFD8E1ED, ease), false);
+            if (caption.activeStart() >= 0) graphics.text(font, status.substring(caption.activeStart(),caption.activeEnd()),
+                    origin+focus,cy,alpha(0xFF000000|accent,ease),false);
+            graphics.disableScissor();
+        } else if (!status.isEmpty()) {
             graphics.text(font, font.plainSubstrByWidth(status, WIDTH - PAD * 2), x + PAD, y + PAD + ART + 3, alpha(0xFF7F9AAD, ease), false);
+        }
     }
 
     /**
@@ -107,9 +127,9 @@ public final class MusicHudRenderer {
         if (width < 60) return;
         int height = 18;
         int x = (graphics.guiWidth() - width) / 2;
-        int y = MARGIN - 2 - Math.round((1 - ease) * 8);
+        int y = MARGIN - 2 - (config.reduceMotion ? 0 : Math.round((1 - ease) * 8));
         int accent = config.accentRgb();
-        int lit = Lyrics3DRenderer.mix(LAVENDER, accent, 0.3f);
+        int lit = Lyrics3DRenderer.mix(LAVENDER, accent, .78f);
         rounded(graphics, x, y, width, height, 9, alpha(0xB40E0C18, ease));
 
         int iconX = x + 4, iconY = y + 3;
@@ -120,7 +140,18 @@ public final class MusicHudRenderer {
             drawDisc(graphics, iconX + 6, iconY + 6, accent, ease);
         }
 
-        String clock = shown.timing().usable() ? time(shown.positionAt(now)) : "–:––";
+        long position = shown.positionAt(now);
+        if (position / 1000 != elapsedSecond || clockLabel == null) {
+            elapsedSecond = position / 1000;
+            clockLabel = time(position);
+        }
+        String clock = shown.timing().usable() ? clockLabel : "–:––";
+        if (shown.timing().usable() && shown.track().durationMs() > 0) {
+            int left = x + 17, right = x+width-14;
+            int progress = Math.round((right-left)*Math.clamp(position/(float)shown.track().durationMs(),0,1));
+            graphics.fill(left,y+height-2,right,y+height-1,alpha(0x34FFFFFF,ease));
+            graphics.fill(left,y+height-2,left+progress,y+height-1,alpha(0xBE000000 | accent,ease));
+        }
         int clockWidth = Math.round(font.width(clock) * 0.75f);
         int textX = x + 21, textY = y + 5, textWidth = width - 21 - clockWidth - 14;
         Caption caption = caption(shown, config, now);
@@ -128,14 +159,14 @@ public final class MusicHudRenderer {
         int activeX = caption.activeStart() >= 0 ? font.width(caption.text().substring(0, caption.activeStart())) : 0;
         int activeWidth = caption.activeStart() >= 0
                 ? font.width(caption.text().substring(caption.activeStart(), caption.activeEnd())) : 0;
-        int scroll = Math.clamp(activeX - textWidth * 2 / 5, 0, Math.max(0, fullWidth - textWidth));
+        int scroll = follow(caption.text(),activeX,fullWidth,textWidth,now,shown,config);
         boolean cutLeft = scroll > 0, cutRight = fullWidth - scroll > textWidth;
         int ellipsis = font.width("…") + 2;
         int clipX = textX + (cutLeft ? ellipsis : 0);
         int clipEnd = textX + textWidth - (cutRight ? ellipsis : 0);
         graphics.enableScissor(clipX, y + 2, Math.max(clipX + 1, clipEnd), y + height - 2);
         if (caption.activeStart() >= 0) {
-            rounded(graphics, textX + activeX - scroll - 2, y + 3, activeWidth + 4, 12, 4, alpha(0x4C000000 | lit, ease));
+            rounded(graphics, textX + activeX - scroll - 2, y + 3, activeWidth + 4, 12, 4, alpha(0x36000000 | lit, ease));
         } else if (caption.lineTimed()) {
             // A line timestamp is the only timing available: mark the entire line, never guessed words.
             rounded(graphics, textX - 2, y + 3, Math.min(fullWidth + 4, textWidth + 4), 12, 4, alpha(0x24000000 | lit, ease));
@@ -144,7 +175,7 @@ public final class MusicHudRenderer {
         graphics.text(font, caption.text(), textX - scroll, textY, alpha(caption.lyric() ? 0xFFDCD6EA : 0xFFA9A3BC, ease), false);
         if (caption.activeStart() >= 0)
             graphics.text(font, caption.text().substring(caption.activeStart(), caption.activeEnd()),
-                    textX + activeX - scroll, textY, alpha(0xFFFFFFFF, ease), false);
+                    textX + activeX - scroll, textY, alpha(0xFF000000 | lit, ease), false);
         graphics.disableScissor();
         if (cutLeft) graphics.text(font, "…", textX, textY, alpha(0xFF9F98B4, ease), false);
         if (cutRight) graphics.text(font, "…", textX + textWidth - ellipsis + 2, textY, alpha(0xFF9F98B4, ease), false);
@@ -161,7 +192,17 @@ public final class MusicHudRenderer {
     /** {@code lyric}: the caption is the active lyric line rather than the track title. */
     private record Caption(String text, int activeStart, int activeEnd, boolean lineTimed, boolean lyric) {}
 
-    private static Caption caption(PlaybackSnapshot shown, MusicVisualizerConfig config, long now) {
+    private int follow(String line, int activeX, int width, int space, long now, PlaybackSnapshot track, MusicVisualizerConfig c) {
+        int target = Math.clamp(activeX - space * 2 / 5, 0, Math.max(0, width - space));
+        if (c.reduceMotion || !line.equals(previousText) || previousSeek != track.seekGeneration()) scrollX = target;
+        else scrollX += (target - scrollX) * (1f - (float)Math.exp(-22.0*(now-previousTick)*1e-9));
+        previousTick = now;
+        previousText = line;
+        previousSeek = track.seekGeneration();
+        return Math.round(scrollX);
+    }
+
+    private Caption caption(PlaybackSnapshot shown, MusicVisualizerConfig config, long now) {
         if (config.showLyrics && shown.timing().usable() && shown.lyrics().hasLyrics()) {
             // Same clock and timeline as the world lyrics: both always show the same active line.
             long lyricTime = LyricsTimeline.lyricTime(shown, config.timingOffsetMs, now);
@@ -169,33 +210,35 @@ public final class MusicHudRenderer {
             int index = LyricsTimeline.activeLine(lyrics, lyricTime);
             if (index >= 0) {
                 LyricLine line = lyrics.lines().get(index);
+                if (line != lastLine) {
+                    lastLine = line;
+                    phrasing = new Phrasing(line);
+                    cached = null;
+                }
+                long activeTimestamp = -1;
+                // Use provider groups when present. Only opt into estimated
+                // highlighting for line-timed songs in Highlight mode.
+                if (line.wordTimed() || config.lyricsReveal == dev.felle.visuals.music.config.LyricsReveal.HIGHLIGHT) {
+                    for (int i = 0; i < line.words().size(); i++) {
+                        if (phrasing.reveal.start(i) > lyricTime) break;
+                        if (lyricTime < phrasing.ends[i]) activeTimestamp = phrasing.reveal.start(i);
+                    }
+                }
+                if (cached != null && activeStamp == activeTimestamp) return cached;
+                activeStamp = activeTimestamp;
                 StringBuilder text = new StringBuilder();
                 int activeStart = -1, activeEnd = -1;
-                // An enhanced-LRC segment can contain several words sharing one real timestamp.
-                // Keep that complete segment together, including explicit end tags and instrumental tails.
-                long activeTimestamp = -1;
-                if (line.wordTimed()) for (LyricWord word : line.words())
-                    if (word.timed() && word.startMs() <= lyricTime) activeTimestamp = Math.max(activeTimestamp, word.startMs());
-                long groupEnd = -1, nextTimestamp = Long.MAX_VALUE;
-                if (activeTimestamp >= 0) for (LyricWord word : line.words()) {
-                    if (word.startMs() == activeTimestamp && word.endMs() > activeTimestamp) groupEnd = Math.max(groupEnd, word.endMs());
-                    if (word.startMs() > activeTimestamp) nextTimestamp = Math.min(nextTimestamp, word.startMs());
-                }
-                if (groupEnd < 0) groupEnd = nextTimestamp;
-                else groupEnd = Math.min(groupEnd, nextTimestamp);
-                if (line.endMs() > activeTimestamp) groupEnd = Math.min(groupEnd, line.endMs());
-                if (lyricTime >= groupEnd) activeTimestamp = -1;
                 for (int i = 0; i < line.words().size(); i++) {
                     LyricWord word = line.words().get(i);
                     if (i > 0 && !word.joinsPrevious()) text.append(' ');
                     int start = text.length();
                     text.append(word.text());
-                    if (line.wordTimed() && activeTimestamp >= 0 && word.startMs() == activeTimestamp) {
+                    if (activeTimestamp >= 0 && phrasing.reveal.start(i) == activeTimestamp) {
                         if (activeStart < 0) activeStart = start;
                         activeEnd = text.length();
                     }
                 }
-                return new Caption(text.toString(), activeStart, activeEnd, !line.wordTimed(), true);
+                return cached = new Caption(text.toString(), activeStart, activeEnd, !line.wordTimed(), true);
             }
         }
         return new Caption(shown.track().title(), -1, -1, false, false);
@@ -210,7 +253,10 @@ public final class MusicHudRenderer {
     /** Coverage on the two side pixels keeps rounded corners soft even at a small GUI scale. */
     private static void rounded(GuiGraphicsExtractor graphics, int x, int y, int width, int height, int radius, int color) {
         float r = Math.min(radius, Math.min(width, height) / 2f);
+        int middle = (int) Math.ceil(r);
+        if (height > 2*middle) graphics.fill(x,y+middle,x+width,y+height-middle,color);
         for (int row = 0; row < height; row++) {
+            if (row >= middle && row < height-middle) continue;
             float dy = Math.max(0, Math.max(r - row - 0.5f, row + 0.5f - (height - r)));
             float inset = r - (float) Math.sqrt(Math.max(0, r * r - dy * dy));
             int fullInset = (int) Math.ceil(inset);

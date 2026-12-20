@@ -37,6 +37,15 @@ public final class MusicVisualizerClient implements ClientModInitializer {
     private static final MusicHudRenderer HUD_RENDERER = new MusicHudRenderer();
     private static MusicVisualizerConfig config = new MusicVisualizerConfig();
     private static MusicVisualizerManager manager;
+    private static LyricsPreview preview;
+
+    public static void previewLyrics() {
+        var mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.level == null) return;
+        preview = new LyricsPreview(config, mc.level, System.nanoTime());
+        LYRICS_RENDERER.resetAnchor();
+        mc.gui.setScreen(null);
+    }
     private static boolean started, openRequested, lyricsRenderFailed, hudRenderFailed;
 
     public static MusicVisualizerConfig config() { return config; }
@@ -80,17 +89,21 @@ public final class MusicVisualizerClient implements ClientModInitializer {
         });
 
         LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
-            if (manager == null || lyricsRenderFailed) return;
+            if (preview != null && (preview.world != net.minecraft.client.Minecraft.getInstance().level
+                    || preview.track.positionAt(System.nanoTime()) >= 12000)) preview = null;
+            if (lyricsRenderFailed || (manager == null && preview == null)) return;
             try {
-                LYRICS_RENDERER.render(context, snapshot(), config);
+                if (preview != null) LYRICS_RENDERER.render(context, preview.track, preview.settings);
+                else LYRICS_RENDERER.render(context, snapshot(), config);
             }
             catch (RuntimeException error) {
+                preview = null;
                 lyricsRenderFailed = true;
                 LOGGER.log(Level.SEVERE, "FellesVisuals 3D lyrics disabled after a rendering error", error);
             }
         });
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT, id("music_hud"), (graphics, deltaTracker) -> {
-            if (manager == null || hudRenderFailed) return;
+            if (manager == null || hudRenderFailed || preview != null) return;
             try { HUD_RENDERER.render(graphics, snapshot(), manager.artwork(), config); }
             catch (RuntimeException error) {
                 hudRenderFailed = true;
@@ -100,6 +113,7 @@ public final class MusicVisualizerClient implements ClientModInitializer {
 
         // One keybind for the whole mod: K (FellesVisualsClient) opens the hub; this command jumps to Music.
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (preview != null && client.level != preview.world) preview = null;
             if (openRequested) {
                 openRequested = false;
                 client.gui.setScreen(new dev.felle.visuals.ui.FellesHubScreen(client.gui.screen(), "music"));

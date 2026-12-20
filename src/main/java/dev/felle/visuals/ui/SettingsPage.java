@@ -86,7 +86,7 @@ final class SettingsPage {
         List<Row> visibility = new java.util.ArrayList<>(slots);
         visibility.add(new Row("Show Mojang capes", "Off takes the Mojang capes section out of the cosmetics tab, and you stop wearing them.",
                 new ToggleControl(() -> !player.hideMojangCapes, v -> { player.hideMojangCapes = !v; dev.felle.visuals.FellesVisualsClient.saveSettings(); })));
-        visibility.add(new Row("Enable Imperfection", "Shows the cosmetics kept back by default: the Fire, Prismatic, Darkness, Rose Quartz, Divine Gold, Spectral Silver and Celestial Diamond sets, Bleeding Heart wings, both horns, the straw hat and the Gilded Oath and Verdant Plain capes.",
+        visibility.add(new Row("Enable Imperfection", "Shows the cosmetics kept back by default: the Fire, Prismatic, Darkness, Rose Quartz, Divine Gold, Spectral Silver and Celestial Diamond sets, Bleeding Heart wings, both horns and the straw hat.",
                 new ToggleControl(() -> player.enableImperfection, v -> { player.enableImperfection = v; dev.felle.visuals.FellesVisualsClient.saveSettings(); })));
         Section cosmetics = new Section("Cosmetics", visibility);
         var graphics = dev.felle.visuals.FellesVisualsClient.settings();

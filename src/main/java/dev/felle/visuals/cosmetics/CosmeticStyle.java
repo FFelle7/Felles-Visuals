@@ -41,7 +41,7 @@ public enum CosmeticStyle {
     THUNDERHEAD(37, false),
     KALEIDOSCOPE(38, false),
     DAYBREAK(39, false),
-    PELAGIC(40, false),
+    // 40 retired. Shader and saved IDs stay stable.
     NIGHTFALL(41, false),
     RIFTWALKER(42, false),
     SOLSTICE(43, false),
@@ -53,7 +53,6 @@ public enum CosmeticStyle {
     PARALLAX(49, false),
     RED_SHIFT(50, false),
     HELLCROWN(51, false),
-    ASHEN_OATH(52, false),
     /** The FClient cape from the trailer: the logo's slanted F, lit in the colour you pick. A cape only. */
     FCLIENT(24, true);
 
@@ -80,7 +79,7 @@ public enum CosmeticStyle {
 
     public static boolean exists(String name) { return name != null && INDEX.containsKey(name); }
     public static CosmeticStyle of(String name) { return name == null ? SOLID : INDEX.getOrDefault(name, SOLID); }
-    public boolean celestial() { return id >= 31 && id <= 52; }
+    public boolean celestial() { return id >= 31 && id <= 51; }
 
     /** "Divine Gold" for DIVINE_GOLD: the name shown in menus. */
     public static String label(CosmeticStyle style) {
@@ -102,7 +101,7 @@ public enum CosmeticStyle {
             case GALAXY -> 0x8A4DFF;
             case STORM -> 0x4D9DFF;
             case NEON -> 0x19E6FF;
-            case FCLIENT -> 0xA884FF;
+            case FCLIENT -> 0xFFFFFF;
             default -> -1;
         };
     }
