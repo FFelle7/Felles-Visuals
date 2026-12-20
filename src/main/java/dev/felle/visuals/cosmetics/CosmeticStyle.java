@@ -85,6 +85,7 @@ public enum CosmeticStyle {
     /** "Divine Gold" for DIVINE_GOLD: the name shown in menus. */
     public static String label(CosmeticStyle style) {
         if (style == FCLIENT) return "FClient";
+        if (style == HELLCROWN) return "Hellfire"; // keep the existing settings key
         String name = style.name().replace('_', ' ').toLowerCase(java.util.Locale.ROOT);
         StringBuilder out = new StringBuilder();
         for (String word : name.split(" ")) out.append(out.isEmpty() ? "" : " ").append(Character.toUpperCase(word.charAt(0))).append(word.substring(1));

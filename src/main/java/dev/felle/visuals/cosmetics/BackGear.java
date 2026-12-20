@@ -1,80 +1,33 @@
 package dev.felle.visuals.cosmetics;
 
-import dev.felle.visuals.SkyPalette;
-import dev.felle.visuals.SkySettings;
-import java.util.List;
-
-/**
- * The back slot's shields and sheathed weapons, worn on the torso and purely cosmetic. One entry is one silhouette;
- * a weapon's colour variety comes from its two colours (metal and glow), the sky presets, or "Match sky".
- * Names are saved in settings and synced, so they never change.
- */
+/** Stable settings keys for the back slot. Vanguard remains the existing Founder reward. */
 public enum BackGear {
-    //                  slot, label,                      metal,    glow
-    /** A textured, lit shield with fixed materials: its two colours are unused. */
-    VANGUARD_SHIELD(CosmeticCategory.SHIELD, "Vanguard Shield", 0x7C828A, 0x60FF96),
-    VORTEX_GREATSWORD(CosmeticCategory.BACK_WEAPON, "Vortex Greatsword", 0x2C4460, 0x35C8FF),
-    CELESTIAL_KATANA(CosmeticCategory.BACK_WEAPON, "Celestial Katana", 0x221E34, 0xC9A8FF),
-    CRYSTAL_CLAYMORE(CosmeticCategory.BACK_WEAPON, "Crystalline Claymore", 0x5A84BC, 0x9FEAFF);
+    VANGUARD_SHIELD(CosmeticCategory.SHIELD, "Vanguard Shield", -1),
+    DAWNFIRE(CosmeticCategory.SHIELD, "Dawnfire", 0),
+    LEVIATHAN(CosmeticCategory.SHIELD, "Leviathan", 1),
+    LUNARIA(CosmeticCategory.SHIELD, "Lunaria", 2),
+    HOLLOW_FANG(CosmeticCategory.SHIELD, "Hollow Fang", 3),
+    WORLDROOT(CosmeticCategory.SHIELD, "Worldroot", 4),
+    VANILLA_SWORD(CosmeticCategory.BACK_WEAPON, "Diamond Sword", -1);
 
-    /** The presets offered in a piece's popup, one click for both colours. */
-    public static final List<SkyPalette> PRESETS = List.of(SkyPalette.RING_EMBER, SkyPalette.RING_EMERALD,
-        SkyPalette.RING_GOLDEN, SkyPalette.RING_TURQUOISE, SkyPalette.RING_FROST, SkyPalette.VORTEX_AZURE,
-        SkyPalette.ECLIPSE_VIOLET, SkyPalette.ECLIPSE_CRIMSON, SkyPalette.ECLIPSE_SILVER);
-
+    private static final BackGear[] ALL = values();
     public final CosmeticCategory slot;
     public final String label;
-    /** Default colours: the metal of the body or hilt, and the light of its edges and core. */
-    public final int metal, glow;
+    final int tile;
 
-    BackGear(CosmeticCategory slot, String label, int metal, int glow) {
+    BackGear(CosmeticCategory slot, String label, int tile) {
         this.slot = slot;
         this.label = label;
-        this.metal = metal;
-        this.glow = glow;
+        this.tile = tile;
     }
 
-    /** The named piece if it belongs to {@code slot}, else that slot's first. */
+    public boolean privatePiece() { return this != VANGUARD_SHIELD; }
+
     public static BackGear of(String name, CosmeticCategory slot) {
-        BackGear first = null;
-        for (BackGear gear : values()) {
-            if (gear.slot != slot) continue;
-            if (gear.name().equals(name)) return gear;
-            if (first == null) first = gear;
-        }
-        if (first == null) throw new IllegalArgumentException("Not a back slot: " + slot);
-        return first;
-    }
-
-    public static boolean exists(String name) {
-        for (BackGear gear : values()) if (gear.name().equals(name)) return true;
-        return false;
-    }
-
-    private String key(boolean glowing) { return name() + (glowing ? ":A" : ":P"); }
-
-    /** The colour chosen for this piece, ignoring "Match sky". */
-    public int chosenColor(SkySettings s, boolean glowing) {
-        Integer chosen = s.gearColors == null ? null : s.gearColors.get(key(glowing));
-        return chosen != null ? chosen & 0xFFFFFF : glowing ? glow : metal;
-    }
-
-    /** The colour this piece is drawn in. */
-    public int color(SkySettings s, boolean glowing) {
-        int[] sky = s.weaponMatchSky && slot == CosmeticCategory.BACK_WEAPON ? SkyPalette.matchColors(s) : null;
-        return sky != null ? sky[glowing ? 1 : 0] : chosenColor(s, glowing);
-    }
-
-    public void setColor(SkySettings s, boolean glowing, int rgb) {
-        if (s.gearColors == null) s.gearColors = new java.util.LinkedHashMap<>();
-        s.gearColors.put(key(glowing), rgb & 0xFFFFFF);
-        // A hand-picked colour takes over from the sky's.
-        s.weaponMatchSky = false;
-    }
-
-    /** Both colours from a sky preset: a body shaded from its darker tones and the preset's light. */
-    public void wearPreset(SkySettings s, SkyPalette preset) {
-        setColor(s, false, SkyPalette.mix(preset.deep, preset.accent, 0.55f));
-        setColor(s, true, preset.glow);
+        // Migrate old weapon names to the sole vanilla item.
+        if (slot == CosmeticCategory.BACK_WEAPON) return VANILLA_SWORD;
+        if (slot != CosmeticCategory.SHIELD) throw new IllegalArgumentException("Not a back slot: " + slot);
+        for (BackGear gear : ALL) if (gear.slot == slot && gear.name().equals(name)) return gear;
+        return VANGUARD_SHIELD;
     }
 }

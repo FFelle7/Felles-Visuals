@@ -67,6 +67,11 @@ public final class BandanaRenderer {
         out.quad(head, b, c, g, f, 0f);
         out.quad(head, c, d, h, g, 0f);
         out.quad(head, d, a, e, h, 0f);
+        if (style.celestial()) {
+            tailOutline(out, head, 0, t, -.014f, -.087f, .237f, .068f);
+            tailOutline(out, head, 1, t, .014f, .094f, .310f, .071f);
+            return;
+        }
         if (style == CosmeticStyle.ECLIPSE || style == CosmeticStyle.AURORA) {
             tailOutline(out, head, 0, t, -0.010f, -0.036f, 0.25f, 0.046f);
             tailOutline(out, head, 1, t, 0.010f, 0.034f, 0.29f, 0.046f);
@@ -101,7 +106,7 @@ public final class BandanaRenderer {
         if (!state.headEquipment.isEmpty()) pose.scale(0.92f, 0.92f, 0.92f);
         try {
             if (style.celestial()) {
-                if (SkyCollection.allowed()) CelestialMesh.crown(pose, collector, light, style, settings.bandanaAura);
+                if (SkyCollection.allowed()) CelestialMesh.bandana(pose, collector, light, style, settings.bandanaAura);
                 return;
             }
             collector.submitCustomGeometry(pose, CosmeticPipelines.SURFACE, (p, out) -> {
@@ -153,6 +158,12 @@ public final class BandanaRenderer {
     }
 
     private static float[] tailCentre(int index, float u, float t, float rootX, float endX, float length) {
+        float[] result = new float[3];
+        tailCentre(index, u, t, rootX, endX, length, result);
+        return result;
+    }
+
+    private static void tailCentre(int index, float u, float t, float rootX, float endX, float length, float[] result) {
         float sway = 0.008f * (float) Math.sin(t * 1.7f + index * 1.9f) * u;
         // The tail bends back as a smooth arc: angle grows along it, total `bendAngle` at the tip. A ripple runs
         // down the cloth, quicker and larger the stronger the air.
@@ -163,7 +174,9 @@ public final class BandanaRenderer {
         else { along = (float) Math.sin(bendAngle * u) / bendAngle; out = (1f - (float) Math.cos(bendAngle * u)) / bendAngle; }
         float z = OUTER + 0.004f - index * 0.002f + 0.012f * u + length * out + 0.006f * (float) Math.sin(t * 1.3f + index) * u;
         float x = rootX + (endX - rootX) * u + sway + length * along * (float) Math.sin(side) * u;
-        return Vec.of(x, KNOT_Y + 0.045f + length * along, z);
+        result[0] = x;
+        result[1] = KNOT_Y + 0.045f + length * along;
+        result[2] = z;
     }
 
     /**
@@ -370,7 +383,7 @@ public final class BandanaRenderer {
     }
 
     /** A gathered knot of the band's own cloth. */
-    private static void knot(SurfaceWriter writer) {
+    static void knot(SurfaceWriter writer) {
         float x = 0.036f, top = KNOT_Y - 0.042f, bottom = KNOT_Y + 0.042f, z0 = OUTER, z1 = OUTER + 0.022f;
         writer.quad(Vec.of(-x, top, z1), Vec.of(x, top, z1), Vec.of(x, bottom, z1), Vec.of(-x, bottom, z1), new float[] {-x, 0, x, 0, x, 1, -x, 1}, 1f);
         for (int sign : new int[] {-1, 1}) {
@@ -381,27 +394,26 @@ public final class BandanaRenderer {
     }
 
     /** A tail hanging from the ornament, swaying slightly, its end cut into a swallowtail or, as a shard, a point. */
-    private static void hangingTail(SurfaceWriter writer, int index, float t, float rootX, float endX, float length, float width, boolean shard) {
+    static void hangingTail(SurfaceWriter writer, int index, float t, float rootX, float endX, float length, float width, boolean shard) {
         int steps = 8;
-        float[][][] rows = new float[steps + 1][][];
+        // Reuse the writer's thread-local points. The back edge of each strip is the next one's front.
+        float[][][] rows = writer.rings(steps + 1);
         for (int i = 0; i <= steps; i++) {
             float u = i / (float) steps;
-            float[] c = tailCentre(index, u, t, rootX, endX, length);
+            float[] a = rows[i][0], c = rows[i][1], b = rows[i][2];
+            tailCentre(index, u, t, rootX, endX, length, c);
             float half = shard ? width * 0.5f * (float) Math.pow(1f - u, 0.7) : width * (1f - 0.12f * u) * 0.5f;
-            float notch = i == steps && !shard ? Math.min(0.022f, length / steps * 0.75f) : 0f;
-            rows[i] = new float[][] {Vec.of(c[0] - half, c[1], c[2]), Vec.of(c[0], c[1] - notch, c[2] + 0.001f), Vec.of(c[0] + half, c[1], c[2])};
-        }
-        strip(writer, rows, length);
-    }
-
-    /** Two columns of quads between rows of (edge, centre, edge) points; uv is (along in blocks, across). */
-    private static void strip(SurfaceWriter writer, float[][][] rows, float length) {
-        int steps = rows.length - 1;
-        for (int i = 0; i < steps; i++) {
-            float s0 = length * i / steps, s1 = length * (i + 1) / steps;
+            a[0] = c[0] - half;
+            b[0] = c[0] + half;
+            a[1] = b[1] = c[1];
+            a[2] = b[2] = c[2];
+            if (i == steps && !shard) c[1] -= Math.min(0.022f, length / steps * 0.75f);
+            c[2] += 0.001f;
+            if (i == 0) continue;
+            float s0 = length * (i-1) / steps, s1 = length * u;
             for (int col = 0; col < 2; col++) {
-                float c0 = col * 0.5f, c1 = c0 + 0.5f;
-                writer.quad(rows[i][col], rows[i][col + 1], rows[i + 1][col + 1], rows[i + 1][col], new float[] {s0, c0, s0, c1, s1, c1, s1, c0}, 1f);
+                writer.rib(rows[i-1][col+1], rows[i][col+1], rows[i][col], rows[i-1][col],
+                    s0, s1, (col+1)*0.5f, col*0.5f, 1);
             }
         }
     }

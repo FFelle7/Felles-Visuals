@@ -112,15 +112,11 @@ public final class SkySettings {
     public boolean hideMojangCapes = false;
     /** Shows the cosmetics kept back by default ({@code CosmeticCatalog.imperfect*}). */
     public boolean enableImperfection = false;
-    /** Back gear: a shield or a sheathed weapon (Founder only), each a {@code BackGear} name. See {@link #wearOnBack}. */
+    /** Back gear: a shield or a sword, each a {@code BackGear} name. See {@link #wearOnBack}. */
     public boolean shieldEnabled = false, weaponEnabled = false;
-    public String shieldStyle = "VANGUARD_SHIELD", weaponStyle = "VORTEX_GREATSWORD";
-    /** The weapon takes the worn sky's colours instead of its own. */
-    public boolean weaponMatchSky = false;
+    public String shieldStyle = "VANGUARD_SHIELD", weaponStyle = "VANILLA_SWORD";
     /** Put the cosmetic shield away while you hold a real one. */
     public boolean shieldHideWhenHeld = true;
-    /** Chosen gear colours: "NAME:P" for the metal, "NAME:A" for the glow; absent means the piece's own. */
-    public java.util.Map<String, Integer> gearColors = new java.util.LinkedHashMap<>();
     public boolean hideShields = false, hideBackWeapons = false, viewerHideAllShields, viewerHideAllBackWeapons;
     public int wingsColor = 0x222222, bandanaColor = 0xFFFFFF;
     public String wingsPattern = "SOLID", bandanaPattern = "SOLID";
@@ -424,11 +420,6 @@ public final class SkySettings {
         var weapon = dev.felle.visuals.cosmetics.BackGear.of(weaponStyle, CosmeticCategory.BACK_WEAPON);
         shieldStyle = shield.name();
         weaponStyle = weapon.name();
-        java.util.Map<String, Integer> clean = new java.util.LinkedHashMap<>();
-        if (gearColors != null) gearColors.forEach((key, rgb) -> {
-            if (key != null && key.matches("[A-Z_]+:[PA]") && rgb != null) clean.put(key, rgb & 0xFFFFFF);
-        });
-        gearColors = clean;
     }
 
     /** A style the headband and capes can wear (not the wings-only shapes). */
@@ -488,18 +479,7 @@ public final class SkySettings {
             read(json, "weaponEnabled", value -> result.weaponEnabled = bool(value));
             read(json, "shieldStyle", value -> result.shieldStyle = value.getAsString());
             read(json, "weaponStyle", value -> result.weaponStyle = value.getAsString());
-            read(json, "weaponMatchSky", value -> result.weaponMatchSky = bool(value));
             read(json, "shieldHideWhenHeld", value -> result.shieldHideWhenHeld = bool(value));
-            read(json, "gearColors", value -> {
-                if (!value.isJsonObject()) throw new IllegalArgumentException("Expected gear colours");
-                value.getAsJsonObject().entrySet().forEach(entry -> {
-                    JsonElement rgb = entry.getValue();
-                    if (rgb.isJsonPrimitive() && rgb.getAsJsonPrimitive().isNumber()) {
-                        try { result.gearColors.put(entry.getKey(), rgb.getAsBigDecimal().intValueExact() & 0xFFFFFF); }
-                        catch (ArithmeticException | NumberFormatException ignored) { /* Recover each colour independently. */ }
-                    }
-                });
-            });
             read(json, "hideShields", value -> result.hideShields = bool(value));
             read(json, "hideBackWeapons", value -> result.hideBackWeapons = bool(value));
             read(json, "viewerHideAllShields", value -> result.viewerHideAllShields = bool(value));

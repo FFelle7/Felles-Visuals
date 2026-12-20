@@ -8,7 +8,6 @@ import dev.felle.visuals.FellesVisualsClient;
 import dev.felle.visuals.SkySettings;
 import dev.felle.visuals.cosmetics.BackGear;
 import dev.felle.visuals.cosmetics.CapeManager;
-import dev.felle.visuals.cosmetics.CosmeticCategory;
 import dev.felle.visuals.cosmetics.CosmeticCatalog;
 import dev.felle.visuals.cosmetics.CosmeticStyle;
 import dev.felle.visuals.cosmetics.SkyCollection;
@@ -263,20 +262,13 @@ public final class CosmeticSync {
                 worn.addProperty("clothWindResponse", own.clothWindResponse);
             }
         }
-        // Back gear travels in the colours you see it in: "Match sky" is resolved here, since others see another sky.
-        JsonObject gearColors = new JsonObject();
+        // Only the existing Founder reward may travel over sync.
         boolean founder = dev.felle.visuals.cosmetics.FounderEffects.allowed();
-        if (founder && own.shieldEnabled && !own.hideShields) {
+        if (founder && own.shieldEnabled && !own.hideShields && BackGear.VANGUARD_SHIELD.name().equals(own.shieldStyle)) {
             worn.addProperty("shieldEnabled", true);
             worn.addProperty("shieldStyle", own.shieldStyle);
             worn.addProperty("shieldHideWhenHeld", own.shieldHideWhenHeld);
         }
-        if (founder && own.weaponEnabled && !own.hideBackWeapons) {
-            worn.addProperty("weaponEnabled", true);
-            worn.addProperty("weaponStyle", own.weaponStyle);
-            addColors(gearColors, BackGear.of(own.weaponStyle, CosmeticCategory.BACK_WEAPON), own);
-        }
-        if (gearColors.size() > 0) worn.add("gearColors", gearColors);
         if (hats.enabled && !own.hideHats && HatSettings.builtIn(hats.selected) && !CosmeticCatalog.concealedHat(own, hats.selected)) {
             JsonObject hat = new JsonObject();
             hat.addProperty("enabled", true);
@@ -287,11 +279,6 @@ public final class CosmeticSync {
             data.add("hat", hat);
         }
         return data;
-    }
-
-    private static void addColors(JsonObject out, BackGear gear, SkySettings own) {
-        out.addProperty(gear.name() + ":P", gear.color(own, false));
-        out.addProperty(gear.name() + ":A", gear.color(own, true));
     }
 
     /** Your selected cape image when it is one of your own files (bundled capes every copy already has). */
@@ -430,6 +417,9 @@ public final class CosmeticSync {
     private static Remote remote(JsonObject data) {
         SkySettings settings = data.has("settings") ? GSON.fromJson(data.get("settings"), SkySettings.class) : null;
         if (settings == null) settings = new SkySettings();
+        // Drop private or retired pieces before normalization can suppress a legitimate cape.
+        settings.weaponEnabled = false;
+        if (!BackGear.VANGUARD_SHIELD.name().equals(settings.shieldStyle)) settings.shieldEnabled = false;
         settings.normalize();
         // Never accept a private collection piece from a peer, including a hand-written loadout.
         if (SkyCollection.piece(settings.wingsPattern)) settings.wingsEnabled = false;

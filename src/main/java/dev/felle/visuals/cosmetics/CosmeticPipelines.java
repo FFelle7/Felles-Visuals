@@ -38,6 +38,9 @@ public final class CosmeticPipelines {
         .build();
     static final RenderType CELESTIAL = RenderType.create("fellesvisuals_sky_collection",
         RenderSetup.builder(CELESTIAL_PIPELINE).withTexture("Sampler0", SKY_ATLAS).useLightmap().createRenderSetup());
+    private static final Identifier RELICS_ATLAS = Identifier.fromNamespaceAndPath("fellesvisuals", "textures/cosmetics/relics.png");
+    static final RenderType RELICS = RenderType.create("fellesvisuals_relics",
+        RenderSetup.builder(CELESTIAL_PIPELINE).withTexture("Sampler0", RELICS_ATLAS).useLightmap().createRenderSetup());
     private static final RenderPipeline FX_PIPELINE = effectsPipeline("cosmetic_fx", CompareOp.GREATER_THAN_OR_EQUAL);
     private static final RenderPipeline AURA_ACCENTS_PIPELINE = effectsPipeline("aura_accents", CompareOp.ALWAYS_PASS);
     static final RenderType AURA_ACCENTS = RenderType.create("fellesvisuals_aura_accents", RenderSetup.builder(AURA_ACCENTS_PIPELINE).createRenderSetup());
