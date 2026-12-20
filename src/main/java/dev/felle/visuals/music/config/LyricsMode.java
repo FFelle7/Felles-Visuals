@@ -4,7 +4,7 @@ package dev.felle.visuals.music.config;
 public enum LyricsMode {
     AMBIENT("Ambient", "Small, faint lyrics high above the crosshair"),
     CINEMATIC("Cinematic", "Full 3D lyric stage with depth and expressive fades"),
-    STUDIO("Studio", "Camera-facing phrases sized for a vertical crop");
+    STUDIO("Studio", "Camera-facing words sized for a vertical crop");
 
     public final String label, description;
     LyricsMode(String label, String description) { this.label = label; this.description = description; }

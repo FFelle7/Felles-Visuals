@@ -64,10 +64,14 @@ public final class Lyrics3DRenderer {
     private long lastFrameNanos;
     private double phase;
     private final StudioLyrics studio = new StudioLyrics();
+    private final SoloLyrics solo = new SoloLyrics();
+    private LyricLine anchorLine;
+    private Placement soloPlacement;
     private LyricsReveal lastReveal;
     private long lastSeek = Long.MIN_VALUE;
     private float lastScale;
     private long generation = Long.MIN_VALUE;
+    private long trackSeed;
     private Slot current;
     private LineLayout titleLayout, artistLayout;
     private long titleCardStartNanos;
@@ -76,6 +80,7 @@ public final class Lyrics3DRenderer {
 
     /** Explicit relocation: the next lines start a fresh stage ahead; outgoing phrases finish in place. */
     public void resetAnchor() {
+        soloPlacement = null;
         stage = null;
         titlePlacement = null;
         if (current != null) current.placement = null;
@@ -131,12 +136,13 @@ public final class Lyrics3DRenderer {
         boolean show = config.enabled && config.showLyrics && config.worldLyrics && snapshot.hasTrack();
         if (snapshot.trackGeneration() != generation || worldChanged) {
             generation = snapshot.trackGeneration();
+            trackSeed = snapshot.hasTrack() ? snapshot.track().identity().hashCode() : 0;
             anchorLevel = level;
             anchorDimension = dimension;
             titlePlacement = null;
             stage = null;
             clearAll();
-            if (config.lyricsMode != LyricsMode.STUDIO) prepareTitleCard(snapshot, now);
+            if (config.lyricsMode != LyricsMode.STUDIO && config.lyricsReveal != LyricsReveal.SINGLE) prepareTitleCard(snapshot, now);
         }
         if (config.lyricsMode != stageMode || config.lyricsReveal != lastReveal || snapshot.seekGeneration() != lastSeek || lastScale != config.textScale) {
             if ((config.lyricsMode != stageMode && stageMode != null) || (lastSeek != Long.MIN_VALUE && snapshot.seekGeneration() != lastSeek))
@@ -152,12 +158,17 @@ public final class Lyrics3DRenderer {
         CameraRenderState camera = context.levelState().cameraRenderState;
         if (camera == null || camera.pos == null || camera.orientation == null || camera.projectionMatrix == null) return;
         if (level == null) return;
-        long trackSeed = snapshot.track().identity().hashCode();
 
         Lyrics lyrics = show && snapshot.timing().usable() && snapshot.lyrics().hasLyrics() ? snapshot.lyrics().lyrics() : null;
         long lyricTime = LyricsTimeline.lyricTime(snapshot, config.timingOffsetMs, now);
         wordByWord = config.lyricsReveal == LyricsReveal.WORD_BY_WORD;
         int active = lyrics == null ? -1 : LyricsTimeline.activeLine(lyrics, lyricTime);
+        // A solo cue never enters the phrase lanes, whose previews and exits overlap.
+        if (config.lyricsReveal == LyricsReveal.SINGLE) {
+            if (active >= 0) drawSolo(context, camera, minecraft.font, config, lyrics.lines().get(active),
+                    lyricTime, snapshot.playing(), trackSeed, look);
+            return;
+        }
         if (config.lyricsMode == LyricsMode.STUDIO) {
             if (active >= 0) studio.draw(context,camera,minecraft.font,config,lyrics.lines().get(active),lyricTime,snapshot.playing());
             return;
@@ -231,6 +242,34 @@ public final class Lyrics3DRenderer {
      */
     private record Stage(double x, double y, double z, Quaternionf orientation, float pitch, float projectionX, float projectionY,
                          boolean preferSky, double forwardVelocity, float centerX, float centerY, float centerZ, float distance) {}
+
+    private void drawSolo(LevelRenderContext context, CameraRenderState camera, Font font,
+                          MusicVisualizerConfig c, LyricLine line, long time, boolean playing,
+                          long seed, LyricsPresentation look) {
+        SoloTiming.Cue cue = solo.at(line, time);
+        if (cue == null) return;
+        PoseStack poses = context.poseStack();
+        float opacity = playing ? 1f : .76f;
+        if (c.lyricsMode == LyricsMode.STUDIO) {
+            float depth = 14f, half = depth / safe(camera.projectionMatrix.m11());
+            float width = Math.min(1.7f * depth / safe(camera.projectionMatrix.m00()), half * .936f);
+            float center = Math.clamp(c.verticalPosition, -.72f, .72f);
+            poses.pushPose();
+            poses.last().pose().rotate(camera.orientation).translate(0,center*half,-depth);
+            solo.draw(poses,context.submitNodeCollector(),font,c,cue,time,opacity,
+                    half*.022f*c.textScale,width,half*.48f,1);
+        } else {
+            if (soloPlacement == null || anchorLine != line) {
+                anchorLine = line;
+                soloPlacement = placementFor(camera,c,look,seed,-1);
+            }
+            Placement p = soloPlacement;
+            beginPlacement(poses,p,camera);
+            solo.draw(poses,context.submitNodeCollector(),font,c,cue,time,opacity*look.opacity(),
+                    p.unit*1.72f,p.unit*p.maxWidth,p.unit*p.maxHeight,look.motion());
+        }
+        poses.popPose();
+    }
 
     private static Stage captureStage(CameraRenderState camera, MusicVisualizerConfig config, LyricsPresentation look, long trackSeed) {
         float projectionY = safe(camera.projectionMatrix.m11());
@@ -555,6 +594,8 @@ public final class Lyrics3DRenderer {
     }
 
     private void clearAll() {
+        soloPlacement = null;
+        anchorLine = null;
         for (Slot slot : slots) {
             slot.used = false;
             slot.layout = null;

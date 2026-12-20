@@ -10,6 +10,7 @@ public final class WordRevealTests {
         timedWordsUseTheirTimestamps();
         untimedLinesAreEstimatedInOrder();
         studioTimings();
+        soloTimings();
         System.out.println("WordRevealTests passed");
     }
 
@@ -44,6 +45,54 @@ public final class WordRevealTests {
         require(config.reduceMotion && config.timingOffsetMs==-275 && config.worldLyrics && config.hudAutoHide,
                 "Studio preserves accessibility and sync");
         require(config.copy().lyricsMode==dev.felle.visuals.music.config.LyricsMode.STUDIO,"Copy Studio mode");
+    }
+
+private static void soloTimings() {
+        var lyrics = dev.felle.visuals.music.lyrics.LrcParser.parse("""
+                [00:01.00]<00:01.07>In the <00:01.60>moon<00:01.88>light <00:02.30>!<00:02.39> <00:02.75>now
+                [00:03.30]one two three
+                [00:05.40]
+                """);
+        var timed = new SoloTiming(lyrics.lines().getFirst());
+        require(timed.at(1069)==null && timed.at(1070).text().equals("In"), "First vocal cue");
+        require(timed.at(1460).text().equals("the"), "Distribute a shared timestamp");
+        require(timed.at(1599).text().equals("the") && timed.at(1600).text().equals("moonlight!"), "Exact replacement");
+        require(timed.at(1600)==timed.at(2389), "Syllables and punctuation stay joined");
+        require(timed.at(2390)==null && timed.at(2749)==null, "Silence between words");
+        require(timed.at(2750).text().equals("now") && timed.at(2750).held(), "Final word");
+        require(timed.at(3300)==null && timed.at(1700).text().equals("moonlight!"), "Seek backwards");
+        var plain = new SoloTiming(lyrics.lines().get(1));
+        var order = new java.util.ArrayList<String>();
+        for (long time=3300;time<5400;time++) {
+            var cue=plain.at(time);
+            require(cue != null && !cue.text().contains(" "), "Exactly one visible word");
+            require(plain.at(time)==cue && time>=cue.start() && time<cue.end(), "Pause keeps the same cue");
+            if (order.isEmpty() || !order.getLast().equals(cue.text())) order.add(cue.text());
+        }
+        require(order.equals(List.of("one","two","three")) && plain.at(5400)==null, "Line-only lyric timing");
+        require(new SoloTiming(lyrics.lines().getLast()).at(5700)==null, "Empty instrumental");
+        var config = new dev.felle.visuals.music.config.MusicVisualizerConfig();
+        config.studio();
+        require(config.copy().lyricsReveal==dev.felle.visuals.music.config.LyricsReveal.SINGLE,"Studio opens in Single");
+        try {
+            var dir = java.nio.file.Files.createTempDirectory("solo-config-");
+            var file = dir.resolve("music.json");
+            java.nio.file.Files.writeString(file, """
+                    {"lyricsMode":"STUDIO","fontStyle":"DUET","lyricsReveal":"HIGHLIGHT","hudAutoHide":true,"timingOffsetMs":125}
+                    """);
+            var old = dev.felle.visuals.music.config.MusicVisualizerConfig.load(file);
+            require(old.lyricsReveal==dev.felle.visuals.music.config.LyricsReveal.SINGLE && old.timingOffsetMs==125,
+                    "Old Studio preset adopts one word and preserves sync");
+            old.lyricsReveal=dev.felle.visuals.music.config.LyricsReveal.HIGHLIGHT;
+            old.save(file);
+            require(dev.felle.visuals.music.config.MusicVisualizerConfig.load(file).lyricsReveal==old.lyricsReveal,
+                    "Keep a deliberate choice of Highlight");
+            java.nio.file.Files.deleteIfExists(file);
+            java.nio.file.Files.deleteIfExists(dir.resolve("music.json.bak"));
+            java.nio.file.Files.deleteIfExists(dir);
+        } catch (java.io.IOException error) {
+            throw new AssertionError(error);
+        }
     }
 
     private static void require(boolean condition, String message) { if (!condition) throw new AssertionError(message); }

@@ -4,7 +4,7 @@
       "type": "ttf",
       "file": "fellesvisuals:caveat.ttf",
       "size": 14.0,
-      "oversample": 4.0,
+      "oversample": 10.0,
       "shift": [0.0, 0.0]
     },
     {

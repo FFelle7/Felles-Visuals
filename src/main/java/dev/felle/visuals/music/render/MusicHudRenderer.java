@@ -2,6 +2,7 @@ package dev.felle.visuals.music.render;
 
 import dev.felle.visuals.music.MusicVisualizerManager;
 import dev.felle.visuals.music.config.HudCorner;
+import dev.felle.visuals.music.config.LyricsReveal;
 import dev.felle.visuals.music.config.MusicVisualizerConfig;
 import dev.felle.visuals.music.lyrics.LyricLine;
 import dev.felle.visuals.music.lyrics.LyricWord;
@@ -27,6 +28,10 @@ public final class MusicHudRenderer {
     private float visibility;
     private long lastNanos, worldLyricsSeenNanos;
     private PlaybackSnapshot lastShown;
+    private LyricLine soloLine;
+    private SoloTiming solo;
+    private SoloTiming.Cue soloCue;
+    private Caption soloCaption;
     private LyricLine lastLine;
     private Caption cached;
     private Phrasing phrasing;
@@ -111,10 +116,22 @@ public final class MusicHudRenderer {
      * Whether the world lyrics are showing the active line, judged with the same clock and timeline as the
      * world renderer, so auto-hide never hides the HUD while the world shows nothing.
      */
+    private SoloTiming.Cue activeWord(LyricLine line, long time) {
+        if (line != soloLine) {
+            soloLine = line;
+            solo = new SoloTiming(line);
+        }
+        return solo.at(time);
+    }
+
     private boolean hiddenForWorldLyrics(PlaybackSnapshot snapshot, MusicVisualizerConfig config, long now) {
         if (!config.hudAutoHide || !config.worldLyrics || !config.showLyrics
                 || !snapshot.timing().usable() || !snapshot.lyrics().hasLyrics()) return false;
-        if (LyricsTimeline.activeLine(snapshot.lyrics().lyrics(), LyricsTimeline.lyricTime(snapshot, config.timingOffsetMs, now)) >= 0)
+        var lyrics = snapshot.lyrics().lyrics();
+        long time = LyricsTimeline.lyricTime(snapshot, config.timingOffsetMs, now);
+        int index = LyricsTimeline.activeLine(lyrics, time);
+        if (index >= 0 && (config.lyricsReveal != LyricsReveal.SINGLE
+                || activeWord(lyrics.lines().get(index),time) != null))
             worldLyricsSeenNanos = now;
         return worldLyricsSeenNanos != 0 && now - worldLyricsSeenNanos < AUTO_HIDE_LINGER_NANOS;
     }
@@ -122,7 +139,10 @@ public final class MusicHudRenderer {
     /** A slim pill with the active lyric line (sung group lit), small artwork and elapsed time. */
     private void drawTopPill(GuiGraphicsExtractor graphics, Font font, PlaybackSnapshot shown,
                              MusicVisualizerConfig config, boolean hasArt, float ease, long now) {
-        int width = Math.min(280, graphics.guiWidth() - 60);
+        // Keep the bar steady through short words and the spaces between them.
+        boolean compact = config.lyricsReveal == LyricsReveal.SINGLE && config.showLyrics
+                && shown.timing().usable() && shown.lyrics().hasLyrics();
+        int width = Math.min(compact ? 158 : 280, graphics.guiWidth() - 60);
         if (width < 130) width = graphics.guiWidth() - MARGIN * 2;
         if (width < 60) return;
         int height = 18;
@@ -160,10 +180,12 @@ public final class MusicHudRenderer {
         int activeWidth = caption.activeStart() >= 0
                 ? font.width(caption.text().substring(caption.activeStart(), caption.activeEnd())) : 0;
         int scroll = follow(caption.text(),activeX,fullWidth,textWidth,now,shown,config);
+        if (caption.lyric() && config.lyricsReveal == LyricsReveal.SINGLE && fullWidth < textWidth)
+            textX += (textWidth-fullWidth)/2;
         boolean cutLeft = scroll > 0, cutRight = fullWidth - scroll > textWidth;
         int ellipsis = font.width("…") + 2;
-        int clipX = textX + (cutLeft ? ellipsis : 0);
-        int clipEnd = textX + textWidth - (cutRight ? ellipsis : 0);
+        int clipX = x + 21 + (cutLeft ? ellipsis : 0);
+        int clipEnd = x + 21 + textWidth - (cutRight ? ellipsis : 0);
         graphics.enableScissor(clipX, y + 2, Math.max(clipX + 1, clipEnd), y + height - 2);
         if (caption.activeStart() >= 0) {
             rounded(graphics, textX + activeX - scroll - 2, y + 3, activeWidth + 4, 12, 4, alpha(0x36000000 | lit, ease));
@@ -210,6 +232,15 @@ public final class MusicHudRenderer {
             int index = LyricsTimeline.activeLine(lyrics, lyricTime);
             if (index >= 0) {
                 LyricLine line = lyrics.lines().get(index);
+                if (config.lyricsReveal == LyricsReveal.SINGLE) {
+                    var cue = activeWord(line, lyricTime);
+                    if (cue == null) return new Caption(shown.track().title(), -1, -1, false, false);
+                    if (cue != soloCue) {
+                        soloCue = cue;
+                        soloCaption = new Caption(cue.text(), 0, cue.text().length(), !line.wordTimed(), true);
+                    }
+                    return soloCaption;
+                }
                 if (line != lastLine) {
                     lastLine = line;
                     phrasing = new Phrasing(line);
@@ -218,7 +249,7 @@ public final class MusicHudRenderer {
                 long activeTimestamp = -1;
                 // Use provider groups when present. Only opt into estimated
                 // highlighting for line-timed songs in Highlight mode.
-                if (line.wordTimed() || config.lyricsReveal == dev.felle.visuals.music.config.LyricsReveal.HIGHLIGHT) {
+                if (line.wordTimed() || config.lyricsReveal == LyricsReveal.HIGHLIGHT) {
                     for (int i = 0; i < line.words().size(); i++) {
                         if (phrasing.reveal.start(i) > lyricTime) break;
                         if (lyricTime < phrasing.ends[i]) activeTimestamp = phrasing.reveal.start(i);

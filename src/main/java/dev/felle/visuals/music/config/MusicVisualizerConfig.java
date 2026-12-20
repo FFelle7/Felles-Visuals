@@ -54,8 +54,9 @@ public final class MusicVisualizerConfig {
     public boolean hudAutoHide = false;
     public LyricsAnimationStyle animationStyle = LyricsAnimationStyle.KINETIC;
     public LyricsFontStyle fontStyle = LyricsFontStyle.SCRIPT;
-    /** Words build up one by one as they are sung, or the whole row appears at once. */
-    public LyricsReveal lyricsReveal = LyricsReveal.WORD_BY_WORD;
+    // Save a marker so an explicit switch back to Highlight survives the next load.
+    private final int lyricsLayoutVersion = 2;
+    public LyricsReveal lyricsReveal = LyricsReveal.SINGLE;
     public boolean glow = true;
     public boolean showNextLine = true;
     public String textColor = "#FFFFFF";
@@ -103,7 +104,7 @@ public final class MusicVisualizerConfig {
         if (lyricsMode == null) lyricsMode = LyricsMode.CINEMATIC;
         if (animationStyle == null) animationStyle = LyricsAnimationStyle.KINETIC;
         if (fontStyle == null) fontStyle = LyricsFontStyle.SCRIPT;
-        if (lyricsReveal == null) lyricsReveal = LyricsReveal.WORD_BY_WORD;
+        if (lyricsReveal == null) lyricsReveal = LyricsReveal.SINGLE;
         textColor = hex(textRgb());
         accentColor = hex(accentRgb());
         textScale = bound(textScale, 0.5f, 2f, 1f);
@@ -124,12 +125,12 @@ public final class MusicVisualizerConfig {
     public void studio() {
         worldLyrics = showLyrics = true;
         lyricsMode = LyricsMode.STUDIO;
-        lyricsReveal = LyricsReveal.HIGHLIGHT;
+        lyricsReveal = LyricsReveal.SINGLE;
         fontStyle = LyricsFontStyle.DUET;
         animationStyle = LyricsAnimationStyle.KINETIC;
         hudAutoHide = true;
         opacity = textScale = animationSpeed = animationIntensity = 1f;
-        verticalPosition = .22f;
+        verticalPosition = .16f;
     }
 
     public void copyFrom(MusicVisualizerConfig other) {
@@ -196,6 +197,11 @@ public final class MusicVisualizerConfig {
             // Older configs kept reduced motion under the removed True Cinema settings.
             read(json, "cinemaReduceMotion", value -> result.reduceMotion = bool(value));
             read(json, "reduceMotion", value -> result.reduceMotion = bool(value));
+            // Migrate only the previous Studio preset. Preserve hand-picked reveals.
+            if (!json.has("lyricsLayoutVersion") && result.lyricsMode == LyricsMode.STUDIO
+                    && result.lyricsReveal == LyricsReveal.HIGHLIGHT && result.fontStyle == LyricsFontStyle.DUET
+                    && result.hudAutoHide && result.animationStyle == LyricsAnimationStyle.KINETIC)
+                result.lyricsReveal = LyricsReveal.SINGLE;
             result.normalize();
         } catch (IOException | RuntimeException error) {
             LOGGER.warning("Could not read music settings (" + error.getClass().getSimpleName() + "). Using defaults.");

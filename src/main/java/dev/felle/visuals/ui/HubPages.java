@@ -424,7 +424,7 @@ final class HubPages {
                                                 () -> c.hudCorner, v -> { c.hudCorner = v; MusicVisualizerClient.applyConfig(); })),
                                 new Row("Album art", "Show artwork in the HUD.", music(() -> c.showAlbumArt, v -> c.showAlbumArt = v))),
                         new Section("Lyrics",
-                                new Row("Vertical clips", "Set up short camera-facing phrases for a 9 × 16 crop. Keeps your colours, timing and motion preference.",
+                                new Row("Vertical clips", "Show one word at a time in the centre of a 9 × 16 clip. Keeps your colours, sync and motion preference.",
                                         new ButtonControl("Use Studio", false, () -> {
                                             c.studio();
                                             MusicVisualizerClient.applyConfig();
@@ -443,13 +443,13 @@ final class HubPages {
                                                     MusicVisualizerClient.applyConfig();
                                                     MusicVisualizerClient.repositionLyrics();
                                                 }), () -> c.worldLyrics),
-                                new Row("Reveal", "Build adds words in time. Highlight follows the vocal in colour. Line shows the phrase together.",
+                                new Row("Reveal", "Single replaces the word on each cue. Build adds words. Highlight follows the vocal. Line shows the full text.",
                                         new SegmentedControl<>(List.of(dev.felle.visuals.music.config.LyricsReveal.values()), reveal -> reveal.label,
-                                                () -> c.lyricsReveal, v -> { c.lyricsReveal = v; MusicVisualizerClient.applyConfig(); }), () -> c.worldLyrics),
+                                                () -> c.lyricsReveal, v -> { c.lyricsReveal = v; MusicVisualizerClient.applyConfig(); }), () -> c.showLyrics && (c.worldLyrics || c.showHud)),
                                 new Row("Style", "Float, Kinetic or Slow fade motion.",
                                         new SegmentedControl<>(List.of(LyricsAnimationStyle.values()), style -> style.label,
                                                 () -> c.animationStyle, v -> { c.animationStyle = v; MusicVisualizerClient.applyConfig(); })),
-                                new Row("Font", "Duet pairs a clean sans serif with a handwritten ending. Inter keeps every word in the same typeface.",
+                                new Row("Font", "Duet switches to handwriting on held words and endings. Inter keeps a consistent typeface.",
                                         new CycleControl<>(List.of(LyricsFontStyle.values()), font -> font.label,
                                                 () -> c.fontStyle, v -> { c.fontStyle = v; MusicVisualizerClient.applyConfig(); })),
                                 new Row("Colors", "Text and accent colour theme.",

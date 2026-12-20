@@ -140,7 +140,7 @@ final class StudioLyrics {
         poses.popPose();
     }
 
-    private static void layer(SubmitNodeCollector collector, PoseStack poses, FormattedCharSequence seq,
+    static void layer(SubmitNodeCollector collector, PoseStack poses, FormattedCharSequence seq,
                               float x, float y, float z, int color) {
         if ((color >>> 24)<26) return;
         poses.pushPose();
