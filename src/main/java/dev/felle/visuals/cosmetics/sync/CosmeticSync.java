@@ -11,6 +11,7 @@ import dev.felle.visuals.cosmetics.CapeManager;
 import dev.felle.visuals.cosmetics.CosmeticCategory;
 import dev.felle.visuals.cosmetics.CosmeticCatalog;
 import dev.felle.visuals.cosmetics.CosmeticStyle;
+import dev.felle.visuals.cosmetics.SkyCollection;
 import dev.felle.visuals.cosmetics.hat.HatSettings;
 import dev.felle.visuals.cosmetics.hat.HatTransform;
 import dev.felle.visuals.cosmetics.hat.Hats;
@@ -213,21 +214,21 @@ public final class CosmeticSync {
         data.addProperty("v", VERSION);
         data.add("settings", worn);
         worn.addProperty("enableImperfection", own.enableImperfection);
-        if (own.wingsEnabled && !own.hideWings && CosmeticCatalog.selectableWing(own.wingsPattern)
+        if (own.wingsEnabled && !SkyCollection.piece(own.wingsPattern) && !own.hideWings && CosmeticCatalog.selectableWing(own.wingsPattern)
                 && !CosmeticCatalog.concealedWing(own, own.wingsPattern)) {
             worn.addProperty("wingsEnabled", true);
             worn.addProperty("wingsPattern", own.wingsPattern);
             worn.addProperty("wingsColor", own.wingsColor);
             worn.addProperty("wingsAura", own.wingsAura);
         }
-        if (own.bandanaEnabled && !own.hideHeadbands && CosmeticCatalog.selectableHeadband(own.bandanaPattern)
+        if (own.bandanaEnabled && !SkyCollection.piece(own.bandanaPattern) && !own.hideHeadbands && CosmeticCatalog.selectableHeadband(own.bandanaPattern)
                 && !CosmeticCatalog.concealedSet(own, own.bandanaPattern)) {
             worn.addProperty("bandanaEnabled", true);
             worn.addProperty("bandanaPattern", own.bandanaPattern);
             worn.addProperty("bandanaColor", own.bandanaColor);
             worn.addProperty("bandanaAura", own.bandanaAura);
         }
-        if (own.auraEnabled && !own.hideAuras && !dev.felle.visuals.cosmetics.FounderEffects.special(own.collectionAura)) {
+        if (own.auraEnabled && !SkyCollection.piece(own.collectionAura) && !own.hideAuras && !dev.felle.visuals.cosmetics.FounderEffects.special(own.collectionAura)) {
             worn.addProperty("auraEnabled", true);
             worn.addProperty("auraColor", own.auraColor);
             worn.addProperty("auraColor2", own.auraColor2);
@@ -241,7 +242,7 @@ public final class CosmeticSync {
             worn.addProperty("auraGround", own.auraGround);
         }
         if (own.capeEnabled && !own.hideCapes && !CosmeticCatalog.concealedCape(own)) {
-            if (CosmeticStyle.exists(own.capeTheme) && CosmeticStyle.of(own.capeTheme).hasThemedCape()) {
+            if (!SkyCollection.piece(own.capeTheme) && CosmeticStyle.exists(own.capeTheme) && CosmeticStyle.of(own.capeTheme).hasThemedCape()) {
                 worn.addProperty("capeTheme", own.capeTheme);
                 worn.addProperty("capeColor", own.capeColor);
             } else if (own.capeTheme.isEmpty() && (CosmeticCatalog.bundledCapes().contains(own.capeName)
@@ -430,6 +431,11 @@ public final class CosmeticSync {
         SkySettings settings = data.has("settings") ? GSON.fromJson(data.get("settings"), SkySettings.class) : null;
         if (settings == null) settings = new SkySettings();
         settings.normalize();
+        // Never accept a private collection piece from a peer, including a hand-written loadout.
+        if (SkyCollection.piece(settings.wingsPattern)) settings.wingsEnabled = false;
+        if (SkyCollection.piece(settings.bandanaPattern)) settings.bandanaEnabled = false;
+        if (SkyCollection.piece(settings.capeTheme)) settings.capeEnabled = false;
+        if (SkyCollection.piece(settings.collectionAura)) settings.auraEnabled = false;
         settings.hatPreview = "";
         JsonObject cape = data.has("cape") && data.get("cape").isJsonObject() ? data.getAsJsonObject("cape") : null;
         String capeName = "";

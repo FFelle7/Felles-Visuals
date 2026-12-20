@@ -30,9 +30,38 @@ final class SurfaceWriter {
     }
 
     void vertex(float[] p, float u, float v, float[] n, float shade) {
+        mirroredVertex(p, u, v, n, shade, 1);
+    }
+
+    void mirroredVertex(float[] p, float u, float v, float[] n, float shade, int side) {
         int alpha = Math.round(Math.clamp(shade, 0f, 1f) * 255f);
-        out.addVertex(pose, p[0], p[1], p[2]).setColor(alpha << 24 | rgb).setUv(u, v)
-            .setUv1(style, part).setLight(light).setNormal(pose, n[0], n[1], n[2]);
+        out.addVertex(pose, side * p[0], p[1], p[2]).setColor(alpha << 24 | rgb).setUv(u, v)
+            .setUv1(style, part).setLight(light).setNormal(pose, side * n[0], n[1], n[2]);
+    }
+
+    private static final ThreadLocal<float[][][]> RINGS = ThreadLocal.withInitial(() -> new float[21][4][3]);
+    private final float[] faceNormal = new float[3];
+
+    float[][][] rings(int count) {
+        float[][][] points = RINGS.get();
+        if (points.length < count) RINGS.set(points = new float[count][4][3]);
+        return points;
+    }
+
+    /** Same flat shading and winding as quad(), with no copied corners or temporary UV arrays. */
+    void rib(float[] a, float[] b, float[] c, float[] d, float u, float end, float v, float far, int side) {
+        float x=b[0]-a[0], y=b[1]-a[1], z=b[2]-a[2];
+        float dx=c[0]-a[0], dy=c[1]-a[1], dz=c[2]-a[2];
+        float nx=y*dz-z*dy, ny=z*dx-x*dz, nz=x*dy-y*dx;
+        float len=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
+        float inv=len<1e-7f ? 0f : side/len;
+        faceNormal[0]=nx*inv;
+        faceNormal[1]=ny*inv;
+        faceNormal[2]=inv==0f ? 1f : nz*inv;
+        mirroredVertex(a,u,v,faceNormal,1f,side);
+        mirroredVertex(b,end,v,faceNormal,1f,side);
+        mirroredVertex(c,end,far,faceNormal,1f,side);
+        mirroredVertex(d,u,far,faceNormal,1f,side);
     }
 
     /** A flat quad with one normal; corners are given in order around the face. */

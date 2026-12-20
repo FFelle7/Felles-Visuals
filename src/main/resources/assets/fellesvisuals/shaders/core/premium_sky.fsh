@@ -40,6 +40,9 @@ bool reflectedProjection() {
     return false;
 #endif
 }
+#ifdef SKY_ART
+uniform sampler2D SkyArtwork;
+#endif
 uniform sampler2D SkyNoise; // baked cloud noise: billows, detail, strands, drift (tools/sky_noise.py)
 #ifdef CLOUD_CACHE_READ
 uniform sampler2D CloudCache; // premultiplied linear cloud light and aurora across the upper hemisphere
@@ -1514,10 +1517,19 @@ vec4 finishSky(vec3 color, vec3 rd, float day, float footprint, float time) {
     float horizonHaze=exp(-square((rd.y+0.06)*6.0))*mix(0.03,0.14,day);
     // World Colours fog: a broad band so distant land and sky fade into the same colour.
     horizonHaze+=Ambient.z*exp(-square(max(rd.y,0.0)*3.2));
+#ifdef SKY_ART
+    if (PaletteCloud.w > .5) {
+        lowerFog=0.0;
+        horizonHaze*=smoothstep(-.30,.0,rd.y);
+    }
+#endif
     color=mix(color,FogColor.rgb*gFogShade,clamp(lowerFog+horizonHaze,0.0,1.0));
     // Distance mist merges with terrain at the horizon while preserving depth in the storm ceiling.
     if (gStorm>0.001) {
         float overhead=smoothstep(-0.05,0.75,rd.y);
+#ifdef SKY_ART
+        if (PaletteCloud.w>.5) overhead=smoothstep(.0,.75,abs(rd.y));
+#endif
         vec3 mist=FogColor.rgb*mix(1.0,0.80,overhead);
         mist*=1.0+(noise3(vec3(rd.xz/(abs(rd.y)+0.35)*0.8,time*0.01))-0.5)*0.06;
         // "Sky through mist": the horizon stays matched to the world fog, the sky opens up overhead.
@@ -2595,6 +2607,200 @@ vec4 nebulaSky(vec3 rd, float footprint, float time) {
     return vec4(color,1.0-banks.a*0.80);
 }
 
+#ifdef SKY_ART
+// The north view uses the original 68-degree lens. The remaining dome is covered with
+// overlapping charts cut from quiet cloud banks, avoiding a second sun and a pole seam.
+// A manual angular footprint keeps mip selection continuous across chart boundaries.
+vec3 artSample(vec2 uv, float pixelWidth) {
+    return textureLod(SkyArtwork,uv*vec2(1.0,1530.0/816.0),max(0.0,log2(max(pixelWidth,1.0))-0.32)).rgb;
+}
+
+vec3 outerDome(vec3 rd, vec2 wind, float footprint) {
+    // Side charts and a south chart. None cross the focal region in the middle of the canvas.
+    float back=smoothstep(-0.19,0.22,rd.z-0.85*abs(rd.x));
+    // Let the zenith chart descend over the north edge. Its UVs remain continuous
+    // through x=0, including the narrow area above the original composition.
+    float cap=smoothstep(.43,.78,rd.y+.42*max(-rd.z-abs(rd.x)*.9,0.0));
+    vec3 sky=vec3(0.0);
+    if (cap<1.0) {
+        float e=max(rd.y,0.0);
+        if (back<1.0) {
+            vec2 q=vec2(rd.z,e)/(1.0+abs(rd.x));
+            vec2 offset=wind*vec2(.044,.054)*smoothstep(0.0,.35,e);
+            vec2 east=vec2(.216+.225*q.x,.486-.81*q.y)+offset;
+            vec2 west=vec2(.188-.204*q.x,.488-.92*q.y)+offset;
+            float join=smoothstep(-.30,.30,rd.x);
+            if (join<1.0) sky=artSample(west,footprint*560.0);
+            if (join>0.0) sky=mix(sky,artSample(east,footprint*560.0),join);
+        }
+        if (back>0.0) {
+            vec2 q=vec2(rd.x,e)/(1.0+max(rd.z,0.0));
+            vec2 uv=vec2(.883+.160*q.x,.493-.75*q.y)+wind*.032;
+            vec3 far=artSample(uv,footprint*530.0);
+            sky=mix(sky,far,back);
+        }
+    }
+    if (cap>0.0) {
+        vec2 uv=vec2(.198,.179)+swirl(rd.xz,-.8)*vec2(.185,.17)+wind*.031;
+        vec3 zenith=artSample(uv,footprint*545.0);
+        sky=mix(sky,zenith*(1.0-.27*smoothstep(.70,1.0,rd.y)),cap);
+    }
+    return sky;
+}
+
+vec3 artTint(vec3 rgb, int mode, int style) {
+    if (style==4) {
+        // The source is turquoise. Rotate by the slider's *absolute* hue while keeping
+        // the little blue and green variations on either side of the main cloud colour.
+        float hue=265.0+Weather.w*360.0;
+        float violet=max(0.0,1.0-abs(hue-265.0)/65.0);
+        float v=max(rgb.r,max(rgb.g,rgb.b));
+        float c=v-min(rgb.r,min(rgb.g,rgb.b));
+        if (c>0.00001) {
+            float h=v==rgb.r ? (rgb.g-rgb.b)/c : v==rgb.g ? 2.0+(rgb.b-rgb.r)/c : 4.0+(rgb.r-rgb.g)/c;
+            vec3 phase=mod(h+(hue-186.0)/60.0+vec3(0,4,2),6.0);
+            float shade=1.0-smoothstep(.47,1.0,v);
+            rgb=(v-c*(1.0-.32*violet*shade)*clamp(2.0-abs(phase-3.0),0.0,1.0))*(1.0-.19*violet*shade);
+        }
+        return clamp(mix(vec3(dot(rgb,vec3(.299,.587,.114))),rgb,FogColor.w),0.0,1.0);
+    }
+    if (mode==6) return mix(rgb*vec3(1.0,1.08,1.16),mix(rgb.bgr,rgb.gbr,.42),smoothstep(.0,.19,rgb.r-rgb.b));
+    if (mode==7) return vec3(max(rgb.r,rgb.b*.94),rgb.g*.57+pow(rgb.g,4.0)*.43,rgb.b*.54+pow(rgb.b,3.0)*.46);
+    if (mode==8) return vec3(rgb.r*.94,rgb.g*.48+.4*pow(rgb.g,3.0),rgb.b*.70+rgb.r*.31);
+    return rgb;
+}
+
+// Solar and Cyan feature painted rings. When disabled, reveal an unbroken disc with
+// a sunlit limb. The other eclipse presets can opt into a thin procedural ring.
+vec3 artEclipse(vec3 base, vec3 beyond, vec2 p, float pixel, bool bakedRing, float time) {
+    float r=length(p);
+    if (r>3.9) return base;
+    vec2 plane=swirl(vec2(p.x,-p.y),-.32);
+    if (bakedRing && !paletteFlag(2)) {
+        float rr=length(plane*vec2(1.0,3.2));
+        float cover=(1.0-smoothstep(2.45,3.65,rr))*(1.0-smoothstep(2.50,3.28,r));
+        cover=max(cover,1.0-smoothstep(.94,1.04,r));
+        float rim=exp(-abs(r-1.0)*4.4);
+        vec3 shine=mix(PaletteGlow.rgb,PaletteCore.rgb,rim);
+        vec3 corona=screen(beyond*.76,shine*(.68*rim+.17*exp(-abs(r-1.0))));
+        vec3 shadow=mix(vec3(.026,.020,.056),PaletteGlow.rgb*.18,.55-.43*p.y);
+        vec3 clean=mix(shadow+PaletteGlow.rgb*.09*pow(min(1.0,r),6.0),corona,smoothstep(1.0-pixel,1.0+pixel,r));
+        clean=screen(clean,shine*exp(-square((r-1.0)/max(.028,pixel)))*1.25);
+        base=mix(base,clean,cover);
+    } else if (!bakedRing && paletteFlag(2)) {
+        float rr;
+        float ring=skyRing(plane,.26,pixel,rr);
+        float edge=exp(-square((rr-1.51)/max(.036,pixel*2.0)))+.7*exp(-square((rr-2.09)/max(.025,pixel*2.0)));
+        base=screen(base,mix(PaletteGlow.rgb,PaletteCore.rgb,.62)*ring*(.28+edge));
+    }
+    float ray=sin(dot(p,vec2(4.0,6.0))+time*.68);
+    return screen(base,PaletteGlow.rgb*(.065+.04*ray)*exp(-abs(r-1.0)*7.0));
+}
+
+// Stereographic projection has no seams inside either hemisphere.
+vec3 artGlints(vec3 rd, float footprint, float time) {
+    if (Stars.x<=0.0 || Stars.y<=0.0 || Screen.w<.5) return vec3(0.0);
+    vec2 pos=skyChart(rd)*19.0;
+    vec3 p=fract(floor(pos).xyx*vec3(.1031,.1030,.0973));
+    p+=dot(p,p.yzx+33.33);
+    vec3 rnd=fract((p.xxy+p.yzz)*p.zyx);
+    vec2 q=abs(fract(pos)-(.18+.64*rnd.xy));
+    float size=clamp(footprint*23.0,.016,.085);
+    float ray=min(q.x,q.y)*4.0+max(q.x,q.y);
+    float star=1.0-smoothstep(.0,size*3.1,ray);
+    float pulse=.55+.45*sin(time*Stars.w*(1.1+rnd.x)+rnd.y*19.0);
+    return vec3(.82,.92,1.0)*star*pulse*smoothstep(1.-clamp(.23*Stars.x,.01,.95),1.0,rnd.z)*min(Stars.y,2.0)*3.2;
+}
+
+vec3 artSky(int style, vec3 rd, float footprint, float aa, float time, vec3 moon, float moonVisible) {
+    int mode=int(PaletteCloud.w+.5);
+    bool fire=style==18;
+    bool spin=mode==4 || (fire && paletteFlag(4));
+    vec3 fog=style==4 ? FogColor.rgb : PaletteHorizon.rgb;
+// A second, offset hemisphere uses the same resident canvas. Keep the true
+    // view direction outside this function for weather, world fog and occlusion.
+    float hemisphere=1.0;
+    if (rd.y < 0.0) {
+        rd.y=-rd.y;
+        rd.xz=vec2(-rd.z,rd.x);
+        hemisphere=1.0-.12*smoothstep(0.0,.38,rd.y);
+        moonVisible=0.0;
+    }
+    vec3 depth=fog; // the two hemispheres meet at exactly the same horizon colour
+    vec2 chart=skyChart(rd);
+    vec2 wind=drift(chart*.24+vec2(time*.0041,-time*.0016));
+    vec2 plane=rd.xy/max(-rd.z,.28);
+    vec2 uv=vec2(.5,.51)+plane*vec2(1.0/2.40,-1.0/1.35);
+    // Keep a full-resolution, rectilinear centre. Overlap the outer charts at the frame edges.
+    float blend=max(smoothstep(.376,.496,abs(uv.x-.5)),1.0-smoothstep(.002,.120,uv.y));
+    blend=max(blend,smoothstep(-.64,-.42,rd.z));
+    vec2 focus=vec2(PaletteCore.w,PaletteGlow.w);
+    vec2 p=(uv-focus)*vec2(1.0,.5625)/PaletteAccent.w;
+    float r=length(p);
+    vec3 around=vec3(0.0);
+    if (blend>0.0 || (mode==2 && !paletteFlag(2))) around=outerDome(rd,wind,footprint);
+    vec3 rgb=around;
+    if (blend<1.0) {
+        vec2 at=uv;
+        float mask=smoothstep(.95,2.4,r);
+        // Gas drifts gently. A planet's limb, stars near the disc and the accretion plane stay rigid.
+        at+=wind*vec2(.012,.017)*(style==4 ? 1.0 : mask)*smoothstep(0.0,.14,rd.y);
+        if (spin) {
+            // Advect bright knots along the arms. Two offset phases keep the motion
+            // one-way without winding the texture tighter every minute.
+            float flow=exp(-.72*r*r);
+            float phase=fract(time*(fire ? .090 : .054));
+            vec2 scale=PaletteAccent.w*vec2(1.0,1.777778);
+            vec2 first=at+(swirl(p,flow*(phase-.5)*.54)-p)*scale;
+            vec2 second=at+(swirl(p,flow*(fract(phase+.5)-.5)*.54)-p)*scale;
+            float px=footprint*1133.33/max(-rd.z,.35);
+            float w=.5-.5*cos(phase*2.0*PI);
+            rgb=mix(artSample(second,px),artSample(first,px),w);
+        } else {
+            if (mode==3) at.y+=.009*sin(uv.x*38.0+time*.42)*(1.0-smoothstep(.10,.29,uv.y));
+            rgb=artSample(at,footprint*1133.33/max(-rd.z,.35));
+        }
+        if (style==7) rgb=artEclipse(rgb,around,p,aa/(2.4*PaletteAccent.w),mode==2,time);
+        if (style==19 && r<1.05) {
+            float shine=.5+.5*sin(p.x*3.0-p.y*1.6+time*.46);
+            rgb=screen(rgb,PaletteGlow.rgb*shine*.095*exp(-abs(r-1.0)*9.0));
+        }
+        if (spin || mode==5 || style==11 || style==20) {
+            float flicker=.54+.28*sin(time*.86)+.18*sin(time*1.79+.2);
+            rgb=screen(rgb,PaletteGlow.rgb*.095*exp(-r*r*.74)*flicker);
+        }
+        rgb=mix(rgb,around,blend);
+    }
+    rgb=artTint(rgb,mode,style);
+    // Soft, moving foreground mist. The central veil bridges any part of a low orbit
+    // hidden in the source. It disappears before reaching the planet's equator.
+    float near=exp(-square((uv.x-.5)*18.0))*(1.0-blend);
+    float veil=(mode==3 ? .134 : .119)*near;
+    float haze=1.0-smoothstep(.0,.082+veil+wind.x*.032,rd.y);
+    float pulse=textureLod(SkyNoise,chart*.42+vec2(-time*.003,.13),0.0).a-.5;
+    rgb=mix(rgb*(1.0+.075*pulse),depth*(1.0+.045*wind.y*smoothstep(.0,.11,rd.y)),haze);
+    vec3 light=unpaint(rgb * hemisphere);
+    float clear=smoothstep(.02,.17,rd.y);
+    float visible=mix(smoothstep(1.05,1.6,r),1.0,blend)*clear;
+    if (fire) {
+        float bolt=distantBolt(rd,-.67,.37,.31,footprint,time)+distantBolt(rd,.65,.31,.77,footprint,time)
+                   +distantBolt(rd,-2.4,.30,.12,footprint,time);
+        light+=palLight(PaletteGlow.rgb)*bolt*.58;
+        light+=embers(rd,time,palLight(PaletteGlow.rgb),palLight(PaletteCore.rgb))*.73;
+    } else {
+        // The illustration already supplies the fine star field. Only animate bright points.
+        vec3 sparkle=artGlints(rd,footprint,time);
+        sparkle=mix(vec3(dot(sparkle,vec3(.30,.59,.11))),sparkle,Stars.z);
+        light+=max(sparkle,vec3(0.0))*visible*mix(.026,.052,blend);
+        light+=meteors(rd,time,footprint)*visible;
+        if (style==4 || style==19 || style==20)
+            light+=cometFlight(rd,footprint,time,5,vec3(.84,.94,1.0),vec3(.32,.68,1.0),.14)*visible*.19;
+    }
+    if (moonVisible>.5) light+=moonLight(rd,moon,aa,footprint,1.0)*clear*.46;
+    return light;
+}
+#endif
+
 vec3 paletteSky(int style, vec3 rd, float footprint, float aa, float time, vec3 moon, float moonVisible) {
     if (style==7) return colorEclipse(rd,footprint,aa,time);
     if (style==11) return singularitySky(rd,footprint,time);
@@ -2620,9 +2826,20 @@ void main() {
         vec4 farWorld=InverseViewProjection*vec4(screenPosition,0.0,1.0);
         rd=normalize(farWorld.xyz*nearWorld.w-nearWorld.xyz*farWorld.w);
         rd.y=-rd.y;
-        if (rd.y < -0.7) { fragColor=vec4(FogColor.rgb,1.0); return; }
     } else {
         rd=normalize(nearWorld.xyz/nearWorld.w);
+    }
+#endif
+#ifndef CLOUD_CACHE_WRITE
+    // Other presets have no lower chart. Continue their dome through the horizon,
+    // easing the rotation in from zero so the clouds still meet along the equator.
+    if (rd.y < 0.0
+#ifdef SKY_ART
+        && PaletteCloud.w < .5
+#endif
+    ) {
+        rd.y = -rd.y;
+        rd.xz = swirl(rd.xz, 1.15 * rd.y * rd.y);
     }
 #endif
     gRdDx=dFdx(rd);
@@ -2664,6 +2881,18 @@ void main() {
         fragColor.rgb+=aurora(rd,time,footprint)*night*(1.0-rain)*(1.0-fragColor.a);
     return;
 #endif
+    #ifdef SKY_ART
+    #ifdef SKY_ART_ONLY
+    {
+    #else
+    if (PaletteCloud.w > 0.5) {
+    #endif
+        vec3 light=artSky(themeStyle,rd,footprint,aa,time,moon,moonVisible);
+        vec4 ceiling=weatherDeck(rd,day,footprint,time);
+        fragColor=finishSky(light*(1.0-ceiling.a)+ceiling.rgb,rd,day,footprint,time);
+        return;
+    }
+    #endif
     // The recolourable skies, and an eclipse or black hole worn in colour, are whole scenes of their own.
     if (themeStyle>=18 || (themeStyle==7 || themeStyle==11) && paletteOn()) {
         vec3 themed=paletteSky(themeStyle,rd,footprint,aa,time,moon,moonVisible);

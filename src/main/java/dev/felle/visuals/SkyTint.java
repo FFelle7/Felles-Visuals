@@ -12,7 +12,8 @@ public enum SkyTint {
     AMBER("Amber", 35f, 1.1f, 0xF2A33A),
     GREEN("Green", 140f, 1f, 0x3FD98A),
     BLUE("Blue", 220f, 1f, 0x4C8DFF),
-    VIOLET("Violet", 275f, 1f, 0x9B6BFF);
+    VIOLET("Violet", 275f, 1f, 0x9B6BFF),
+    TURQUOISE("Turquoise", 186f, 1f, 0x41DFDE);
 
     public final String label;
     public final float hue, saturation;

@@ -22,29 +22,32 @@ import java.util.List;
 public enum SkyPalette {
     //                owner, label,            core,     glow,     accent,   deep,     horizon,  second gas, shape a, b, c, d, traits
     ECLIPSE_SILVER(SkyStyle.ECLIPSE, "Silver",       0xF0F4FF, 0xC9D4E8, 0x5A6A8A, 0x080A12, 0x0D1014, 0x404858, 0.100f, 1.00f, 0.28f, -0.35f, Trait.SHIPPED),
-    ECLIPSE_SOLAR(SkyStyle.ECLIPSE, "Solar",         0xFFEBB0, 0xFF9C22, 0xB5651D, 0x140C07, 0x21120A, 0x5A2A10, 0.120f, 1.60f, 0.26f, -0.38f, 0),
-    ECLIPSE_CRIMSON(SkyStyle.ECLIPSE, "Crimson",     0xFFD27A, 0xFF3A18, 0x8E1A14, 0x16070A, 0x210A0A, 0x5A1420, 0.140f, 1.70f, 0.22f, -0.20f, 0),
-    ECLIPSE_VIOLET(SkyStyle.ECLIPSE, "Violet",       0xF2E8FF, 0xC29CE4, 0x6E4E96, 0x0B0A1C, 0x251A31, 0x3C2C48, 0.062f, 2.40f, 0.30f, -0.30f, 0),
-    ECLIPSE_CYAN(SkyStyle.ECLIPSE, "Cyan violet",    0xE8F8FF, 0x74C8EA, 0xA468D4, 0x090D20, 0x17122B, 0x54387A, 0.108f, 1.20f, 0.27f, -0.36f, 0),
+    ECLIPSE_SOLAR(SkyStyle.ECLIPSE, "Solar",         0xFFEBB0, 0xFF9C22, 0xB5651D, 0x140C07, 0x885432, 0x5A2A10, 0.120f, 1.60f, 0.26f, -0.38f, 0),
+    ECLIPSE_CRIMSON(SkyStyle.ECLIPSE, "Crimson",     0xFFD27A, 0xFF3A18, 0x8E1A14, 0x16070A, 0x721E19, 0x5A1420, 0.140f, 1.70f, 0.22f, -0.20f, 0),
+    ECLIPSE_VIOLET(SkyStyle.ECLIPSE, "Violet",       0xF2E8FF, 0xC29CE4, 0x6E4E96, 0x0B0A1C, 0x3D2E59, 0x3C2C48, 0.062f, 2.40f, 0.30f, -0.30f, 0),
+    ECLIPSE_CYAN(SkyStyle.ECLIPSE, "Cyan violet",    0xE8F8FF, 0x74C8EA, 0xA468D4, 0x090D20, 0x172640, 0x54387A, 0.108f, 1.20f, 0.27f, -0.36f, 0),
 
     HOLE_EMBER(SkyStyle.SINGULARITY, "Ember",        0xFFE0C0, 0xFF7A22, 0x5A2EA0, 0x050308, 0x0D1014, 0x402870, 1.00f, 0.00f, 0f, 0f, Trait.SHIPPED),
-    HOLE_CYAN(SkyStyle.SINGULARITY, "Nebula",        0xF2EAFF, 0xB84DFF, 0x3CF2FF, 0x070A18, 0x0C1122, 0x121830, 1.00f, 0.00f, 0f, 0f, 0),
-    HOLE_GOLDEN(SkyStyle.SINGULARITY, "Solar",       0xFFF4D8, 0xD97218, 0xFFD478, 0x0D0906, 0x281A11, 0x1F1712, 1.00f, 0.00f, 0f, 0f, 0),
-    HOLE_CRIMSON(SkyStyle.SINGULARITY, "Crimson",    0xFFE8D2, 0xD0303A, 0xFF7A2A, 0x0C0406, 0x200B0F, 0x26101A, 1.00f, 0.00f, 0f, 0f, 0),
+    HOLE_CYAN(SkyStyle.SINGULARITY, "Nebula",        0xF2EAFF, 0xB84DFF, 0x3CF2FF, 0x070A18, 0x162946, 0x121830, 1.00f, 0.00f, 0f, 0f, 0),
+    HOLE_GOLDEN(SkyStyle.SINGULARITY, "Solar",       0xFFF4D8, 0xD97218, 0xFFD478, 0x0D0906, 0x152640, 0x1F1712, 1.00f, 0.00f, 0f, 0f, 0),
+    HOLE_CRIMSON(SkyStyle.SINGULARITY, "Crimson",    0xFFE8D2, 0xD0303A, 0xFF7A2A, 0x0C0406, 0x471A24, 0x26101A, 1.00f, 0.00f, 0f, 0f, 0),
 
-    RING_EMBER(SkyStyle.RINGED_PLANET, "Ember",      0xFFE27A, 0xFF6A1C, 0xB83622, 0x120A0C, 0x381915, 0x70345C, 0.135f, 0.30f, 0.36f, 0f, 0),
-    RING_EMERALD(SkyStyle.RINGED_PLANET, "Emerald",  0xD8FFB0, 0x4CE06A, 0x1FA58A, 0x06121A, 0x134A3E, 0x24587C, 0.135f, 0.30f, 0.36f, 0f, Trait.MUTED),
-    RING_GOLDEN(SkyStyle.RINGED_PLANET, "Golden",    0xFFF3C0, 0xF0C050, 0x3E8CA0, 0x14110C, 0x584429, 0x2A6680, 0.135f, 0.30f, 0.36f, 0f, 0),
-    RING_TURQUOISE(SkyStyle.RINGED_PLANET, "Turquoise", 0xD6FFF6, 0x3FD8C8, 0x2F9E6A, 0x06101C, 0x173C4C, 0x20508C, 0.135f, 0.30f, 0.36f, 0f, 0),
-    RING_FROST(SkyStyle.RINGED_PLANET, "Frost",      0xF6FFFF, 0xBCE2FF, 0x6A9CD0, 0x081230, 0x7F95BA, 0x56699E, 0.360f, 0.28f, 0.34f, 1f, 0),
+    RING_EMBER(SkyStyle.RINGED_PLANET, "Ember",      0xFFE27A, 0xFF6A1C, 0xB83622, 0x120A0C, 0x643128, 0x70345C, 0.135f, 0.30f, 0.36f, 0f, 0),
+    RING_EMERALD(SkyStyle.RINGED_PLANET, "Emerald",  0xD8FFB0, 0x4CE06A, 0x1FA58A, 0x06121A, 0x21826F, 0x24587C, 0.135f, 0.30f, 0.36f, 0f, Trait.MUTED),
+    RING_GOLDEN(SkyStyle.RINGED_PLANET, "Golden",    0xFFF3C0, 0xF0C050, 0x3E8CA0, 0x14110C, 0xAC906E, 0x2A6680, 0.135f, 0.30f, 0.36f, 0f, 0),
+    RING_TURQUOISE(SkyStyle.RINGED_PLANET, "Turquoise", 0xD6FFF6, 0x3FD8C8, 0x2F9E6A, 0x06101C, 0x296F8D, 0x20508C, 0.135f, 0.30f, 0.36f, 0f, 0),
+    RING_FROST(SkyStyle.RINGED_PLANET, "Frost",      0xF6FFFF, 0xBCE2FF, 0x6A9CD0, 0x081230, 0xAFC7E4, 0x56699E, 0.360f, 0.28f, 0.34f, 1f, 0),
 
-    VORTEX_AZURE(SkyStyle.COSMIC_VORTEX, "Azure",    0xE8FCFF, 0x45D4EE, 0x1C58B4, 0x030A1C, 0x0A3248, 0x1C5660, 0.88f, 3.0f, 3f, 0.00f, 0),
-    VORTEX_GOLD(SkyStyle.COSMIC_VORTEX, "Golden rift", 0xFFF6D8, 0xFFB040, 0xB04A28, 0x100A08, 0x3E2014, 0x6A2430, 0.60f, 1.8f, 2f, 0.55f, Trait.FLARE),
-    VORTEX_AMETHYST(SkyStyle.COSMIC_VORTEX, "Amethyst", 0xFFD0FF, 0xB050C4, 0x4C3894, 0x0C0818, 0x291E3B, 0x564660, 0.32f, 1.0f, 2f, 0.55f, 0),
+    VORTEX_AZURE(SkyStyle.COSMIC_VORTEX, "Azure",    0xE8FCFF, 0x45D4EE, 0x1C58B4, 0x030A1C, 0x106281, 0x1C5660, 0.88f, 3.0f, 3f, 0.00f, 0),
+    VORTEX_GOLD(SkyStyle.COSMIC_VORTEX, "Golden rift", 0xFFF6D8, 0xFFB040, 0xB04A28, 0x100A08, 0x805030, 0x6A2430, 0.60f, 1.8f, 2f, 0.55f, Trait.FLARE),
+    VORTEX_AMETHYST(SkyStyle.COSMIC_VORTEX, "Amethyst", 0xFFD0FF, 0xB050C4, 0x4C3894, 0x0C0818, 0x3F305A, 0x564660, 0.32f, 1.0f, 2f, 0.55f, 0),
 
-    INFERNO_FIRESTORM(SkyStyle.INFERNO, "Firestorm", 0xFFE6A8, 0xFF7414, 0xAE2A0C, 0x1E0808, 0x601A0B, 0x54342C, 0.15f, 3.0f, 3f, 1.0f, 0),
+    VORTEX_VIOLET(SkyStyle.COSMIC_VORTEX, "Violet", 0xFFE7FF, 0xC478F9, 0x8148C4, 0x0B081C, 0x392953, 0x4C3268, 0.88f, 3.2f, 3f, 0f, 0),
+    VORTEX_PRISMATIC(SkyStyle.COSMIC_VORTEX, "Prismatic", 0xE2FFFF, 0x68E6EE, 0xD778DD, 0x090D1E, 0x1B2941, 0x4EAC87, 0.76f, 3f, 3f, 0.4f, 0),
+
+    INFERNO_FIRESTORM(SkyStyle.INFERNO, "Firestorm", 0xFFE6A8, 0xFF7414, 0xAE2A0C, 0x1E0808, 0x972A13, 0x54342C, 0.15f, 3.0f, 3f, 1.0f, 0),
     /** The Brimstone Crags hook, worn on the Inferno silhouette. */
-    INFERNO_BRIMSTONE(SkyStyle.INFERNO, "Brimstone", 0xFFC0E0, 0xF02860, 0x7A0E3C, 0x14040C, 0x370A1C, 0x3C1830, 0.15f, 3.4f, 4f, 1.15f, 0),
+    INFERNO_BRIMSTONE(SkyStyle.INFERNO, "Brimstone", 0xFFC0E0, 0xF02860, 0x7A0E3C, 0x14040C, 0x761534, 0x3C1830, 0.15f, 3.4f, 4f, 1.15f, 0),
 
     // Reserved hooks: give one an owner (a new, appended SkyStyle) to offer it.
     HALLOW_PRISM(null, "Hallow",                     0xFFFFFF, 0xFF8AD8, 0x6FD8FF, 0x2A1E5A, 0xC8A8E8, 0x9AB0FF, 0f, 0f, 0f, 0f, 0),
@@ -90,8 +93,12 @@ public enum SkyPalette {
     public boolean repaints() { return (traits & Trait.SHIPPED) == 0; }
 
     /** The presets a sky offers, in order; the first is its default. Empty for skies without presets. */
+    private static final java.util.Map<SkyStyle, List<SkyPalette>> BY_STYLE = Arrays.stream(values())
+        .filter(p -> p.owner != null).collect(java.util.stream.Collectors.groupingBy(p -> p.owner,
+            () -> new java.util.EnumMap<>(SkyStyle.class), java.util.stream.Collectors.toUnmodifiableList()));
+
     public static List<SkyPalette> of(SkyStyle style) {
-        return Arrays.stream(values()).filter(p -> p.owner != null && p.owner == style).toList();
+        return BY_STYLE.getOrDefault(style, List.of());
     }
 
     /** The named preset if it belongs to {@code style}, else the sky's default; null for skies without presets. */

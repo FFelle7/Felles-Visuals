@@ -520,7 +520,7 @@ final class HubPages {
                 .map(t -> new int[] {0xFFFFFF, t == SkyTint.ORIGINAL ? ownSwatch : t.swatch}).toArray(int[][]::new);
         BooleanSupplier shown = () -> s.style == style;
         return new Row[] {
-                new Row(style.label + " colour", "Original, Gray, Pink, Red, Amber, Green, Blue or Violet. Fine-tune with Hue below.",
+                new Row(style.label + " colour", "Original, Gray, Pink, Red, Amber, Green, Blue, Violet or Turquoise. Fine-tune with Hue below.",
                         new SwatchControl(swatches, () -> SkyTint.matching((float) hue.getAsDouble(), (float) saturation.getAsDouble(), base), i -> {
                             SkyTint tint = SkyTint.values()[i];
                             setHue.accept(tint.hueFor(base));

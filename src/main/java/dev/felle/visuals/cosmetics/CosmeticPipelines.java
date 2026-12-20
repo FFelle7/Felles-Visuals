@@ -28,6 +28,16 @@ public final class CosmeticPipelines {
         .build();
     static final RenderType SURFACE = RenderType.create("fellesvisuals_cosmetic_surface",
         RenderSetup.builder(SURFACE_PIPELINE).withTexture("Sampler0", SELECTED_SETS).useLightmap().createRenderSetup());
+    private static final Identifier SKY_ATLAS = Identifier.fromNamespaceAndPath("fellesvisuals", "textures/cosmetics/sky_collection.png");
+    private static final RenderPipeline CELESTIAL_PIPELINE = RenderPipeline.builder(RenderPipelines.ENTITY_SNIPPET)
+        .withLocation(Identifier.fromNamespaceAndPath("fellesvisuals", "pipeline/sky_collection"))
+        .withVertexShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/cosmetic_surface"))
+        .withFragmentShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/sky_collection"))
+        .withCull(false)
+        .withColorTargetState(ColorTargetState.DEFAULT)
+        .build();
+    static final RenderType CELESTIAL = RenderType.create("fellesvisuals_sky_collection",
+        RenderSetup.builder(CELESTIAL_PIPELINE).withTexture("Sampler0", SKY_ATLAS).useLightmap().createRenderSetup());
     private static final RenderPipeline FX_PIPELINE = effectsPipeline("cosmetic_fx", CompareOp.GREATER_THAN_OR_EQUAL);
     private static final RenderPipeline AURA_ACCENTS_PIPELINE = effectsPipeline("aura_accents", CompareOp.ALWAYS_PASS);
     static final RenderType AURA_ACCENTS = RenderType.create("fellesvisuals_aura_accents", RenderSetup.builder(AURA_ACCENTS_PIPELINE).createRenderSetup());
@@ -72,6 +82,7 @@ public final class CosmeticPipelines {
 
     public static void registerPipelines() {
         RenderPipelines.registerOptional(SURFACE_PIPELINE);
+        RenderPipelines.registerOptional(CELESTIAL_PIPELINE);
         RenderPipelines.registerOptional(FX_PIPELINE);
         RenderPipelines.registerOptional(AURA_ACCENTS_PIPELINE);
         RenderPipelines.registerOptional(AURA_PIPELINE);

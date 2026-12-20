@@ -31,6 +31,8 @@ layout(location = 0) out vec4 fragColor;
 #define SH_CINDER 14
 #define SH_BUBBLE 15
 #define SH_SHARD 16
+#define SH_WISP 18
+#define SH_LANTERN 19
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -226,6 +228,24 @@ void main() {
         veil = face;
         halo = face*(0.14+0.29*step(0.0,p.x+0.18*p.y)+0.23*flash);
         core = face*(0.65*smoothstep(0.66-aa,0.76,edge)+0.32*flash+0.23*max(0.0,1.0-ridge*14.0));
+    } else if (shape == SH_WISP) {
+        // A single rising wisp on a tapered tail.
+        float y=p.y*.5+.5;
+        float x=p.x+.27*y*sin(5.*y+t*3.+seed);
+        float d=length(vec2(x*(.85+y),p.y*.56+.1))+.32*y;
+        core=1.-smoothstep(.17,.48,d);
+        halo=1.-smoothstep(.17,.69,d);
+        veil=.46*halo;
+        whiten=.17;
+        deepen=.77;
+    } else if (shape == SH_LANTERN) {
+        // A gilt cage around a suspended point of light.
+        float d=abs(p.x)*1.3+abs(p.y);
+        float arc=1.-smoothstep(.03,.13,abs(d-.74));
+        float gem=1.-smoothstep(.08,.47,d);
+        core=.62*arc+.91*gem;
+        halo=.39*(1.-smoothstep(.0,.91,d));
+        veil=.46*arc;
     } else if (shape == SH_SHARD) {
         float facet = abs(p.x)*1.4+abs(p.y);
         float aa = clamp(fwidth(facet),0.04,0.24);

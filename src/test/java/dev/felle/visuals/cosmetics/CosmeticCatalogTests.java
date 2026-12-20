@@ -11,6 +11,14 @@ import java.util.List;
 public final class CosmeticCatalogTests {
     public static void main(String[] args) throws Exception {
         wornImage();
+        check(!SkyCollection.allowed(), "Private collection defaults to hidden");
+        var art = java.util.EnumSet.noneOf(dev.felle.visuals.SkyArt.class);
+        for (var style : CosmeticStyle.values()) if (style.celestial()) {
+            check(art.add(SkyCollection.design(style).sky()), "Duplicate sky pairing " + style);
+            check(WingSkeleton.Shape.of(style) == WingSkeleton.Shape.of(CosmeticStyle.SOLID), "Starter model " + style);
+            check(!WingsRenderer.isSculpted(style), "Original frame " + style);
+        }
+        check(art.size() == dev.felle.visuals.SkyArt.values().length, "Missing sky pairing");
         Path dir = Files.createTempDirectory(Path.of("build"), "cosmetic-catalog-");
         try {
             for (String file : List.of("Solar Eclipse.gif", "Abyssal Jellyfish.gif", "Swedish Flag.gif", "Pocket Pond.gif", "Meteor Dino.gif", "Wide Eyed Kitten.gif", "Crimson Comet.png", "Redshift.png",

@@ -10,7 +10,7 @@ public enum SkyStyle {
     AURORA("Aurora", "Retired"),
     COSMIC("Cosmic", "A soft Milky Way band with dark dust lanes over a quiet, deep-navy night"),
     GALAXY("Galaxy", "A distant ringed planet over a navy sky with lavender dust"),
-    NEBULA("Nebula", "Banks of violet and blue gas lit by a knot of young stars, with comets and a river of starlight"),
+    NEBULA("Nebula", "Sweeping wisps of gas, stardust and comets. Choose Turquoise for the original artwork"),
     CAUSTICS("Caustics", "Rippling underwater light across a teal sky"),
     SAKURA("Sakura", "Pink horizons, lilac skies and spring clouds for the sakura arena"),
     ECLIPSE("Eclipse", "A total eclipse: a thin silver corona with fine rays over a silver-blue horizon"),
@@ -26,7 +26,7 @@ public enum SkyStyle {
     POLAR_NIGHT("Polar Night", "A deep blue night with blue aurora ribbons and moonlit clouds"),
     INFERNO("Inferno", "A firestorm: smoky clouds lit by a churning eye of fire, with embers, red lightning and a glowing haze"),
     RINGED_PLANET("Ringed World", "A vast ringed planet sinking into the haze, among banks of lit gas or under northern lights"),
-    COSMIC_VORTEX("Cosmic Vortex", "A torn spiral of plasma deep in a storm of nebula, with comets and faint lightning");
+    COSMIC_VORTEX("Cosmic Vortex", "Swirling galaxies, a golden flare and an amethyst rift amid banks of stardust");
 
     private static final List<SkyStyle> CHOICES = Arrays.stream(values()).filter(SkyStyle::selectable).toList();
 
@@ -70,7 +70,7 @@ public enum SkyStyle {
         return switch (this) {
             case COSMIC, GALAXY, CAUSTICS, ECLIPSE, SINGULARITY -> new float[] {0.050f, 0.062f, 0.078f};
             // The violet haze along the foot of the nebula (recoloured by its hue setting).
-            case NEBULA -> new float[] {0.133f, 0.133f, 0.282f};
+            case NEBULA -> new float[] {0.240f, 0.177f, 0.365f};
             case LIGHTNING -> new float[] {0.240f, 0.165f, 0.440f};
             // The palette skies: their default preset's horizon (a worn preset overrides it).
             case INFERNO, RINGED_PLANET, COSMIC_VORTEX -> SkyPalette.chosen(this, null).horizonColor();

@@ -48,6 +48,32 @@ public final class SkySettingsTest {
         assert crowded.shieldStyle.equals("VANGUARD_SHIELD") && crowded.shieldEnabled && !crowded.weaponEnabled && !crowded.capeEnabled;
     }
 
+    private static void checkArtwork() throws Exception {
+        var covered = java.util.EnumSet.of(SkyArt.NEBULA);
+        for (var p : SkyPalette.values()) {
+            if (p.owner == null) continue;
+            for (boolean eye : new boolean[]{true, false}) {
+                var art = SkyArt.forSky(p.owner, p, eye);
+                assert (art != null) == p.repaints() : p;
+                if (art == null) continue;
+                covered.add(art);
+                assert SkyArt.supports(p.owner);
+                float[] gpu = SkyPalette.uniforms(p, true, eye);
+                float flags = gpu[19];
+                art.apply(gpu);
+                assert gpu[19] == flags && gpu[23] > 0 && gpu[11] > 0;
+            }
+        }
+        assert covered.equals(java.util.EnumSet.allOf(SkyArt.class));
+        for (var art : covered) {
+            try (var stream = SkyArt.class.getResourceAsStream("/assets/fellesvisuals/" + art.path)) {
+                assert stream != null : art;
+                var image = javax.imageio.ImageIO.read(stream);
+                assert image.getWidth() == 2720 && image.getHeight() == 816 : art;
+            }
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         SettingsFilesTests.main(args);
         Files.createDirectories(Path.of("build"));
@@ -229,6 +255,7 @@ public final class SkySettingsTest {
                 && SkyStyle.INFERNO.ordinal() == 18 && SkyStyle.RINGED_PLANET.ordinal() == 19
                 && SkyStyle.COSMIC_VORTEX.ordinal() == 20 && SkyStyle.values().length == 21;
             checkPalettesAndBackGear(file);
+            checkArtwork();
             assert !SkyStyle.LIGHTNING.hasClouds() : "Lightning is veins in an open sky, never under a cloud deck";
             for (SkyStyle style : SkyStyle.values()) {
                 if (!style.painted()) continue;

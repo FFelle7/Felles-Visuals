@@ -31,6 +31,29 @@ public enum CosmeticStyle {
     NIGHTSHADE(22, false),
     /** Black velvet and gold thread; its set wears the bundled Black Velvet image cape. */
     BLACK_VELVET(23, false),
+    // The sky collection, indexed by sky_collection.fsh and SkyCollection.
+    VERDANT_COURT(31, false),
+    TEMPEST(32, false),
+    MOONWAKE(33, false),
+    EVENT_HORIZON(34, false),
+    WINTERGLASS(35, false),
+    SUNDER(36, false),
+    THUNDERHEAD(37, false),
+    KALEIDOSCOPE(38, false),
+    DAYBREAK(39, false),
+    PELAGIC(40, false),
+    NIGHTFALL(41, false),
+    RIFTWALKER(42, false),
+    SOLSTICE(43, false),
+    CINDERFALL(44, false),
+    SEAFOAM(45, false),
+    IMPERIAL(46, false),
+    RED_REQUIEM(47, false),
+    LUNAR_VEIL(48, false),
+    PARALLAX(49, false),
+    RED_SHIFT(50, false),
+    HELLCROWN(51, false),
+    ASHEN_OATH(52, false),
     /** The FClient cape from the trailer: the logo's slanted F, lit in the colour you pick. A cape only. */
     FCLIENT(24, true);
 
@@ -52,17 +75,12 @@ public enum CosmeticStyle {
     public boolean hasThemedCape() { return onBody() && this != SOLID && !CosmeticCatalog.retiredCapeTheme(name()) && CosmeticCatalog.setCapeFile(name()) == null; }
 
     /** Whether a saved style name still exists; unknown names fall back to the default look. */
-    public static boolean exists(String name) {
-        if (name == null) return false;
-        for (CosmeticStyle style : values()) if (style.name().equals(name)) return true;
-        return false;
-    }
+    private static final java.util.Map<String,CosmeticStyle> INDEX = java.util.Arrays.stream(values())
+        .collect(java.util.stream.Collectors.toUnmodifiableMap(Enum::name, s -> s));
 
-    public static CosmeticStyle of(String name) {
-        if (name == null) return SOLID;
-        for (CosmeticStyle style : values()) if (style.name().equals(name)) return style;
-        return SOLID;
-    }
+    public static boolean exists(String name) { return name != null && INDEX.containsKey(name); }
+    public static CosmeticStyle of(String name) { return name == null ? SOLID : INDEX.getOrDefault(name, SOLID); }
+    public boolean celestial() { return id >= 31 && id <= 52; }
 
     /** "Divine Gold" for DIVINE_GOLD: the name shown in menus. */
     public static String label(CosmeticStyle style) {
@@ -101,6 +119,7 @@ public enum CosmeticStyle {
 
     /** RGB handed to the surface shader: the raw colour for solid cloth, the light colour for glowing styles. */
     int surfaceTint(int chosen) {
+        if (celestial()) return SkyCollection.design(this).light();
         if (this == SOLID) return chosen & 0xFFFFFF;
         return recolorable ? glow(chosen) : 0xFFFFFF;
     }

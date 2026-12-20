@@ -37,6 +37,11 @@ public final class AuraRenderer {
      */
     public static void submit(PoseStack pose, SubmitNodeCollector collector, HumanoidModel<AvatarRenderState> model, AvatarRenderState state,
                               SkySettings s, HumanoidModel<AvatarRenderState> capeModel, boolean capeShown, boolean chestplate) {
+        if (SkyCollection.piece(s.collectionAura)) {
+            if (SkyCollection.allowed() && OfflineAvatar.isYou(state) && s.auraIntensity > 0f)
+                CelestialAura.submit(pose, collector, s);
+            return;
+        }
         if (FounderEffects.special(s.collectionAura)) {
             if (!FounderEffects.allowed() || !OfflineAvatar.isYou(state)) return;
             boolean prism = FounderEffects.PRISM.equals(s.collectionAura);
@@ -45,6 +50,7 @@ public final class AuraRenderer {
                 (p, out) -> FounderEffects.aura(new FxWriter(p, out), time, prism));
             return;
         }
+        if (s.auraIntensity <= 0f) return;
         float radius = BASE_RADIUS * s.auraSize;
         int flags = (s.auraFlames ? FLAMES : 0) | (s.auraLightning ? LIGHTNING : 0) | (s.auraPulse ? PULSE : 0);
         int color = FxWriter.argb(s.auraColor, Math.min(1f, s.auraIntensity * 0.5f));

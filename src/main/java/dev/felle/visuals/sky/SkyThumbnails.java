@@ -140,13 +140,13 @@ public final class SkyThumbnails {
      */
     private static Matrix4f view(SkyStyle style, Moment moment, int width, int height) {
         float yaw = switch (style) {
-            case ECLIPSE, SOLSTICE, SINGULARITY, POLAR_NIGHT, INFERNO, RINGED_PLANET, COSMIC_VORTEX -> 180f;
+            case NEBULA, ECLIPSE, SOLSTICE, SINGULARITY, POLAR_NIGHT, INFERNO, RINGED_PLANET, COSMIC_VORTEX -> 180f;
             case WINTER -> moment == Moment.NIGHT ? 180f : 0f;
             case AFTERGLOW, TWILIGHT -> 90f;
             case DAYBREAK -> 270f;
             default -> moment == Moment.GOLDEN_HOUR ? 90f : 25f;
         };
-        float pitch = 16f;
+        float pitch = dev.felle.visuals.SkyArt.supports(style) ? 8f : 16f;
         double a = Math.toRadians(yaw), p = Math.toRadians(pitch);
         float dx = (float) (-Math.sin(a) * Math.cos(p)), dy = (float) Math.sin(p), dz = (float) (Math.cos(a) * Math.cos(p));
         // The GUI samples render targets upside down, so the sky is rendered mirrored to come out upright.

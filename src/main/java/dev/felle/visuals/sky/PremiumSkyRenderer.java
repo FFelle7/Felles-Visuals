@@ -11,6 +11,7 @@ import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import dev.felle.visuals.FellesVisualsClient;
 import dev.felle.visuals.SkyStyle;
+import dev.felle.visuals.SkyArt;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -60,13 +61,18 @@ public final class PremiumSkyRenderer {
 
     /** Each sky compiles only the features used by its render pass. */
     private enum SkyPass {
-        DIRECT, CACHED, LAYER, REFLECTION, CACHED_REFLECTION;
+        DIRECT, CACHED, LAYER, REFLECTION, CACHED_REFLECTION, ART;
 
         private final EnumMap<SkyStyle, RenderPipeline> pipelines = new EnumMap<>(SkyStyle.class);
 
         private RenderPipeline shared;
 
         private RenderPipeline pipeline(SkyStyle style) {
+            // The six artwork families use the same texture layout and short shading path.
+            if (this == ART) {
+                if (shared == null) shared = create(null);
+                return shared;
+            }
             if (!SPECIALIZE) {
                 if (this == REFLECTION) return DIRECT.pipeline(style);
                 if (this == CACHED_REFLECTION) return CACHED.pipeline(style);
@@ -91,6 +97,11 @@ public final class PremiumSkyRenderer {
                 .withVertexShader(shader).withFragmentShader(shader)
                 .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                 .withDepthStencilState(Optional.empty()).withCull(false);
+            if (this == ART) builder.withShaderDefine("SKY_ART_ONLY");
+            if (this == ART || style != null && SkyArt.supports(style) && this != LAYER) {
+                builder.withShaderDefine("SKY_ART");
+                layout.withUniform("SkyArtwork", UniformType.COMBINED_IMAGE_SAMPLER);
+            }
             if (style != null) builder.withShaderDefine("SKY_STYLE", style.ordinal());
             if (!SPECIALIZE && this != LAYER) builder.withShaderDefine("SHARED_PROJECTION");
             if (this == CACHED || this == CACHED_REFLECTION) {
@@ -124,7 +135,13 @@ public final class PremiumSkyRenderer {
         var s = FellesVisualsClient.settings();
         if (!eager && !s.enabled) return;
         var styles = eager ? SkyStyle.choices() : java.util.List.of(s.style != null ? s.style : SkyStyle.AZURE);
+        boolean useArtwork = !SPECIALIZE && s.style != null && SkyArt.forSky(s.style, s.palette(s.style), s.infernoVortex) != null;
         for (SkyPass pass : SkyPass.values()) {
+            if (pass == SkyPass.ART) {
+                if (useArtwork || eager && !SPECIALIZE) RenderPipelines.registerOptional(pass.pipeline(null));
+                continue;
+            }
+            if (useArtwork && !eager) continue;
             if (!SPECIALIZE) {
                 if (pass == SkyPass.REFLECTION || pass == SkyPass.CACHED_REFLECTION) continue;
                 if (pass == SkyPass.LAYER) {
@@ -155,6 +172,7 @@ public final class PremiumSkyRenderer {
     private static boolean upscaling;
     private static boolean failed;
     private static boolean activeThisFrame;
+    private static final SkyStyle[] STYLES = SkyStyle.values();
     private static final CloudCache CLOUD_CACHE = new CloudCache();
     private static boolean cloudCacheFailed;
     private static boolean environmentRequested, environmentContainsSky;
@@ -175,6 +193,7 @@ public final class PremiumSkyRenderer {
     /** Between levels no prepared floor draw needs the old level's reflected sky. */
     public static void resetLevel() {
         CLOUD_CACHE.close();
+        SkyArtTextures.reset();
         lastAnimationNanos = 0;
         rainbowSeconds = 0f;
         activeThisFrame = environmentRequested = environmentContainsSky = environmentActiveThisFrame = false;
@@ -310,7 +329,7 @@ public final class PremiumSkyRenderer {
     static float[] horizonFog(dev.felle.visuals.SkySettings settings, float sunAngle) {
         if (!settings.style.fixedLook() && !settings.style.painted() && !settings.fixedTime) return null;
         float[] color = styleFog(settings, settings.style, (float) Math.cos(sunAngle));
-        if (settings.style == dev.felle.visuals.SkyStyle.LIGHTNING || settings.style == dev.felle.visuals.SkyStyle.NEBULA) {
+        if (settings.style == dev.felle.visuals.SkyStyle.LIGHTNING) {
             float[] tint = settings.styleTint();
             return styleTint(color, tint[0], tint[1]);
         }
@@ -319,6 +338,7 @@ public final class PremiumSkyRenderer {
 
     /** A sky's horizon colour at a sun height: a repainting preset's own, else the style's. */
     static float[] styleFog(dev.felle.visuals.SkySettings settings, dev.felle.visuals.SkyStyle style, float sunY) {
+        if (style == SkyStyle.NEBULA) return SkyArt.nebulaFog(settings.nebulaHue, settings.nebulaSaturation);
         var palette = settings.palette(style);
         return palette != null && palette.repaints() ? palette.horizonColor() : style.fogColor(sunY);
     }
@@ -397,11 +417,16 @@ public final class PremiumSkyRenderer {
                 settings.showMoon ? 1f : 0f, new Vector4f(camera.fogData.color).setComponent(3, tint[1]), weather, lightning, atmos, ambient, starsData, meteorsData,
                 new Vector4f(dev.felle.visuals.weather.WeatherController.snowfall(), dev.felle.visuals.weather.WeatherController.windDirX(),
                     dev.felle.visuals.weather.WeatherController.windDirZ(), dev.felle.visuals.weather.WeatherController.blizzard()),
-                settings.paletteUniforms(settings.style), false);
+                settings.paletteUniforms(settings.style),
+                SkyArt.forSky(settings.style, settings.palette(settings.style), settings.infernoVortex), false);
             var encoder = RenderSystem.getDevice().createCommandEncoder();
             CompiledRenderPipeline mainPipeline;
             CloudCache clouds = null;
-            if (settings.cloudCache && settings.style.usesSkyLayer(data.coverage()) && !cloudCacheFailed) {
+            boolean useArtwork = !SPECIALIZE && SkyArtTextures.view(data.art) != null;
+            if (useArtwork) {
+                if (CLOUD_CACHE.ready()) CLOUD_CACHE.close();
+                mainPipeline = SkyPass.ART.compiled(null);
+            } else if (settings.cloudCache && settings.style.usesSkyLayer(data.coverage()) && !cloudCacheFailed) {
                 try {
                     var cachedPipeline = SkyPass.CACHED.compiled(settings.style);
                     CLOUD_CACHE.update(encoder, SkyPass.LAYER.compiled(settings.style), uniforms,
@@ -441,7 +466,7 @@ public final class PremiumSkyRenderer {
                 }
                 CloudCache reflectedLayer = clouds;
                 drawArenaEnvironment((reflection, reflectedInverse, scale) -> {
-                    var pass = reflectedLayer == null ? SkyPass.REFLECTION : SkyPass.CACHED_REFLECTION;
+                    var pass = useArtwork ? SkyPass.ART : reflectedLayer == null ? SkyPass.REFLECTION : SkyPass.CACHED_REFLECTION;
                     drawSky(encoder, pass.compiled(settings.style), reflection.getTextureView(), reflectedLayer,
                         data.withProjectionAndResolution(reflectedInverse, reflection.width, reflection.height, scale));
                 });
@@ -462,6 +487,7 @@ public final class PremiumSkyRenderer {
         if (uniforms != null) { uniforms.close(); uniforms = null; }
         if (thumbnailUniforms != null) { thumbnailUniforms.close(); thumbnailUniforms = null; }
         generation++;
+        SkyArtTextures.reset();
         if (resolveUniforms != null) { resolveUniforms.close(); resolveUniforms = null; }
         closeSupersampledTexture();
         CLOUD_CACHE.close();
@@ -519,7 +545,6 @@ public final class PremiumSkyRenderer {
                                        dev.felle.visuals.SkyStyle style, Matrix4f inverse, float time, float sunAngle, float day, float brightness,
                                        boolean clouds, float[] tint, float[] fogColor, float moonVisible, String what) {
         try {
-            var pipeline = SkyPass.DIRECT.compiled(style);
             var settings = FellesVisualsClient.settings();
             float night = 1f - day;
             var skyColor = new Vector3f(0.47f, 0.65f, 1.0f).mul(day);
@@ -533,7 +558,8 @@ public final class PremiumSkyRenderer {
                 new Vector4f(0f, settings.stormCloudDepth, 0f, 0f),
                 new Vector4f(settings.starDensity, settings.starBrightness, settings.starColor, settings.starTwinkle),
                 new Vector4f(settings.meteorFrequency, settings.meteorLength, settings.meteorSpeed, settings.meteorColor),
-                new Vector4f(), settings.paletteUniforms(style), false);
+                new Vector4f(), settings.paletteUniforms(style), SkyArt.forSky(style, settings.palette(style), settings.infernoVortex), false);
+            var pipeline = !SPECIALIZE && SkyArtTextures.view(data.art) != null ? SkyPass.ART.compiled(null) : SkyPass.DIRECT.compiled(style);
             drawSky(storage, RenderSystem.getDevice().createCommandEncoder(), pipeline, output, null, data);
             storage.endFrame();
             return true;
@@ -549,12 +575,19 @@ public final class PremiumSkyRenderer {
 
     private static void drawSky(DynamicGpuDataStorage<SkyData> storage, CommandEncoder encoder, CompiledRenderPipeline pipeline,
                                 GpuTextureView output, CloudCache clouds, SkyData data) {
+        var artwork = SkyArtTextures.view(data.art);
+        if (artwork != null) data.art.apply(data.palette);
         var buffer = storage.writeData(data);
         var noise = noiseView();
         try (var pass = encoder.createRenderPass(() -> "FellesVisuals procedural sky", output, Optional.empty())) {
             pass.setPipeline(pipeline);
             pass.setUniform("SkyData", buffer);
             bindNoise(pass, noise);
+            if (SkyArt.supports(STYLES[(int)data.style])) {
+                pass.setUniform("SkyArtwork", artwork == null ? noise : artwork, RenderSystem.getSamplerCache().getSampler(
+                    com.mojang.renderpearl.api.textures.AddressMode.CLAMP_TO_EDGE, com.mojang.renderpearl.api.textures.AddressMode.CLAMP_TO_EDGE,
+                    FilterMode.LINEAR, FilterMode.LINEAR, true));
+            }
             if (clouds != null) pass.setUniform("CloudCache", clouds.view(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
             pass.draw(3, 1, 0, 0);
         }
@@ -619,15 +652,15 @@ public final class PremiumSkyRenderer {
     record SkyData(Matrix4f inverse, float time, float sunAngle, float rain, float style,
                            float brightness, float coverage, float detail, float steps, float stars,
                            float width, float height, float resolutionScale, Vector3f skyColor, float auroraPalette, float moonAngle, float moonPhase,
-                           float starAngle, float moonVisible, Vector4f fogColor, Vector4f weather, Vector4f lightning, Vector4f atmos, Vector4f ambient, Vector4f starsData, Vector4f meteorsData, Vector4f deck, float[] palette, boolean reflected)
+                           float starAngle, float moonVisible, Vector4f fogColor, Vector4f weather, Vector4f lightning, Vector4f atmos, Vector4f ambient, Vector4f starsData, Vector4f meteorsData, Vector4f deck, float[] palette, SkyArt art, boolean reflected)
         implements DynamicGpuDataStorage.DynamicGpuData {
         private SkyData withResolution(float width, float height) {
             return new SkyData(inverse, time, sunAngle, rain, style, brightness, coverage, detail, steps, stars,
-                width, height, 1f, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck, palette, reflected);
+                width, height, 1f, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck, palette, art, reflected);
         }
         private SkyData withProjectionAndResolution(Matrix4f projectionInverse, float width, float height, float sampleScale) {
             return new SkyData(projectionInverse, time, sunAngle, rain, style, brightness, coverage, detail, steps, stars,
-                width, height, sampleScale, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck, palette, true);
+                width, height, sampleScale, skyColor, auroraPalette, moonAngle, moonPhase, starAngle, moonVisible, fogColor, weather, lightning, atmos, ambient, starsData, meteorsData, deck, palette, art, true);
         }
         @Override public void write(ByteBuffer buffer) {
             var builder = Std140Builder.intoBuffer(buffer).putMat4f(inverse)

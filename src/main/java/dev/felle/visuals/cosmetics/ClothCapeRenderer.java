@@ -164,7 +164,7 @@ public final class ClothCapeRenderer {
         long now = entry.seenNanos;
         var settings = CosmeticLoadout.of(state, FellesVisualsClient.settings());
         // Close capes get the smoothest surface; far ones a lighter one.
-        int detail = state.distanceToCameraSq > 24 * 24 ? 1 : 2;
+        int detail = state.distanceToCameraSq > 24 * 24 || SkyCollection.piece(settings.capeTheme) ? 1 : 2;
         // A themed cape goes through the cosmetic shader: style and part in UV1 (the overlay slot), light colour as tint.
         CosmeticStyle themed = CapeManager.themedStyle(texture, settings);
         // Portal capes wear a portal's look (the Portal Lab's shader) in the cape's colour; the row travels in blue.

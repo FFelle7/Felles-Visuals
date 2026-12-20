@@ -13,6 +13,7 @@ import net.minecraft.client.renderer.SubmitNodeCollector;
  * are added on top by {@link WingEffects}.
  */
 public final class WingsRenderer {
+    private static final float[] ACROSS = {1f, 0f, -1f, 0f};
     private static final int[] SIDES = {1, -1};
     private static final int EDGE_SAMPLES = 16, RINGS = 8;
     /** Half width of the leading finger at the arm and at the claw; shared with the edge smoothing in WingEffects. */
@@ -22,6 +23,7 @@ public final class WingsRenderer {
     /** Whether this state wears wings: your own player, or a preview carrying its own loadout. */
     public static boolean shouldRender(net.minecraft.client.renderer.entity.state.AvatarRenderState state, SkySettings settings) {
         if (CosmeticLoadout.hidden(state, CosmeticCategory.WINGS)) return false;
+        if (SkyCollection.piece(settings.wingsPattern) && !(OfflineAvatar.isYou(state) && SkyCollection.allowed())) return false;
         if (FounderEffects.special(settings.wingsPattern) && !(OfflineAvatar.isYou(state) && FounderEffects.allowed())) return false;
         return !state.isInvisible && OfflineAvatar.wears(state) && settings.wingsEnabled && !settings.hideWings
             && !CosmeticCatalog.retiredWing(settings.wingsPattern) && !CosmeticCatalog.concealedWing(settings, settings.wingsPattern);
@@ -48,16 +50,20 @@ public final class WingsRenderer {
             int tint = style.surfaceTint(settings.wingsColor), glow = style.glow(settings.wingsColor);
             float seconds = FxWriter.seconds();
             WingSkeleton wing = WingSkeleton.at(seconds, WingSkeleton.Shape.of(style));
-            collector.submitCustomGeometry(pose, CosmeticPipelines.SURFACE, (p, out) -> {
+            collector.submitCustomGeometry(pose, style.celestial() ? CosmeticPipelines.CELESTIAL : CosmeticPipelines.SURFACE, (p, out) -> {
                 SurfaceWriter writer = new SurfaceWriter(p, out, light);
+                Panel[] panels = PANELS.get().computeIfAbsent(wing.shape, Panel::create);
+                for (Panel panel : panels) panel.update(wing);
                 for (int side : SIDES) {
                     writer.material(style, SurfaceWriter.MEMBRANE, tint);
-                    for (int panel = 0; panel < 3; panel++) membrane(writer, wing, panel, side);
-                    writer.material(style, SurfaceWriter.BONE, tint);
+                    for (Panel panel : panels) panel.draw(writer, side);
+                    if (style.celestial()) writer.material(style, SurfaceWriter.BONE, SkyCollection.design(style).trim());
+                    else writer.material(style, SurfaceWriter.BONE, tint);
                     bones(writer, wing, side, style);
                 }
             });
-            // Every style, solid included, gets its outline smoothed in the effects pass.
+            // The embroidered edges are shaded in the material. No empty FX pass when disabled.
+            if (style.celestial() && !settings.wingsAura) return;
             boolean aura = settings.wingsAura;
             collector.submitCustomGeometry(pose, CosmeticPipelines.FX,
                 (p, out) -> WingEffects.emit(new FxWriter(p, out), style, glow, tint, wing, seconds, backZ, aura));
@@ -75,50 +81,76 @@ public final class WingsRenderer {
         return Vec.addScaled(c, across, -w);
     }
 
-    /** A fan of rings around the hub out to the panel outline, sagging toward the back between bones. */
-    private static void membrane(SurfaceWriter writer, WingSkeleton wing, int panel, int side) {
-        WingSkeleton REST_POSE = wing.shape.restPose();
-        List<float[]> edge = wing.panel(panel, EDGE_SAMPLES), restEdge = REST_POSE.panel(panel, EDGE_SAMPLES);
-        int columns = edge.size();
-        float[][][] grid = new float[RINGS + 1][columns][];
-        float[][][] uv = new float[RINGS + 1][columns][];
-        float[][] interior = new float[RINGS + 1][columns];
-        float[] hub = wing.point(HUB), restHub = REST_POSE.point(HUB);
-        for (int r = 0; r <= RINGS; r++) {
-            float t = r / (float) RINGS;
-            for (int j = 0; j < columns; j++) {
-                float[] rest = Vec.lerp(restHub, restEdge.get(j), t);
-                float inside = smoothstep(0f, 0.11f, REST_POSE.boneDistance(rest));
-                float[] q = Vec.lerp(hub, edge.get(j), t);
-                q = Vec.addScaled(q, wing.planeNormal, -0.028f * inside);
-                grid[r][j] = Vec.mirror(q, side);
-                uv[r][j] = rest;
-                interior[r][j] = inside;
+    // UVs and distance to the frame are invariant under flapping. Share them between
+    // both sides and all wearers, retaining the original 8 x 16 tessellation per curve.
+    private static final ThreadLocal<java.util.EnumMap<Shape,Panel[]>> PANELS =
+        ThreadLocal.withInitial(() -> new java.util.EnumMap<>(Shape.class));
+
+    private static final class Panel {
+        final int index, columns;
+        final float[][] rest, pos, normal;
+        final float[] interior;
+
+        Panel(Shape shape, int index) {
+            this.index = index;
+            WingSkeleton wing = shape.restPose();
+            List<float[]> edge = wing.panel(index, EDGE_SAMPLES);
+            columns = edge.size();
+            int size = columns * (RINGS + 1);
+            rest = new float[size][];
+            interior = new float[size];
+            pos = new float[size][3];
+            normal = new float[size][3];
+            for (int i = 0; i < size; i++) {
+                rest[i] = Vec.lerp(wing.point(HUB), edge.get(i % columns), (i / columns) / (float) RINGS);
+                interior[i] = smoothstep(0f, 0.11f, wing.boneDistance(rest[i]));
             }
         }
-        for (int r = 0; r < RINGS; r++) {
-            for (int j = 0; j + 1 < columns; j++) {
-                cell(writer, grid, uv, interior, r, j, side);
+
+        static Panel[] create(Shape shape) {
+            return new Panel[] {new Panel(shape,0), new Panel(shape,1), new Panel(shape,2)};
+        }
+
+        void update(WingSkeleton wing) {
+            List<float[]> edge = wing.panel(index, EDGE_SAMPLES);
+            float[] hub = wing.point(HUB);
+            for (int i = 0; i < pos.length; i++) {
+                float t = (i / columns) / (float) RINGS;
+                float[] end = edge.get(i % columns);
+                for (int k = 0; k < 3; k++)
+                    pos[i][k] = hub[k] + (end[k] - hub[k]) * t - wing.planeNormal[k] * (.028f * interior[i]);
+            }
+            // One smooth normal per grid point, reused by all four adjacent cells.
+            for (int i = 0; i < pos.length; i++) {
+                int row = i / columns, col = i % columns, base = Math.max(row,1) * columns;
+                float[] a = pos[Math.min(row+1,RINGS)*columns+col], b = pos[Math.max(row-1,1)*columns+col];
+                float[] c = pos[base+Math.min(col+1,columns-1)], d = pos[base+Math.max(col-1,0)];
+                float x=a[0]-b[0], y=a[1]-b[1], z=a[2]-b[2];
+                float dx=c[0]-d[0], dy=c[1]-d[1], dz=c[2]-d[2];
+                float nx=y*dz-z*dy, ny=z*dx-x*dz, nz=x*dy-y*dx;
+                float length=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
+                float inv=length<1e-7f ? 0f : (nz<0f ? -1f : 1f)/length;
+                normal[i][0]=nx*inv;
+                normal[i][1]=ny*inv;
+                normal[i][2]=inv==0f ? 1f : nz*inv;
             }
         }
-    }
 
-    private static void cell(SurfaceWriter writer, float[][][] grid, float[][][] uv, float[][] interior, int r, int j, int side) {
-        int[][] corners = {{r, j}, {r + 1, j}, {r + 1, j + 1}, {r, j + 1}};
-        for (int[] c : corners) {
-            float[] n = gridNormal(grid, c[0], c[1], side);
-            float[] rest = uv[c[0]][c[1]];
-            writer.vertex(grid[c[0]][c[1]], rest[0], rest[1], n, interior[c[0]][c[1]]);
+        void draw(SurfaceWriter writer, int side) {
+            for (int r = 0; r < RINGS; r++) {
+                for (int j = 0; j + 1 < columns; j++) {
+                    int i = r*columns+j;
+                    emit(writer,i,side);
+                    emit(writer,i+columns,side);
+                    emit(writer,i+columns+1,side);
+                    emit(writer,i+1,side);
+                }
+            }
         }
-    }
 
-    /** Smooth normal from neighbouring grid points, oriented away from the back. */
-    private static float[] gridNormal(float[][][] grid, int r, int j, int side) {
-        int rows = grid.length, columns = grid[0].length;
-        float[] radial = Vec.sub(grid[Math.min(r + 1, rows - 1)][j], grid[Math.max(r - 1, 1)][j]);
-        float[] along = Vec.sub(grid[Math.max(r, 1)][Math.min(j + 1, columns - 1)], grid[Math.max(r, 1)][Math.max(j - 1, 0)]);
-        float[] n = Vec.normalize(Vec.cross(radial, along));
-        return n[2] < 0 ? Vec.scale(n, -1f) : n;
+        void emit(SurfaceWriter writer, int i, int side) {
+            writer.mirroredVertex(pos[i], rest[i][0], rest[i][1], normal[i], interior[i], side);
+        }
     }
 
     private static void bones(SurfaceWriter writer, WingSkeleton wing, int side, CosmeticStyle style) {
@@ -224,7 +256,7 @@ public final class WingsRenderer {
     private static void bone(SurfaceWriter writer, WingSkeleton wing, int side, java.util.function.Function<Float, float[]> path,
                              float width0, float width1, float depth0, float depth1, int segments) {
         float[] n = wing.planeNormal;
-        float[][][] ring = new float[segments + 1][][];
+        float[][][] ring = writer.rings(segments + 1);
         for (int k = 0; k <= segments; k++) {
             float t = k / (float) segments;
             float[] c = path.apply(t);
@@ -232,16 +264,19 @@ public final class WingsRenderer {
             float[] across = Vec.normalize(Vec.cross(n, tangent));
             float taper = (float) Math.pow(t, 0.85);
             float w = width0 + (width1 - width0) * taper, h = depth0 + (depth1 - depth0) * taper;
-            ring[k] = new float[][] {Vec.addScaled(c, across, w), Vec.addScaled(c, n, h), Vec.addScaled(c, across, -w), Vec.addScaled(c, n, -h * 0.7f)};
+            for (int axis = 0; axis < 3; axis++) {
+                ring[k][0][axis] = c[axis] + across[axis] * w;
+                ring[k][1][axis] = c[axis] + n[axis] * h;
+                ring[k][2][axis] = c[axis] - across[axis] * w;
+                ring[k][3][axis] = c[axis] - n[axis] * (h * .7f);
+            }
         }
-        float[] acrossOf = {1f, 0f, -1f, 0f};
+        float[] acrossOf = ACROSS;
         for (int k = 0; k < segments; k++) {
             float u0 = k / (float) segments, u1 = (k + 1) / (float) segments;
             for (int f = 0; f < 4; f++) {
                 int g = (f + 1) % 4;
-                float[] a = Vec.mirror(ring[k][f], side), b = Vec.mirror(ring[k + 1][f], side);
-                float[] c = Vec.mirror(ring[k + 1][g], side), d = Vec.mirror(ring[k][g], side);
-                writer.quad(a, b, c, d, new float[] {u0, acrossOf[f], u1, acrossOf[f], u1, acrossOf[g], u0, acrossOf[g]}, 1f);
+                writer.rib(ring[k][f], ring[k+1][f], ring[k+1][g], ring[k][g], u0, u1, acrossOf[f], acrossOf[g], side);
             }
         }
         float[][] cap = ring[0];

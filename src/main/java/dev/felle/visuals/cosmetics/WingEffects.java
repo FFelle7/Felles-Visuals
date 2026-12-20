@@ -15,6 +15,22 @@ final class WingEffects {
 
     /** @param aura whether the effects around the wings are shown; off keeps the wings, their smoothed edges and the emblem */
     static void emit(FxWriter fx, CosmeticStyle style, int glow, int tint, WingSkeleton wing, float t, float backZ, boolean aura) {
+        if (style.celestial()) {
+            if (aura) for (int side = -1; side <= 1; side += 2) {
+                var d = SkyCollection.design(style);
+                float[] tip = Vec.mirror(wing.point(TIP), side);
+                float[] wrist = Vec.mirror(wing.point(WRIST), side);
+                fx.sprite(tip, .071f, 1.38f, STAR, 1, d.trim(), .69f+.3f*(float)Math.sin(t*3));
+                fx.sprite(wrist,.146f,1f,GLOW,2,d.light(),.48f);
+                fx.sprite(wrist,.054f,1.25f,SHARD,3,d.light(),.93f);
+                for (int j=0; j<3; j++) {
+                    float u=(t*.35f+j/3f)%1f;
+                    float[] p=Vec.mirror(wing.scallop(j,u),side);
+                    fx.sprite(p,.035f,1.2f,STAR,j,d.trim(),(float)Math.sin(Math.PI*u));
+                }
+            }
+            return;
+        }
         for (int side : new int[] {1, -1}) {
             if (style != CosmeticStyle.BLACK_VELVET) edges(fx, wing, side, style, tint);
             if (!aura) continue;
@@ -83,6 +99,7 @@ final class WingEffects {
             case NIGHTSHADE -> new int[] {0x7328A0, 0x451366};
             case BLACK_VELVET -> new int[] {0xB8902E, 0x6E5520};
             // A cape-only look: never on wings, listed for completeness.
+            default -> new int[] {tint, tint};
             case FCLIENT -> new int[] {mix(tint, 0x0A0A18, 0.5f), mix(tint, 0x1A1030, 0.5f)};
         };
         float[] n = normal(w, side);

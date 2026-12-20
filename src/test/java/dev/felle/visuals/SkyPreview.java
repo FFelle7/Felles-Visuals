@@ -121,11 +121,20 @@ public final class SkyPreview {
             String name = "fx-" + p.name().toLowerCase(Locale.ROOT);
             shots.add(new Shot(name, p.owner.ordinal(), night, 180, 22, 1, 48, 0.0f, 80));
             // Framed like the reference paintings: a level view with the horizon just below the middle.
-            shots.add(new Shot(name + "-ref", p.owner.ordinal(), night, 180, -3, 1, 48, 0.0f, 68));
+            shots.add(new Shot(name + "-ref", p.owner.ordinal(), night, 180, 0, 1, 48, 0.0f, 68));
+            if (p.owner == SkyStyle.ECLIPSE) shots.add(new Shot(name + "-ringed-ref", 7, night, 180, 0, 1, 48, 0, 68));
+            if (p.owner == SkyStyle.INFERNO) shots.add(new Shot(name + "-noeye-ref", 18, night, 180, 0, 1, 48, 0, 68));
+            for (int heading : new int[]{0, 90, 270})
+                shots.add(new Shot(name + "-yaw" + heading, p.owner.ordinal(), night, heading, 25, 1, 48, 0, 85));
+            shots.add(new Shot(name + "-below", p.owner.ordinal(), night, 90, -23, 1, 48, 0, 80));
+            shots.add(new Shot(name + "-bottom", p.owner.ordinal(), night, 90, -89, 1, 48, 0, 90));
+            shots.add(new Shot(name + "-top", p.owner.ordinal(), night, 180, 89, 1, 48, 0, 90));
+            shots.add(new Shot(name + "-0x", p.owner.ordinal(), night, 180, 10, 1, 48, 0, 75));
             if (p.owner == SkyStyle.ECLIPSE) shots.add(new Shot(name + "-ringed", p.owner.ordinal(), night, 180, 22, 1, 48, 0.0f, 80));
             if (p.owner == SkyStyle.INFERNO) shots.add(new Shot(name + "-noeye", p.owner.ordinal(), night, 180, 22, 1, 48, 0.0f, 80));
         }
-        shots.add(new Shot("fx-nebula-ref", SkyStyle.NEBULA.ordinal(), night, 180, -3, 1, 48, 0.0f, 68));
+        shots.add(new Shot("fx-nebula-tint-turquoise", 4, night, 180, 0, 1, 48, 0, 68));
+        shots.add(new Shot("fx-nebula-ref", SkyStyle.NEBULA.ordinal(), night, 180, 0, 1, 48, 0.0f, 68));
         shots.add(new Shot("fx-nebula-up", SkyStyle.NEBULA.ordinal(), night, 25, 28, 1, 48, 0.0f, 80));
         // SKY_SHOTS=<regex> renders only the matching shots (look-development and timing runs).
         String only = System.getenv("SKY_SHOTS");
@@ -414,12 +423,38 @@ public final class SkyPreview {
         GL33.glActiveTexture(GL33.GL_TEXTURE0);
     }
 
-    private static final int NOISE_UNIT = 5;
+    private static final int NOISE_UNIT = 5, ART_UNIT = 6;
+    private static int artTexture;
+    private static String loadedArt;
+
+    private static void bindArt(SkyArt art) {
+        if (art.path.equals(loadedArt)) return;
+        try (var stack = org.lwjgl.system.MemoryStack.stackPush()) {
+            var w = stack.mallocInt(1);
+            var h = stack.mallocInt(1);
+            String file = Path.of("src/main/resources/assets/fellesvisuals", art.path).toString();
+            var pixels = org.lwjgl.stb.STBImage.stbi_load(file, w, h, stack.mallocInt(1), 4);
+            if (pixels == null) throw new IllegalStateException("Missing sky texture " + file);
+            GL33.glActiveTexture(GL33.GL_TEXTURE0 + ART_UNIT);
+            if (artTexture == 0) artTexture = GL33.glGenTextures();
+            GL33.glBindTexture(GL33.GL_TEXTURE_2D, artTexture);
+            GL33.glTexImage2D(GL33.GL_TEXTURE_2D, 0, GL33.GL_RGBA8, w.get(0), h.get(0), 0, GL33.GL_RGBA, GL33.GL_UNSIGNED_BYTE, pixels);
+            org.lwjgl.stb.STBImage.stbi_image_free(pixels);
+            GL33.glTexParameteri(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_MAX_LEVEL, 4);
+            GL33.glGenerateMipmap(GL33.GL_TEXTURE_2D);
+            GL33.glTexParameteri(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_MIN_FILTER, GL33.GL_LINEAR_MIPMAP_LINEAR);
+            GL33.glTexParameteri(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_MAG_FILTER, GL33.GL_LINEAR);
+            GL33.glTexParameteri(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_WRAP_S, GL33.GL_CLAMP_TO_EDGE);
+            GL33.glTexParameteri(GL33.GL_TEXTURE_2D, GL33.GL_TEXTURE_WRAP_T, GL33.GL_CLAMP_TO_EDGE);
+            GL33.glActiveTexture(GL33.GL_TEXTURE0);
+            loadedArt = art.path;
+        }
+    }
 
     private static SkyPalette preset(Shot shot) {
         SkyStyle style = SkyStyle.values()[shot.style];
         for (SkyPalette p : SkyPalette.of(style))
-            if (shot.name.replaceFirst("-(ringed|noeye|ref)$", "").equals("fx-" + p.name().toLowerCase(Locale.ROOT))) return p;
+            if (shot.name.replaceFirst("(-(ringed|noeye|ref|yaw[0-9]+|top|below|bottom|0x))+$", "").equals("fx-" + p.name().toLowerCase(Locale.ROOT))) return p;
         return SkyPalette.chosen(style, null);
     }
 
@@ -450,12 +485,13 @@ public final class SkyPreview {
             float base = shot.style == 4 ? SkySettings.NEBULA_BASE_HUE : SkySettings.CAUSTICS_BASE_HUE;
             tint = SkyTint.shaderTint(preset.hueFor(base), preset.saturation, base);
         }
+        if (shot.style == 4 && !legacy) fog = SkyArt.nebulaFog(SkySettings.NEBULA_BASE_HUE + 360f * tint[0], tint[1]);
         FloatBuffer data = BufferUtils.createFloatBuffer(SKY_FLOATS);
         float boltTop = 0.2f, boltAzimuth = (float) Math.toRadians(shot.boltAzimuth);
         inverse.get(0, data);
         data.position(16);
         data.put(new float[] {
-                shot.name.contains("meteor-") ? 120f + Integer.parseInt(shot.name.substring(shot.name.lastIndexOf('-') + 1)) * 0.45f : 120f, shot.sunAngle, shot.rain, shot.style,
+                shot.name.contains("meteor-") ? 120f + Integer.parseInt(shot.name.substring(shot.name.lastIndexOf('-') + 1)) * 0.45f : Float.parseFloat(System.getenv().getOrDefault("SKY_SECONDS", "120")), shot.sunAngle, shot.rain, shot.style,
                 1f, SkyStyle.values()[shot.style].hasClouds() ? shot.coverage : 0f, shot.detail, shot.steps,
                 // The recolourable skies are shown at 1x sampling, as the game draws them; at 0x they leave out layers.
                 WIDTH, HEIGHT, night ? 0.5f : 0f, shot.name.startsWith("fx-") && !shot.name.endsWith("-0x") ? 1f : 0f,
@@ -470,7 +506,14 @@ public final class SkyPreview {
                 1f, 1f, 1f, 0.15f,
                 shot.name.contains("meteor") ? 60f : 0f, 0.25f, 0.5f, 0f,
                 0f, 1f, 0f, 0f}); // Deck: dry weather, unit wind heading, no blizzard
-        data.put(SkyPalette.uniforms(preset0, shot.name.endsWith("-ringed"), !shot.name.endsWith("-noeye")));
+        boolean eye = !shot.name.contains("-noeye");
+        float[] colors = SkyPalette.uniforms(preset0, shot.name.contains("-ringed"), eye);
+        var art = SkyArt.forSky(SkyStyle.values()[shot.style], preset0, eye);
+        if (art != null && !legacy) {
+            bindArt(art);
+            art.apply(colors);
+        }
+        data.put(colors);
         if (data.hasRemaining()) throw new AssertionError("Incomplete SkyData upload");
         data.flip();
         GL33.glBindBuffer(GL33.GL_UNIFORM_BUFFER, ubo);
@@ -516,7 +559,12 @@ public final class SkyPreview {
         }
     }
 
+    private static final boolean legacy = System.getenv("SKY_LEGACY") != null;
+
     private static int program(String defines) throws Exception {
+        if (!legacy) defines += "\n#define SKY_ART";
+        if (System.getenv("SKY_OPEN") != null) return linkProgram(Files.readString(SHADERS.resolve("premium_sky.fsh"))
+                .replace("#version 330", "#version 330\n" + defines));
         String fragment = Files.readString(SHADERS.resolve("premium_sky.fsh")).replace("#version 330", "#version 330\n"+defines)
                 .replace("void main()", "void skyMain()") + """
 
@@ -542,6 +590,11 @@ public final class SkyPreview {
         GL33.glAttachShader(program, shader(GL33.GL_FRAGMENT_SHADER, fragment));
         GL33.glLinkProgram(program);
         if (GL33.glGetProgrami(program, GL33.GL_LINK_STATUS) == 0) throw new IllegalStateException(GL33.glGetProgramInfoLog(program));
+        int art = GL33.glGetUniformLocation(program, "SkyArtwork");
+        if (art >= 0) {
+            GL33.glUseProgram(program);
+            GL33.glUniform1i(art, ART_UNIT);
+        }
         int noise = GL33.glGetUniformLocation(program, "SkyNoise");
         if (noise >= 0) {
             GL33.glUseProgram(program);

@@ -23,6 +23,7 @@ public final class BandanaRenderer {
     public static boolean shouldRender(AvatarRenderState state) {
         if (CosmeticLoadout.hidden(state, CosmeticCategory.HEADBAND)) return false;
         var settings = CosmeticLoadout.of(state, FellesVisualsClient.settings());
+        if (SkyCollection.piece(settings.bandanaPattern) && !(OfflineAvatar.isYou(state) && SkyCollection.allowed())) return false;
         if (FounderEffects.special(settings.bandanaPattern) && !(OfflineAvatar.isYou(state) && FounderEffects.allowed())) return false;
         return settings.bandanaEnabled && !settings.hideHeadbands && !CosmeticCatalog.retiredHeadband(settings.bandanaPattern)
             && !CosmeticCatalog.concealedSet(settings, settings.bandanaPattern)
@@ -99,6 +100,10 @@ public final class BandanaRenderer {
         pose.pushPose();
         if (!state.headEquipment.isEmpty()) pose.scale(0.92f, 0.92f, 0.92f);
         try {
+            if (style.celestial()) {
+                if (SkyCollection.allowed()) CelestialMesh.crown(pose, collector, light, style, settings.bandanaAura);
+                return;
+            }
             collector.submitCustomGeometry(pose, CosmeticPipelines.SURFACE, (p, out) -> {
                 SurfaceWriter writer = new SurfaceWriter(p, out, light);
                 band(writer.material(style, SurfaceWriter.BAND, tint));

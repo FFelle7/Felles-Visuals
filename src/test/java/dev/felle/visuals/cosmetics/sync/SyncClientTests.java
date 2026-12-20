@@ -90,6 +90,13 @@ public final class SyncClientTests {
         HatSettings hats = new HatSettings();
         hats.enabled = true;
         hats.selected = "custom:private-model";
+        for (var style : dev.felle.visuals.cosmetics.CosmeticStyle.values()) if (style.celestial()) {
+            SkySettings preview = new SkySettings();
+            preview.capeEnabled = preview.wingsEnabled = preview.bandanaEnabled = preview.auraEnabled = true;
+            preview.capeTheme = preview.wingsPattern = preview.bandanaPattern = preview.collectionAura = style.name();
+            JsonObject shared = CosmeticSync.wornLoadout(preview, hats, false).getAsJsonObject("settings");
+            assert !shared.has("capeEnabled") && !shared.has("wingsEnabled") && !shared.has("bandanaEnabled") && !shared.has("auraEnabled") : shared;
+        }
         JsonObject custom = CosmeticSync.wornLoadout(own, hats, true);
         assert !custom.has("hat") && !custom.toString().contains("private");
         assert !custom.toString().contains("GALAXY");
