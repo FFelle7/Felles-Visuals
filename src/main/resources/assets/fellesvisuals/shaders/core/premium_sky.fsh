@@ -362,7 +362,9 @@ mat3x2 starFootprint(vec3 s) {
 }
 
 vec3 stars(vec3 s, vec3 rd, float time, float band, mat3x2 widths) {
-    if (rd.y <= -0.02 || Stars.y <= 0.0) return vec3(0.0);
+    int style=skyStyle();
+    bool fullSphere=style>=18 || style==4 || style==9 || ((style==7 || style==11) && paletteOn());
+    if ((!fullSphere && rd.y <= -0.02) || Stars.y <= 0.0) return vec3(0.0);
     // Overlapping, smoothly weighted projections cover the sphere. Selecting just the
     // largest axis used to switch to an unrelated star field along every cube edge;
     // fwidth across that UV jump also drew a bright/dark strip. Each chart and its
@@ -379,7 +381,6 @@ vec3 stars(vec3 s, vec3 rd, float time, float band, mat3x2 widths) {
     vec2 uvX=s.yz/max(a.x,0.35), uvY=s.xz/max(a.y,0.35), uvZ=s.xy/max(a.z,0.35);
     vec2 dx=widths[0], dy=widths[1], dz=widths[2];
     // Quiet night styles: fewer stars, gathered into loose clusters with genuinely dark sky between.
-    int style=skyStyle();
     float quiet=style==2 ? 0.42 : style==7 ? 0.55 : style==10 ? 0.85 : style==3 ? 0.7 : 1.0;
     if (quiet<0.99) {
         float clump=noise3(s*2.6+vec3(4.1,7.3,1.9))*0.65+noise3(s*6.1+vec3(9.2,2.7,5.5))*0.35;
@@ -389,8 +390,9 @@ vec3 stars(vec3 s, vec3 rd, float time, float band, mat3x2 widths) {
     if (weights.x>0.0) field+=starChart(uvX,dx,s.x>0.0?0.0:1.0,time,band)*weights.x;
     if (weights.y>0.0) field+=starChart(uvY,dy,s.y>0.0?2.0:3.0,time,band)*weights.y;
     if (weights.z>0.0) field+=starChart(uvZ,dz,s.z>0.0?4.0:5.0,time,band)*weights.z;
-    // Atmospheric extinction near the horizon.
-    return field*mix(0.25,1.0,smoothstep(-0.02,0.3,rd.y))*Stars.y;
+    // Atmospheric extinction near the horizon (full-sphere cosmic skies keep crisp stars everywhere).
+    float ext=fullSphere ? 1.0 : mix(0.25,1.0,smoothstep(-0.02,0.3,rd.y));
+    return field*ext*Stars.y;
 }
 
 // ---------------------------------------------------------------- shooting stars
@@ -624,88 +626,164 @@ vec3 styleTint(vec3 c) {
 // ---------------------------------------------------------------- Caustics
 
 float causticLines(vec2 q, float t) {
-    float warp=noise3(vec3(q*0.55,t*0.7));
-    float n=noise3(vec3(q+warp*1.6,t));
+    float warp=noise3(vec3(q*0.48,t*0.55));
+    float warp2=noise3(vec3(q*1.15+vec2(4.7,1.9),t*0.8));
+    float n=noise3(vec3(q+vec2(warp,warp2)*1.35,t));
     return 1.0-abs(n*2.0-1.0);
 }
 
 vec3 caustics(vec3 rd, float footprint, float time) {
-    // Projected onto a ceiling above the world, like light dancing on the underside of water.
-    float lift=max(rd.y,0.0)+0.18;
-    vec2 q=rd.xz/lift*2.2;
-    float t=time*0.10;
-    float pixel=footprint/lift*2.2;
-    float sharp=mix(14.0,3.0,clamp(pixel*8.0,0.0,1.0)); // lines soften where they would alias
-    float near=pow(causticLines(q,t),sharp), far=pow(causticLines(q*1.6+vec2(3.1,7.7),t*1.3),sharp*1.2);
+    // Projected onto a curved refracting water ceiling overhead with crisp chromatic dispersion.
+    float lift=max(rd.y,0.0)+0.22;
+    vec2 q=rd.xz/lift*2.15;
+    float t=time*0.095;
+    float pixel=footprint/lift*2.15;
+    float sharp=mix(18.0,3.8,clamp(pixel*7.0,0.0,1.0));
+    float sharpFine=mix(26.0,4.5,clamp(pixel*10.0,0.0,1.0));
+    vec2 disp=vec2(0.018,-0.012)*mix(1.0,0.2,clamp(pixel*6.0,0.0,1.0));
+    float nearR=pow(causticLines(q+disp,t),sharp);
+    float nearG=pow(causticLines(q,t),sharp);
+    float nearB=pow(causticLines(q-disp,t),sharp);
+    float far=pow(causticLines(q*1.85+vec2(3.1,7.7),t*1.25),sharpFine);
+    float micro=pow(causticLines(q*3.4+vec2(9.2,-4.1),t*1.65),sharpFine*0.85)*smoothstep(0.18,0.03,pixel);
     float y=max(rd.y+0.02,0.0);
-    // Deep water at the horizon, brightening to aqua straight up, where the sun stands above the surface.
-    vec3 sky=mix(vec3(0.004,0.036,0.058),vec3(0.012,0.115,0.135),smoothstep(0.0,1.0,y));
-    float overhead=exp(-(1.0-max(rd.y,0.0))*3.2);
-    sky+=vec3(0.06,0.30,0.30)*overhead*0.55;
-    // Shafts of sunlight fanning down from the surface, drifting slowly.
+    // Abyssal pelagic blue-teal at the horizon rising into luminous tropical cerulean overhead.
+    vec3 sky=mix(vec3(0.002,0.024,0.056),vec3(0.008,0.095,0.145),smoothstep(0.0,0.85,y));
+    float overhead=exp(-(1.0-max(rd.y,0.0))*2.8);
+    sky+=vec3(0.03,0.34,0.40)*overhead*0.62+vec3(0.12,0.52,0.58)*pow(max(rd.y,0.0),5.0)*0.22;
+    // Layered volumetric sun shafts descending from the bright zenith.
     vec2 around=normalize(rd.xz+vec2(1e-5,0.0));
-    float shafts=noise3(vec3(around*4.0,t*0.35))*0.6+noise3(vec3(around*9.0+5.0,t*0.5))*0.4;
-    sky+=vec3(0.10,0.42,0.40)*smoothstep(0.45,0.80,shafts)*smoothstep(0.05,0.55,rd.y)*(1.0-smoothstep(0.80,0.98,rd.y))*0.16;
-    // Two sheets of ripples at different depths; the light pools where the water focuses it.
-    float pool=0.45+0.9*noise3(vec3(q*0.30,t*0.5));
-    vec3 lines=vec3(0.28,0.90,0.86)*near*0.19+vec3(0.36,0.66,1.0)*far*0.10;
-    lines+=vec3(0.75,1.0,0.95)*near*far*0.5;
-    return sky+lines*pool*(0.6+0.8*overhead)*smoothstep(-0.03,0.15,rd.y);
+    float s1=noise3(vec3(around*4.2,t*0.32));
+    float s2=noise3(vec3(around*10.5+5.0,t*0.48));
+    float shafts=pow(smoothstep(0.38,0.88,s1*0.62+s2*0.38),1.6);
+    float shaftMask=smoothstep(0.03,0.45,rd.y)*(1.0-smoothstep(0.76,0.98,rd.y));
+    sky+=mix(vec3(0.06,0.44,0.50),vec3(0.30,0.86,0.88),overhead)*shafts*shaftMask*0.26;
+    // Focusing wave swell + sharp chromatic caustic web + secondary depth plane.
+    float pool=0.45+0.95*noise3(vec3(q*0.34,t*0.45));
+    vec3 chroma=vec3(nearR*0.20,nearG*0.85,nearB*1.00)*0.30;
+    vec3 lines=chroma+vec3(0.16,0.72,0.92)*far*0.16+vec3(0.55,0.98,0.96)*micro*0.09;
+    lines+=vec3(0.78,1.0,0.98)*nearG*far*0.72;
+    // Tiny suspended bioluminescent water motes.
+    float mGrid=24.0;
+    vec2 mc=floor(q*mGrid), mf=fract(q*mGrid);
+    float mh=hash13(vec3(mc,7.3));
+    if (mh<0.06 && pixel<0.08) {
+        vec2 mp=0.2+0.6*hash33(vec3(mc,13.1)).xy;
+        float md=length(mf-mp);
+        float twinkle=0.5+0.5*sin(time*1.8+mh*200.0);
+        lines+=vec3(0.45,0.96,1.0)*exp(-md*md*120.0)*twinkle*0.28;
+    }
+    return sky+lines*pool*(0.55+0.90*overhead)*smoothstep(-0.04,0.16,rd.y);
 }
 
 // ---------------------------------------------------------------- Lightning
 
-// Distance to the nearest edge between moving Voronoi cells: straight segments meeting at sharp angles,
-// which read as a crackling electric web once warped.
-float cellEdge(vec2 x, float time) {
-    vec2 n=floor(x), f=fract(x), mg=vec2(0.0), mr=vec2(0.0);
-    float md=8.0;
-    for (int j=-1; j<=1; ++j) for (int i=-1; i<=1; ++i) {
-        vec2 g=vec2(float(i),float(j));
-        vec2 o=0.5+0.42*sin(time+6.2831*hash33(vec3(n+g,7.0)).xy);
-        vec2 r=g+o-f;
-        float d=dot(r,r);
-        if (d<md) { md=d; mr=r; mg=g; }
+// Lateral offset (radians) of a lightning channel at depth t (0 = cloud base, 1 = horizon).
+float boltPath(float t, float seed, float height) {
+    float offset=0.0, amplitude=height*0.30, frequency=2.6;
+    for (int i=0; i<5; ++i) {
+        offset+=(noise3(vec3(t*frequency,seed,float(i)*7.1))-0.5)*amplitude;
+        amplitude*=0.5;
+        frequency*=2.3;
     }
-    md=8.0;
-    for (int j=-2; j<=2; ++j) for (int i=-2; i<=2; ++i) {
-        vec2 g=mg+vec2(float(i),float(j));
-        vec2 o=0.5+0.42*sin(time+6.2831*hash33(vec3(n+g,7.0)).xy);
-        vec2 r=g+o-f;
-        if (dot(mr-r,mr-r)>0.00001) md=min(md,dot(0.5*(mr+r),normalize(r-mr)));
-    }
-    return md;
+    return offset*smoothstep(0.0,0.06,t);
+}
+
+// A forked stroke of red/violet lightning standing at a heading, flickering now and then into a full flash.
+float distantBolt(vec3 rd, float heading, float top, float seed, float footprint, float time) {
+    float azimuth=mod(atan(rd.x,-rd.z)-heading+PI,2.0*PI)-PI;
+    float u=azimuth*length(rd.xz);
+    if (abs(u)>0.16 || rd.y>top || rd.y<0.02) return 0.0;
+    float t=clamp((top-rd.y)/top,0.0,1.0);
+    float width=max(footprint,0.0008)*(1.2-0.5*t);
+    float d=abs(u-boltPath(t,seed,top));
+    float fork=t>0.30 ? abs(u-boltPath(0.30,seed,top)-(t-0.30)*top*0.35-boltPath(t*1.7,seed+9.0,top)*0.5) : 1.0;
+    float line=exp(-square(d/width))+exp(-d/(width*9.0))*0.16
+        +(exp(-square(fork/(width*0.7)))+exp(-fork/(width*6.0))*0.10)*(1.0-smoothstep(0.55,0.75,t))*0.7;
+    float beat=floor(time*1.6+seed*13.0);
+    float flash=step(0.72,hash13(vec3(beat,seed,3.0)))*exp(-fract(time*1.6+seed*13.0)*4.0);
+    return line*smoothstep(0.02,0.07,rd.y)*(1.0-smoothstep(top*0.75,top,rd.y))*(0.03+0.9*flash);
+}
+
+// Smooth, organic branching electric arc along a radial storm axis (no uniform honeycomb spiderweb).
+float stormArc(vec2 p, float seed, float width, float time) {
+    float warp=noise3(vec3(p.x*1.6+seed,p.y*1.2,time*0.16))-0.5;
+    float jig1=noise3(vec3(p.x*5.2+seed*3.1,p.y*2.8,time*0.55))-0.5;
+    float jig2=noise3(vec3(p.x*14.0+seed*7.3,p.y*7.0,time*1.1))-0.5;
+    float axis=p.y+warp*0.62+jig1*0.19+jig2*0.06;
+    float d=abs(axis);
+    float core=exp(-square(d/width));
+    float halo=exp(-d/(width*8.5))*0.28+exp(-d/(width*28.0))*0.09;
+    // Secondary branch splitting off cleanly along the arc.
+    float bStart=smoothstep(-0.05,0.22,p.x+0.15*seed);
+    float branchAxis=(p.y-0.02+warp*0.62)-(p.x+0.15*seed)*0.42+jig1*0.25+jig2*0.09;
+    float bd=abs(branchAxis);
+    float branch=(exp(-square(bd/(width*0.65)))*0.75+exp(-bd/(width*7.0))*0.14)*bStart*(1.0-smoothstep(0.55,1.25,p.x));
+    return core+halo+branch;
 }
 
 vec3 lightning(vec3 rd, float footprint, float time) {
-    // The web covers the whole sphere: below the horizon it mirrors the sky above, and a twist that grows with
-    // height keeps the two halves from reading as a reflection.
-    float lift=abs(rd.y)+0.22, twist=rd.y*1.7;
-    vec2 q=mat2(cos(twist),sin(twist),-sin(twist),cos(twist))*rd.xz/lift*0.95;
-    float pixel=footprint/lift*0.95;
-    float t=time*0.035;
-    q+=(vec2(noise3(vec3(q*0.35,t)),noise3(vec3(q*0.35+5.2,t+3.7)))-0.5)*1.6;
-    // Fine warp: the zig-zag along each segment.
-    vec2 jag=(vec2(noise3(vec3(q*6.0,time*0.9)),noise3(vec3(q*6.0+9.1,time*0.9)))-0.5)*0.09;
-    float big=cellEdge(q+jag,time*0.25);
-    float small=cellEdge((q+jag*0.6)*2.7+vec2(3.1,1.7),time*0.4);
-    float w=max(0.008,pixel*1.2), w2=max(0.006,pixel*2.6);
-    // A few thick channels carry the current; the fine web only flickers faintly beside them.
-    float core=exp(-big/w)+exp(-small/w2)*0.10;
-    float halo=exp(-big*11.0);
-    // Only some of the sky is charged at a time; it crackles, and now and then a strike lights the whole web.
-    float charge=0.03+0.97*smoothstep(0.42,0.74,noise3(vec3(q*0.22,time*0.18)));
-    float flicker=0.55+0.45*noise3(vec3(q*1.2,time*6.0));
-    float epoch=floor(time*0.3);
-    float strike=step(0.6,hash13(vec3(epoch,4.0,1.0)))*exp(-fract(time*0.3)*10.0);
-    float energy=charge*flicker+strike*(0.35+charge);
-    float y=abs(rd.y);
-    // Open storm air, no cloud: deep navy overhead, violet toward the horizon, briefly lit by a strike.
-    vec3 sky=mix(vec3(0.014,0.009,0.042),vec3(0.003,0.003,0.014),smoothstep(0.0,0.9,y));
-    sky+=vec3(0.16,0.09,0.34)*strike*0.05;
-    // Blue-white channels inside a smooth violet glow.
-    vec3 glow=vec3(0.36,0.20,1.0)*halo*0.16+vec3(0.50,0.22,1.0)*exp(-big*24.0)*0.22+vec3(0.84,0.92,1.0)*core*0.9;
-    return sky+glow*energy;
+    float y=max(rd.y,0.0);
+    float above=smoothstep(-0.18,0.12,rd.y);
+    float horizon=exp(-y*4.8);
+    // Deep stormy indigo-obsidian zenith fading smoothly to moody charged violet mist at and below the horizon.
+    vec3 sky=mix(vec3(0.018,0.010,0.056),vec3(0.0025,0.002,0.012),smoothstep(0.0,0.85,y));
+    sky+=vec3(0.068,0.026,0.145)*horizon*0.85;
+    vec3 belowMist=mix(vec3(0.022,0.012,0.058),vec3(0.005,0.003,0.016),smoothstep(0.0,0.65,max(-rd.y,0.0)));
+
+    // Towering volumetric thunderhead layers mapped on a smooth upper storm dome (no horizon mirror seam).
+    float lift=y+0.30;
+    vec2 p=rd.xz/lift*1.12;
+    float pixel=footprint/lift;
+    float t=time*0.025;
+    float w0=textureLod(SkyNoise,p*0.09+vec2(t*0.35,-t*0.18),0.0).r;
+    float w1=textureLod(SkyNoise,p*0.21+vec2(w0*0.28,-t*0.25),0.0).r;
+    float w2=textureLod(SkyNoise,p*0.48+vec2(w1*0.20,t*0.12),0.0).g;
+    float w3=textureLod(SkyNoise,p*1.15-vec2(w2*0.14,0.0),0.0).a;
+    float clouds=clamp(w0*0.44+w1*0.30+w2*0.18+w3*0.08,0.0,1.0);
+    float deck=smoothstep(0.32,0.78,clouds);
+    float ridge=clamp((w1-textureLod(SkyNoise,p*0.21+vec2(w0*0.28+0.025,-t*0.25+0.015),0.0).r)*6.5+0.35,0.0,1.0);
+
+    // Charged sheet-lightning pockets inside the thunderheads.
+    float pocket=smoothstep(0.50,0.84,noise3(vec3(p*0.42,time*0.22)));
+    float epoch=floor(time*0.36);
+    float strike=step(0.55,hash13(vec3(epoch,4.0,1.0)))*exp(-fract(time*0.36)*8.5);
+    float flash=0.22+0.78*pocket+strike*1.1;
+    vec3 cloudShadow=vec3(0.008,0.006,0.028);
+    vec3 cloudLit=mix(vec3(0.11,0.06,0.32),vec3(0.38,0.24,0.88),ridge*0.7+strike*0.3);
+    vec3 stormColor=mix(cloudShadow,cloudLit,deck*0.48+pow(ridge,2.4)*flash*0.58);
+    float domeFade=smoothstep(-0.04,0.16,rd.y);
+    sky=mix(sky,stormColor,deck*0.80*domeFade);
+    sky+=vec3(0.28,0.14,0.68)*pocket*exp(-square((clouds-0.55)*5.0))*0.24*(0.55+strike)*domeFade;
+
+    // Dramatic sweeping, organic electric arcs crossing high ridges and plunging toward the horizon.
+    float wBase=max(0.0044,pixel*1.45);
+    vec3 arcs=vec3(0.0);
+    for (int i=0; i<5; ++i) {
+        float fi=float(i);
+        float a=fi*1.2566+0.35;
+        vec2 rp=mat2(cos(a),-sin(a),sin(a),cos(a))*p*vec2(0.85,1.05)+vec2(fi*1.7-2.2,sin(fi*2.3)*0.45);
+        float reachMask=exp(-square(rp.x*0.56))*smoothstep(-0.02,0.12,rd.y);
+        float seg=stormArc(rp,fi*4.3+1.7,wBase*(1.20-0.11*fi),time*(0.9+0.15*fi));
+        float cellPulse=0.38+0.62*smoothstep(0.20,0.85,sin(time*(1.4+fi*0.6)+fi*3.7)*0.5+0.5);
+        float flicker=cellPulse*(0.72+0.28*noise3(vec3(fi*5.0,time*9.0,2.0)))+strike*0.95;
+        // Hot icy cyan-white arc core glowing inside rich electric-violet plasma.
+        float coreMask=smoothstep(0.32,0.95,seg);
+        arcs+=mix(vec3(0.42,0.18,1.0),vec3(0.90,0.96,1.0),coreMask)*seg*reachMask*flicker*(0.78+0.25*mod(fi,2.0));
+    }
+    // Delicate distant filament web tucked inside charged cloud breaks so the sky stays alive everywhere.
+    vec2 wq=p*1.15+vec2(w1-0.5,w2-0.5)*1.45;
+    float crack=abs(noise3(vec3(wq*1.6,time*0.09))-0.5);
+    float veinFade=smoothstep(0.05,0.22,rd.y)*smoothstep(0.18,0.03,pixel);
+    float fineVein=exp(-crack/max(0.009,pixel*1.6))*pocket*0.36*veinFade;
+    arcs+=vec3(0.50,0.34,1.0)*fineVein+vec3(0.88,0.94,1.0)*exp(-crack/max(0.003,pixel))*pocket*0.40*veinFade;
+
+    // Subtle crisp vertical cloud-to-ground distant bolts along the horizon.
+    float bolts=distantBolt(rd,-0.95,0.34,0.21,footprint,time)+distantBolt(rd,0.78,0.30,0.63,footprint,time)
+        +distantBolt(rd,2.35,0.32,0.44,footprint,time)+distantBolt(rd,-2.15,0.28,0.87,footprint,time);
+    arcs+=mix(vec3(0.60,0.38,1.0),vec3(0.94,0.97,1.0),0.72)*bolts*1.75*smoothstep(-0.04,0.02,rd.y);
+
+    return mix(belowMist,sky+arcs,above);
 }
 
 // ---------------------------------------------------------------- palette skies: shared shapes
@@ -809,47 +887,67 @@ vec3 stormShade(Storm c, Ink ink, float near) {
 // How much of the last banks is a lit edge, for the plasma veins that run along them.
 float gStormEdge=0.0;
 
-// Banks of storm cloud gathered by `shape` and lit from the chart point `light`: a thin far layer, the near masses and
-// dark dust in front. rgb: linear light; a: how much of the sky behind is hidden.
-vec4 stormBanks(vec3 rd, vec2 light, float shape, Ink ink, float time) {
-    gStormEdge=0.0;
-    if (rd.y<-0.13) return vec4(0.0);
-    vec2 chart=skyChart(rd);
+// Dual-hemisphere seamless storm clouds: covers the entire 360x180 sphere with zero equator crease, zero pole
+// pinch, and infinite-resolution backlit billows even when looking straight down.
+vec4 stormBanksHalf(vec2 chart, vec2 light, float shape, Ink ink, float time, float seedOff, out float edgeOut) {
+    edgeOut=0.0;
     float away=length(chart-light);
-    float near=exp(-square(away*1.30));
-    vec2 p=light+swirl(chart-light,0.85*square(max(1.0-away/0.9,0.0)))+vec2(time*0.0011,time*0.0003);
+    float near=exp(-square(away*1.22));
+    vec2 p=light+swirl(chart-light,0.85*square(max(1.0-away/1.05,0.0)))+vec2(time*0.0011,time*0.0003);
     vec3 color=vec3(0.0);
     float hidden=0.0;
     if (Screen.w>=0.5) {
-        Storm back=stormCloud(p,light,0.80,3.0,0.02+0.72*shape);
+        Storm back=stormCloud(p,light,0.80,3.0+seedOff,0.04+0.72*shape);
         if (back.cover>0.0) {
-            Ink dim=Ink(ink.shade,mix(ink.shade,ink.body,0.55),mix(ink.shade,ink.ash,0.6),ink.rim*0.38,ink.rim2*0.38,ink.hot*0.2);
+            Ink dim=Ink(ink.shade,mix(ink.shade,ink.body,0.58),mix(ink.shade,ink.ash,0.6),ink.rim*0.42,ink.rim2*0.42,ink.hot*0.24);
             hidden=back.cover*0.90;
             color=stormShade(back,dim,near)*hidden;
         }
     }
-    Storm mass=stormCloud(p,light,0.50,11.0,0.01+0.70*shape);
+    Storm mass=stormCloud(p,light,0.50,11.0+seedOff,0.03+0.70*shape);
     if (mass.cover>0.0) {
-        float alpha=mass.cover*(0.82+0.18*mass.thick);
+        float alpha=mass.cover*(0.84+0.16*mass.thick);
         color=color*(1.0-alpha)+stormShade(mass,ink,near)*alpha;
         hidden=alpha+hidden*(1.0-alpha);
-        gStormEdge=mass.rim*mass.cover;
+        edgeOut=mass.rim*mass.cover;
     }
-    float dust=smoothstep(0.62,0.90,textureLod(SkyNoise,p*0.43+0.81,0.0).b)*shape*(1.0-near);
-    color=mix(color,ink.shade*hidden,dust*0.55);
-    float horizon=smoothstep(-0.12,0.05,rd.y);
-    return vec4(color*horizon,hidden*horizon);
+    float dust=smoothstep(0.60,0.88,textureLod(SkyNoise,p*0.43+0.81+seedOff*0.17,0.0).b)*shape*(1.0-near);
+    color=mix(color,ink.shade*hidden,dust*0.52);
+    return vec4(color,hidden);
 }
 
-// Crisp stars in three sizes, cool white to lavender; the rare big ones have four fine points. One cell each.
+vec4 stormBanks(vec3 rd, vec2 light, float shape, Ink ink, float time) {
+    gStormEdge=0.0;
+    // Blend cleanly across the equator between an upper stereographic chart and an independent rotated lower chart
+    // so looking down reveals lush, crisp cosmic clouds instead of a stretched equator or flat fog.
+    float lowerW=1.0-smoothstep(-0.22,0.18,rd.y);
+    vec4 upper=vec4(0.0);
+    float edgeU=0.0;
+    if (lowerW<0.999) {
+        vec2 chartU=rd.xz*2.0/(1.0+max(rd.y,-0.25));
+        upper=stormBanksHalf(chartU,light,shape,ink,time,0.0,edgeU);
+    }
+    if (lowerW<=0.001) {
+        gStormEdge=edgeU;
+        return upper;
+    }
+    vec2 chartL=swirl(rd.xz,1.42)*2.0/(1.0+max(-rd.y,-0.25));
+    float lowShape=max(shape,0.58+0.26*sin(rd.x*2.4+rd.z*2.1));
+    float edgeL=0.0;
+    vec4 lower=stormBanksHalf(chartL,vec2(0.18,-0.24),lowShape,ink,time,29.0,edgeL);
+    gStormEdge=mix(edgeU,edgeL,lowerW);
+    return mix(upper,lower,lowerW);
+}
+
+// Crisp stars in three sizes across the entire 360-degree sphere; the rare big ones have four fine diffraction spikes.
 vec3 gemStars(vec3 rd, float footprint, float time) {
-    if (rd.y<0.02 || Stars.y<=0.0) return vec3(0.0);
+    if (Stars.y<=0.0) return vec3(0.0);
     vec3 s=starFrame(rd);
     float px=max(footprint,0.0007);
     vec3 light=vec3(0.0);
     for (int i=0; i<3; ++i) {
         float cells=i==0 ? 120.0 : i==1 ? 52.0 : 11.0;
-        float chance=(i==0 ? 0.085 : i==1 ? 0.065 : 0.190)*Stars.x*(Screen.w<0.5 ? 0.35 : 1.0);
+        float chance=(i==0 ? 0.095 : i==1 ? 0.072 : 0.210)*Stars.x*(Screen.w<0.5 ? 0.35 : 1.0);
         vec3 cell=floor(s*cells);
         vec3 h=hash33(cell+float(i)*19.0);
         if (h.x>chance) continue;
@@ -860,20 +958,20 @@ vec3 gemStars(vec3 rd, float footprint, float time) {
         }
         vec3 d=s-at;
         float dist=length(d);
-        float core=exp(-square(dist/(px*(i==0 ? 0.70 : i==1 ? 0.92 : 1.20))));
+        float core=exp(-square(dist/(px*(i==0 ? 0.70 : i==1 ? 0.92 : 1.22))));
         float twinkle=1.0+0.22*Stars.w*sin(time*(0.6+h.y)+h.z*40.0);
-        float bright=(i==0 ? 0.20+0.40*h.y : i==1 ? 0.60+1.00*h.y*h.y : 2.4)*twinkle;
+        float bright=(i==0 ? 0.22+0.42*h.y : i==1 ? 0.65+1.05*h.y*h.y : 2.6)*twinkle;
         vec3 cool=mix(vec3(0.50,0.82,1.0),vec3(0.76,0.66,1.0),step(0.5,h.z));
         vec3 tint=mix(vec3(0.88,0.93,1.0),cool,smoothstep(0.35,0.90,fract(h.y*31.0)));
         float shine=core;
         if (i==2) {
             vec3 right=normalize(cross(at,vec3(0.0,0.0,1.0))+vec3(1e-4)), up=cross(right,at);
             vec2 uv=vec2(dot(d,right),dot(d,up))/px;
-            shine+=(exp(-abs(uv.x)*1.8-abs(uv.y)*0.26)+exp(-abs(uv.y)*1.8-abs(uv.x)*0.26))*0.40+exp(-dist/(px*4.0))*0.10;
+            shine+=(exp(-abs(uv.x)*1.8-abs(uv.y)*0.26)+exp(-abs(uv.y)*1.8-abs(uv.x)*0.26))*0.42+exp(-dist/(px*4.0))*0.11;
         }
         light+=tint*shine*bright;
     }
-    return light*Stars.y*smoothstep(0.02,0.22,rd.y);
+    return light*Stars.y;
 }
 
 // The river's own stars: mostly pinpoints well under a pixel wide, some a little brighter, a few that stand out.
@@ -897,26 +995,26 @@ vec3 riverStars(vec3 rd, float amount, float footprint) {
     return light*Stars.y;
 }
 
-// A dusty river of starlight along a great circle (normal n): a smooth glow with dark lanes and its own fine stars.
+// A dusty river of starlight along a full great circle (normal n): wraps cleanly across both hemispheres.
 vec3 starRiver(vec3 rd, vec3 n, float width, vec3 tint, vec3 tint2, float footprint) {
     float off=dot(rd,n);
-    if (abs(off)>width*4.0 || rd.y<0.0) return vec3(0.0);
-    vec2 p=skyChart(rd);
+    if (abs(off)>width*4.0) return vec3(0.0);
+    vec2 p=rd.xz*2.0/(1.0+abs(rd.y)+0.12);
     vec4 broad=textureLod(SkyNoise,p*0.21+0.57,0.0);
     float b=off+(broad.a-0.5)*width*1.2;
     float profile=exp(-square(b/width)), halo=exp(-square(b/(width*1.45)));
     float knots=textureLod(SkyNoise,p*0.82+0.13,0.0).r*0.45+textureLod(SkyNoise,p*0.47+0.29,0.0).a*0.55;
     float lane=smoothstep(0.40,0.88,textureLod(SkyNoise,p*0.55+0.31,0.0).b)*exp(-square((b-width*0.12)/(width*0.60)));
-    vec3 light=mix(tint,tint2,smoothstep(0.30,0.75,broad.r))*(halo*0.34+profile*(0.20+1.10*smoothstep(0.28,0.80,knots)));
+    vec3 light=mix(tint,tint2,smoothstep(0.30,0.75,broad.r))*(halo*0.36+profile*(0.24+1.15*smoothstep(0.28,0.80,knots)));
     light*=1.0-lane*0.62;
-    light+=riverStars(rd,profile*(1.0-lane*0.70),footprint);
-    return light*smoothstep(0.02,0.20,rd.y);
+    light+=riverStars(rd,profile*(1.0-lane*0.68),footprint);
+    return light;
 }
 
-// Comets drifting down across the upper sky: a hot head and a long tail that tapers and changes colour.
+// Comets drifting across the full cosmic sky: a hot head and a long tapered tail.
 vec3 cometFlight(vec3 rd, float footprint, float time, int count, vec3 headColor, vec3 tailColor, float tailLength) {
-    const vec3 FROM[5]=vec3[5](vec3(0.46,0.40,-0.79),vec3(-0.52,0.37,-0.77),vec3(0.14,0.55,-0.82),vec3(0.78,0.44,0.45),vec3(-0.72,0.52,0.46));
-    const vec3 COURSE[5]=vec3[5](vec3(-0.78,-0.55,-0.20),vec3(-0.72,-0.46,0.20),vec3(-0.80,-0.50,-0.10),vec3(-0.30,-0.50,0.80),vec3(0.35,-0.52,-0.78));
+    const vec3 FROM[5]=vec3[5](vec3(0.46,0.40,-0.79),vec3(-0.52,0.37,-0.77),vec3(0.14,0.55,-0.82),vec3(0.78,-0.24,0.58),vec3(-0.72,-0.32,-0.61));
+    const vec3 COURSE[5]=vec3[5](vec3(-0.78,-0.55,-0.20),vec3(-0.72,-0.46,0.20),vec3(-0.80,-0.50,-0.10),vec3(-0.30,-0.45,0.84),vec3(0.35,-0.48,-0.80));
     vec3 light=vec3(0.0);
     for (int i=0; i<5; ++i) {
         if (i>=count) break;
@@ -932,29 +1030,28 @@ vec3 cometFlight(vec3 rd, float footprint, float time, int count, vec3 headColor
         float fade=smoothstep(0.0,0.18,phase)*(1.0-smoothstep(0.82,1.0,phase));
         float run=clamp(back/tailLength,0.0,1.0);
         float width=max(footprint*0.8,0.0008)+run*0.0035;
-        float streak=back>0.0 ? (exp(-square(across/width))+exp(-across/(width*5.0))*0.20)*square(1.0-run) : 0.0;
+        float streak=back>0.0 ? (exp(-square(across/width))+exp(-across/(width*5.0))*0.22)*square(1.0-run) : 0.0;
         float head=exp(-square(reach/max(0.0028,footprint*1.6)))*2.6+exp(-reach*120.0)*0.5;
         light+=(mix(headColor,tailColor,smoothstep(0.0,0.35,run))*streak*0.95+headColor*head)*fade;
     }
-    return light*smoothstep(0.03,0.12,rd.y);
+    return light;
 }
 
-// The lower sky wrapped in the haze world fog takes. It feathers in from well above the horizon to just under it, so
-// the clouds' feet sink into it. Under the horizon it deepens only a little: world fog has a single colour, and far land
-// has to disappear into this one.
+// Gentle translucent horizon veil for full-sphere cosmic skies: ties distant terrain fog at the equator without
+// ever erasing the crisp lower cosmic hemisphere.
 vec3 hazeOver(vec3 color, vec3 rd, vec3 haze, float height, float time) {
     float turns=atan(rd.x,-rd.z)/6.2831853;
     float drifting=textureLod(SkyNoise,vec2(turns*4.0+time*0.001,rd.y*1.8),0.0).a;
-    float below=smoothstep(0.04,0.65,-rd.y);
-    gFogShade=mix(1.0,0.92,below);
-    vec3 tone=haze*(1.0-0.17*below)*(0.90+0.20*textureLod(SkyNoise,vec2(turns*3.0-time*0.0006,rd.y*1.1+0.4),0.0).a);
-    tone=max(mix(vec3(dot(tone,vec3(0.30,0.59,0.11))),tone,1.0+0.10*below),vec3(0.0));
-    return mix(color,tone,1.0-smoothstep(-0.11,height*(1.7+1.5*drifting),rd.y));
+    float band=exp(-square((rd.y+0.01)/(max(height,0.04)*(1.4+1.2*drifting))));
+    gFogShade=1.0;
+    vec3 tone=haze*(0.92+0.16*textureLod(SkyNoise,vec2(turns*3.0-time*0.0006,rd.y*1.1+0.4),0.0).a);
+    return mix(color,tone,band*0.32);
 }
 
 // Soft shafts fanning down from a light. block: how much cloud stands here.
 float godRays(vec3 rd, vec3 source, float time, float block) {
-    if (dot(rd,source)<0.2) return 0.0;
+    float facing=dot(rd,source);
+    if (facing<0.2) return 0.0;
     vec3 right=normalize(cross(source,vec3(0.0,1.0,0.0))), up=cross(right,source);
     vec2 d=vec2(dot(rd,right),dot(rd,up));
     float r=length(d);
@@ -962,7 +1059,8 @@ float godRays(vec3 rd, vec3 source, float time, float block) {
     float fan=exp(-square(angle/1.15));
     float beams=textureLod(SkyNoise,vec2(angle*0.34+time*0.002,0.37),0.0).a*0.70
         +textureLod(SkyNoise,vec2(angle*0.80-time*0.003,0.71),0.0).a*0.30;
-    return smoothstep(0.36,0.82,beams)*fan*smoothstep(0.03,0.16,r)*exp(-r*2.0)*(1.0-block*0.60);
+    float edgeFade=smoothstep(0.20,0.62,facing);
+    return smoothstep(0.36,0.82,beams)*fan*smoothstep(0.03,0.16,r)*exp(-r*2.8)*edgeFade*(1.0-block*0.60);
 }
 
 // Where gas gathers round a feature: two banks sweeping down to it from the upper corners, a shelf along the horizon
@@ -1005,16 +1103,22 @@ vec3 spiralGalaxy(vec3 s, float footprint) {
 // rgb: light; a: how much of the sky behind (stars) remains visible.
 vec4 ringedPlanet(vec3 rd, vec3 s, float footprint, float time) {
     float y=max(rd.y+0.02,0.0);
-    // Deep navy and near-black, so the violet highlights stand out.
-    vec3 sky=mix(vec3(0.010,0.009,0.028),vec3(0.003,0.003,0.011),smoothstep(0.0,0.8,y));
-    sky+=vec3(0.055,0.045,0.110)*exp(-y*12.0)*0.5;
-    // Wispy, irregular dust in muted lavender and blue, with dark gaps between.
-    vec3 q=s*1.6+vec3(0.0,0.0,time*0.002);
-    float warp=fbm(q*0.9+vec3(5.0,2.0,8.0),3,footprint*1.4);
-    float dust=fbm(q*2.2+warp*1.4,4,footprint*3.5);
-    float wisps=smoothstep(0.50,0.80,dust)*smoothstep(0.35,0.65,warp);
-    sky+=mix(vec3(0.07,0.12,0.42),vec3(0.26,0.12,0.44),smoothstep(0.4,0.7,warp))*wisps*0.11;
-    sky+=spiralGalaxy(s,footprint);
+    // Deep velvet indigo-black with a subtle cosmic twilight horizon glow.
+    vec3 sky=mix(vec3(0.015,0.012,0.040),vec3(0.0025,0.0028,0.012),smoothstep(0.0,0.85,y));
+    sky+=vec3(0.072,0.052,0.165)*exp(-y*9.5)*0.58;
+    // Luminous tilted Milky Way river crossing behind the ringed planet.
+    sky+=starRiver(rd,normalize(cross(GALAXY_CENTER,vec3(-0.62,0.72,-0.25))),0.14,
+        vec3(0.026,0.036,0.120),vec3(0.058,0.030,0.115),footprint);
+    // Wispy multi-layered emission nebula in royal blue, lavender and rose-violet.
+    vec3 q=s*1.55+vec3(0.0,0.0,time*0.002);
+    float warp=fbm(q*0.9+vec3(5.0,2.0,8.0),4,footprint*1.4);
+    float dust=fbm(q*2.3+warp*1.5,5,footprint*3.5);
+    float fine=fbm(q*4.4-warp*1.1,3,footprint*7.0);
+    float wisps=smoothstep(0.42,0.82,dust*0.72+fine*0.28)*smoothstep(0.30,0.70,warp);
+    vec3 nebColor=mix(vec3(0.06,0.16,0.52),vec3(0.34,0.13,0.56),smoothstep(0.38,0.68,warp));
+    nebColor=mix(nebColor,vec3(0.62,0.28,0.68),smoothstep(0.68,0.92,fine)*0.55);
+    sky+=nebColor*wisps*0.20;
+    sky+=spiralGalaxy(s,footprint)*1.35;
     float facing=dot(s,GALAXY_CENTER);
     if (facing<0.95) return vec4(sky,1.0);
     vec3 right=normalize(cross(GALAXY_CENTER,vec3(0.0,0.0,1.0))), up=cross(right,GALAXY_CENTER);
@@ -1325,17 +1429,6 @@ vec4 skyLayer(vec3 rd) {
 
 float dayFactor();
 
-// Lateral offset (radians) of a lightning channel at depth t (0 = cloud base, 1 = horizon).
-float boltPath(float t, float seed, float height) {
-    float offset=0.0, amplitude=height*0.30, frequency=2.6;
-    for (int i=0; i<5; ++i) {
-        offset+=(noise3(vec3(t*frequency,seed,float(i)*7.1))-0.5)*amplitude;
-        amplitude*=0.5;
-        frequency*=2.3;
-    }
-    return offset*smoothstep(0.0,0.06,t);
-}
-
 // Forked cloud-to-ground lightning, drawn in sky space with a pixel-aware core and soft glow.
 vec3 lightningBolt(vec3 rd, float footprint) {
     float flash=Lightning.w;
@@ -1512,9 +1605,11 @@ vec4 finishSky(vec3 color, vec3 rd, float day, float footprint, float time) {
 
     color=filmic(color*Settings.x*1.15);
     color=pow(color,vec3(1.0/2.2));
-    // Keep light haze at the true horizon and put the full fog blend deep below it.
-    float lowerFog=1.0-smoothstep(-0.7,-0.42,rd.y);
-    float horizonHaze=exp(-square((rd.y+0.06)*6.0))*mix(0.03,0.14,day);
+    // Keep light haze at the true horizon and put the full fog blend deep below it (disabled for full-sphere cosmic skies).
+    int fStyle=skyStyle();
+    bool fullSphere=fStyle>=18 || fStyle==4 || ((fStyle==7 || fStyle==11) && paletteOn());
+    float lowerFog=fullSphere ? 0.0 : (1.0-smoothstep(-0.7,-0.42,rd.y));
+    float horizonHaze=exp(-square((rd.y+0.06)*6.0))*mix(fullSphere ? 0.015 : 0.03,0.14,day);
     // World Colours fog: a broad band so distant land and sky fade into the same colour.
     horizonHaze+=Ambient.z*exp(-square(max(rd.y,0.0)*3.2));
 #ifdef SKY_ART
@@ -1600,50 +1695,47 @@ Scene pictureScene(int style) {
     c.kind=1; c.cover=0.4; c.soft=0.08; c.scale=1.0; c.streak=1.0; c.angle=0.0; c.drift=0.004; c.top=2.0; c.rimStrength=0.6;
     c.puff=0.30; c.haze=0.45;
     if (style==12) {
-        // Azure: deep saturated blue overhead, a pale cyan horizon, wind-swept white cirrus.
-        c.zenith=vec3(0.020,0.150,0.430); c.upper=vec3(0.010,0.300,0.700); c.lower=vec3(0.120,0.560,0.940); c.horizon=vec3(0.76,0.94,1.0);
-        c.upperAt=0.55; c.lowerAt=0.16; c.warmHorizon=c.horizon; c.warmLower=c.lower; c.below=vec3(0.10,0.51,0.86);
-        c.sun=heading(0.0,62.0); c.sunTint=vec3(1.0,0.97,0.90); c.sunSize=1.2;
-        c.kind=1; c.top=0.22; c.cover=0.55; c.soft=0.10; c.scale=1.65; c.streak=1.35; c.angle=0.6; c.drift=0.006;
-        c.shade=vec3(0.66,0.80,0.97); c.lit=vec3(0.97,0.985,1.0); c.rim=vec3(1.0); c.rimStrength=0.3; c.light=c.sun;
+        // Azure: luminous cobalt-to-cyan summer day with crisp sweeping cirrus.
+        c.zenith=vec3(0.025,0.180,0.520); c.upper=vec3(0.040,0.360,0.780); c.lower=vec3(0.220,0.640,0.960); c.horizon=vec3(0.80,0.95,1.0);
+        c.upperAt=0.52; c.lowerAt=0.18; c.warmHorizon=c.horizon; c.warmLower=c.lower; c.below=vec3(0.14,0.54,0.88);
+        c.sun=heading(0.0,62.0); c.sunTint=vec3(1.0,0.97,0.90); c.sunSize=1.3;
+        c.kind=0; c.top=0.88; c.cover=0.42; c.soft=0.12; c.scale=1.15; c.streak=1.9; c.angle=0.42; c.drift=0.004;
+        c.shade=vec3(0.68,0.82,0.97); c.lit=vec3(0.98,0.99,1.0); c.rim=vec3(1.0); c.rimStrength=0.45; c.light=c.sun;
     } else if (style==13) {
-        // Afterglow: violet overhead through pink to orange at the horizon, the sun just setting in the west,
-        // the Milky Way and first stars above, scattered clouds rimmed orange.
-        c.zenith=vec3(0.110,0.120,0.340); c.upper=vec3(0.300,0.250,0.540); c.lower=vec3(0.700,0.400,0.600); c.horizon=vec3(0.900,0.520,0.560);
-        c.upperAt=0.42; c.lowerAt=0.17; c.warmHorizon=vec3(1.0,0.780,0.420); c.warmLower=vec3(0.985,0.560,0.440); c.warmReach=1.6;
-        c.below=vec3(0.66,0.40,0.58); c.glow=vec3(1.0,0.86,0.45); c.glowSize=1.0;
-        c.sun=heading(90.0,3.6); c.sunTint=vec3(1.0,0.90,0.62); c.sunSize=2.6;
-        c.stars=0.7; c.milky=2.4; c.starLow=0.30; c.frameYaw=104.0; c.milkyTint=vec3(0.78,0.62,1.0);
-        c.kind=1; c.cover=0.50; c.soft=0.11; c.scale=1.5; c.streak=2.2; c.angle=1.2; c.drift=0.003; c.top=0.42;
-        c.shade=vec3(0.36,0.24,0.42); c.lit=vec3(0.89,0.50,0.68); c.rim=vec3(1.0,0.72,0.49); c.rimStrength=1.0; c.light=c.sun;
-        c.puff=0.52;
+        // Afterglow: deep twilight indigo through rose-magenta to warm gold-amber horizon.
+        c.zenith=vec3(0.095,0.105,0.330); c.upper=vec3(0.320,0.230,0.530); c.lower=vec3(0.760,0.420,0.580); c.horizon=vec3(0.960,0.590,0.520);
+        c.upperAt=0.44; c.lowerAt=0.18; c.warmHorizon=vec3(1.0,0.820,0.460); c.warmLower=vec3(0.995,0.590,0.440); c.warmReach=1.7;
+        c.below=vec3(0.64,0.39,0.56); c.glow=vec3(1.0,0.87,0.48); c.glowSize=1.1;
+        c.sun=heading(90.0,3.6); c.sunTint=vec3(1.0,0.91,0.64); c.sunSize=2.4;
+        c.stars=0.85; c.milky=2.2; c.starLow=0.32; c.frameYaw=104.0; c.milkyTint=vec3(0.82,0.64,1.0);
+        c.kind=1; c.cover=0.42; c.soft=0.13; c.scale=1.15; c.streak=1.45; c.angle=0.85; c.drift=0.0025; c.top=0.48;
+        c.shade=vec3(0.34,0.22,0.40); c.lit=vec3(0.92,0.54,0.66); c.rim=vec3(1.0,0.78,0.50); c.rimStrength=1.1; c.light=c.sun;
+        c.puff=0.28;
     } else if (style==14) {
-        // Overcast: a soft grey-blue deck with paler breaks over a pale horizon.
-        c.zenith=vec3(0.14,0.18,0.24); c.upper=vec3(0.19,0.23,0.30); c.lower=vec3(0.25,0.30,0.38); c.horizon=vec3(0.34,0.39,0.47);
-        c.upperAt=0.50; c.lowerAt=0.10; c.warmHorizon=c.horizon; c.warmLower=c.lower; c.below=vec3(0.23,0.28,0.36);
+        // Overcast: sculpted layered slate cloud deck with crisp silver-blue rifts.
+        c.zenith=vec3(0.13,0.17,0.24); c.upper=vec3(0.20,0.25,0.33); c.lower=vec3(0.28,0.34,0.43); c.horizon=vec3(0.42,0.48,0.57);
+        c.upperAt=0.52; c.lowerAt=0.12; c.warmHorizon=c.horizon; c.warmLower=c.lower; c.below=vec3(0.26,0.31,0.40);
         c.sun=heading(20.0,50.0);
-        c.kind=2; c.cover=0.95; c.soft=0.20; c.scale=1.6; c.streak=1.7; c.angle=0.2; c.drift=0.004;
-        c.shade=vec3(0.105,0.135,0.19); c.lit=vec3(0.39,0.44,0.52); c.rim=vec3(0.52,0.57,0.63); c.rimStrength=0.35; c.light=c.sun;
+        c.kind=2; c.cover=0.82; c.soft=0.16; c.scale=1.15; c.streak=1.35; c.angle=0.2; c.drift=0.003;
+        c.shade=vec3(0.095,0.125,0.185); c.lit=vec3(0.46,0.52,0.61); c.rim=vec3(0.70,0.76,0.84); c.rimStrength=0.55; c.light=c.sun;
     } else if (style==15) {
-        // Daybreak: deep teal overhead turning green, gold at the horizon round a rising sun in the east,
-        // peach clouds, a crescent moon up to the right and the last of the Milky Way.
-        c.zenith=vec3(0.010,0.170,0.290); c.upper=vec3(0.080,0.400,0.500); c.lower=vec3(0.300,0.700,0.620); c.horizon=vec3(0.47,0.86,0.58);
-        c.upperAt=0.45; c.lowerAt=0.16; c.warmHorizon=vec3(1.0,0.900,0.560); c.warmLower=vec3(0.37,0.83,0.55); c.warmReach=1.4;
-        c.below=vec3(0.50,0.72,0.66); c.glow=vec3(1.0,0.92,0.55); c.glowSize=1.0;
-        c.sun=heading(270.0,3.4); c.sunTint=vec3(1.0,0.95,0.75); c.sunSize=2.4;
-        c.stars=0.6; c.milky=1.8; c.starLow=0.35; c.frameYaw=262.0; c.milkyTint=vec3(0.60,0.80,1.0);
-        c.kind=0; c.cover=0.58; c.scale=1.8; c.streak=3.0; c.drift=0.003;
-        c.shade=vec3(0.08,0.47,0.51); c.lit=vec3(0.64,0.92,0.58); c.rim=vec3(1.0,0.95,0.80); c.rimStrength=0.7; c.light=c.sun;
+        // Daybreak: deep sea-teal zenith easing through mint-jade to luminous gold dawn.
+        c.zenith=vec3(0.015,0.175,0.310); c.upper=vec3(0.085,0.420,0.520); c.lower=vec3(0.320,0.740,0.640); c.horizon=vec3(0.62,0.92,0.66);
+        c.upperAt=0.45; c.lowerAt=0.17; c.warmHorizon=vec3(1.0,0.920,0.600); c.warmLower=vec3(0.48,0.88,0.62); c.warmReach=1.55;
+        c.below=vec3(0.48,0.70,0.66); c.glow=vec3(1.0,0.93,0.58); c.glowSize=1.05;
+        c.sun=heading(270.0,3.4); c.sunTint=vec3(1.0,0.95,0.76); c.sunSize=2.3;
+        c.stars=0.7; c.milky=1.6; c.starLow=0.35; c.frameYaw=262.0; c.milkyTint=vec3(0.64,0.84,1.0);
+        c.kind=0; c.cover=0.46; c.scale=1.25; c.streak=2.2; c.drift=0.0025;
+        c.shade=vec3(0.08,0.43,0.50); c.lit=vec3(0.66,0.94,0.68); c.rim=vec3(1.0,0.96,0.82); c.rimStrength=0.85; c.light=c.sun;
     } else if (style==16) {
-        // Twilight: indigo overhead fading to violet and pink at the horizon, the sun just gone in the west,
-        // a crescent moon up to the right, pink-lit wisps and a few stars.
-        c.zenith=vec3(0.000,0.035,0.190); c.upper=vec3(0.030,0.100,0.420); c.lower=vec3(0.260,0.250,0.680); c.horizon=vec3(0.700,0.450,0.720);
-        c.upperAt=0.50; c.lowerAt=0.14; c.warmHorizon=vec3(0.860,0.520,0.700); c.warmLower=vec3(0.400,0.300,0.700); c.warmReach=1.2;
+        // Twilight: velvet indigo zenith melting through periwinkle-violet to crisp rose dusk.
+        c.zenith=vec3(0.004,0.025,0.160); c.upper=vec3(0.040,0.095,0.400); c.lower=vec3(0.300,0.230,0.660); c.horizon=vec3(0.800,0.470,0.720);
+        c.upperAt=0.48; c.lowerAt=0.14; c.warmHorizon=vec3(0.950,0.560,0.720); c.warmLower=vec3(0.440,0.290,0.720); c.warmReach=1.25;
         c.below=vec3(0.42,0.30,0.62);
         c.sun=heading(90.0,-7.0);
-        c.stars=0.5; c.starLow=0.45; c.frameYaw=60.0;
-        c.kind=0; c.cover=0.48; c.soft=0.14; c.scale=3.6; c.streak=1.8; c.angle=1.4; c.drift=0.004; c.top=0.75;
-        c.shade=vec3(0.200,0.180,0.480); c.lit=vec3(0.420,0.300,0.640); c.rim=vec3(0.98,0.560,0.640); c.rimStrength=0.9; c.light=c.sun;
+        c.stars=0.95; c.starLow=0.30; c.frameYaw=60.0;
+        c.kind=0; c.cover=0.34; c.soft=0.16; c.scale=2.2; c.streak=2.4; c.angle=0.7; c.drift=0.003; c.top=0.68;
+        c.shade=vec3(0.180,0.150,0.460); c.lit=vec3(0.460,0.310,0.680); c.rim=vec3(1.0,0.620,0.700); c.rimStrength=1.0; c.light=c.sun;
     } else if (style==17) {
         // Polar Night: deep blue, blue-cyan aurora in the north, a crescent moon, the Milky Way,
         // moonlit cumulus low down and a bright line along the horizon.
@@ -1679,18 +1771,19 @@ vec3 sceneBackdrop(Scene c, vec3 rd) {
 // measure of how deep inside a cloud the point lies.
 float paintField(vec2 q, vec3 rd, Scene c, float cover, float grain, float footprint, out float thick) {
     float threshold=0.68-cover*0.32;
-    float warp=fbm(vec3(q*0.32,5.3),3,grain*0.32);
-    float n=fbm(vec3(q+(warp-0.5)*(c.kind==2 ? 1.2 : 2.4),2.2),c.kind==2 ? 5 : 6,grain);
+    float warp=fbm(vec3(q*0.26,5.3),3,grain*0.26);
+    float n=fbm(vec3(q+(warp-0.5)*(c.kind==2 ? 0.85 : 1.05),2.2),c.kind==2 ? 6 : 6,grain);
     if (c.kind==1) {
-        float puffs=fbm(rd*26.0+vec3(q.x*0.15,4.0,q.y*0.15),4,footprint*26.0);
+        float puffs=fbm(rd*22.0+vec3(q.x*0.12,4.0,q.y*0.12),4,footprint*22.0);
         n+=(puffs-0.5)*c.puff;
     }
     if (c.kind==2) {
-        // The deck: cloud almost everywhere, its thickness only changes the tone.
-        float rolls=fbm(vec3(q*3.1,8.0+3.0*n),5,grain*3.1);
-        n+=0.30*(0.5-abs(rolls-0.5)*3.0);
-        thick=clamp(0.48+(n-0.50)*1.10+(rolls-0.5)*0.28,0.06,0.96);
-        return 0.94 + 0.06*thick;
+        // Crisp layered stratocumulus deck with bright silver breaks between dark bellies.
+        float rolls=fbm(vec3(q*2.35+vec2(warp*0.7,-warp*0.4),8.0+1.4*n),5,grain*2.35);
+        float fine=fbm(vec3(q*5.8,2.7+rolls),4,grain*5.8);
+        n=n*0.62+rolls*0.26+fine*0.12;
+        thick=smoothstep(0.32,0.72,n);
+        return smoothstep(0.22,0.44,n)*0.94+0.04;
     }
     thick=smoothstep(threshold,threshold+0.20,n);
     return smoothstep(threshold,threshold+c.soft,n);
@@ -1703,20 +1796,20 @@ vec4 paintedClouds(Scene c, vec3 rd, float footprint, float time, float cover, o
     float window=smoothstep(0.0,0.05,rd.y)*(1.0-smoothstep(c.top*0.6,c.top,rd.y));
     if (window<=0.0) return vec4(0.0);
     if (c.kind==0) {
-        // Advect thin ice along a curved wind field on the sky dome. Three-dimensional sampling
-        // keeps the filaments continuous overhead and gives each heading its own wind direction.
-        vec3 p=rd*(4.0*c.scale)+vec3(time*c.drift,0.0,0.0);
-        p.xz=mat2(cos(c.angle),sin(c.angle),-sin(c.angle),cos(c.angle))*p.xz;
-        float grain=footprint*4.0*c.scale;
-        float banks=fbm(p*0.21+vec3(3.7,1.2,6.1),4,grain*0.21);
-        float curl=fbm(p*0.58+vec3(7.0,2.1,0.4),4,grain*0.58);
-        vec3 wind=p*vec3(0.58,1.45,1.9)+vec3(0.0,curl*2.8,curl*3.4);
-        float feathers=fbm(wind,5,grain*1.9);
-        float fibres=fbm(wind*2.7+vec3(3.1,5.4,1.7),3,grain*5.1);
-        float density=smoothstep(0.38,0.68,banks)*smoothstep(0.33,0.73,feathers*0.78+fibres*0.22);
-        vec3 ice=mix(c.shade,c.lit,0.4+0.5*feathers);
-        ice=mix(ice,c.rim,0.25*max(dot(rd,c.light),0.0));
-        return vec4(ice,density*window*0.64);
+        // Sweeping wind-sheared cirrus wisps projected onto a gentle high dome (no wriggling noodles).
+        float lift=rd.y+0.28;
+        vec2 p=mat2(cos(c.angle),sin(c.angle),-sin(c.angle),cos(c.angle))*(rd.xz/lift)*c.scale+vec2(time*c.drift,0.0);
+        float grain=footprint*c.scale/lift;
+        float shear=fbm(vec3(p*vec2(0.45,0.65),3.7),3,grain*0.55)-0.5;
+        vec2 q=vec2(p.x*0.72,p.y*c.streak*0.92)+vec2(shear*0.75,shear*0.28);
+        float banks=fbm(vec3(q*0.62+vec2(2.3,5.1),1.4),4,grain*0.62);
+        float wisps=fbm(vec3(q*vec2(1.45,3.2)+vec2(banks*0.85,0.0),4.2),5,grain*2.2);
+        float silk=fbm(vec3(q*vec2(3.1,6.4)+vec2(wisps*0.45,0.0),7.9),4,grain*4.8);
+        float density=smoothstep(0.36,0.72,banks)*smoothstep(0.36,0.78,wisps*0.72+silk*0.28);
+        float nearSun=pow(max(dot(rd,c.light),0.0),3.0);
+        vec3 ice=mix(c.shade,c.lit,smoothstep(0.25,0.80,wisps*0.65+silk*0.35));
+        ice=mix(ice,c.rim,clamp(c.rimStrength*(0.28*silk+0.55*nearSun),0.0,1.0));
+        return vec4(ice,density*window*0.58);
     }
     // Intersection with a curved layer. The horizon stays finite and distant wisps keep their shape.
     float curvature=0.18;
@@ -1862,27 +1955,24 @@ vec4 pictureLayer(int style, Scene c, vec3 rd, vec3 sun, vec3 moon, float footpr
     return vec4(volume.rgb+cloud.rgb*(1.0-volume.a),volume.a+cloud.a*(1.0-volume.a));
 }
 
-// Curved sheets of ice. Compressing the vertical coordinate into narrow bands keeps
-// Daybreak's ribbons level. Azure's larger displacement curls its plumes up the dome.
+// Clean sweeping high-altitude cirrus plumes for Azure and Daybreak (no wriggling stripes).
 vec4 windSheets(Scene c, int style, vec3 rd, float footprint, float time) {
     if (rd.y<=0.0) return vec4(0.0);
-    float altitude=smoothstep(0.0,0.045,rd.y);
+    float altitude=smoothstep(0.01,0.10,rd.y);
     if (altitude<=0.0) return vec4(0.0);
-    vec3 p=rd*3.2+vec3(time*c.drift,0.0,1.8);
-    float bend=fbm(p,4,footprint*3.2);
-    float sweep=style==15 ? 0.22 : 0.95;
-    vec3 sheet=vec3(p.x,rd.y*3.6+bend*sweep,p.z);
-    sheet.y*=style==15 ? 8.0 : 5.0;
-    float grain=footprint*(style==15 ? 32.0 : 24.0);
-    float folds=fbm(sheet,5,grain);
-    sheet.y+=folds*0.38;
-    float fibres=fbm(sheet*vec3(2.2,4.0,2.2),4,grain*4.0);
-    float banks=fbm(p*1.35+vec3(3.1,1.4,8.0),4,footprint*4.32);
-    float depth=smoothstep(0.40,0.69,folds*0.48+fibres*0.24+banks*0.28);
-    depth*=smoothstep(0.30,0.57,banks);
-    vec3 tint=mix(c.shade,c.lit,smoothstep(0.35,0.70,fibres));
-    tint=mix(tint,c.rim,depth*0.35);
-    return vec4(tint,depth*altitude*(style==15 ? 0.57 : 0.88));
+    float lift=rd.y+0.26;
+    vec2 p=(rd.xz/lift)*(style==15 ? 1.05 : 0.90)+vec2(time*c.drift*0.8,0.0);
+    float grain=footprint/lift;
+    float curl=fbm(vec3(p*0.52+vec2(1.4,3.1),time*0.002),3,grain*0.52)-0.5;
+    vec2 q=vec2(p.x*0.78,p.y*(style==15 ? 2.35 : 1.55))+vec2(curl*0.55,curl*0.18);
+    float patch_=fbm(vec3(q*0.75+vec2(4.1,2.2),1.8),4,grain*0.75);
+    float streak=fbm(vec3(q*vec2(1.35,3.2)+vec2(patch_*0.7,0.0),5.3),5,grain*2.0);
+    float wisp=fbm(vec3(q*vec2(3.0,6.2)+vec2(streak*0.4,0.0),9.1),4,grain*4.2);
+    float density=smoothstep(0.40,0.74,patch_)*smoothstep(0.38,0.82,streak*0.68+wisp*0.32);
+    float nearLight=pow(max(dot(rd,c.light),0.0),4.0);
+    vec3 tint=mix(c.shade,c.lit,smoothstep(0.28,0.78,streak*0.6+wisp*0.4));
+    tint=mix(tint,c.rim,clamp(0.35*wisp+0.50*nearLight,0.0,1.0));
+    return vec4(tint,density*altitude*(style==15 ? 0.50 : 0.56));
 }
 
 vec3 starsAA(vec3 rd, vec3 s, float time, float band) {
@@ -2027,48 +2117,37 @@ const vec3 VORTEX_CENTER = normalize(vec3(0.03,0.31,-1.0));
 const vec3 ECLIPSE_CENTER = normalize(vec3(0.0,0.30,-1.0)); // where the silver eclipse hangs
 const vec3 SINGULARITY_CENTER = normalize(vec3(0.02,0.37,-1.0));
 
-// Solid haze in the palette's horizon colour (the colour world fog takes) fading into its deep zenith.
+// Full-sphere cosmic backdrop: deep cosmic space overhead and below with a soft horizon tint around the equator.
 vec3 paletteBackdrop(vec3 rd) {
     vec3 haze=unpaint(PaletteHorizon.rgb), deep=unpaint(PaletteDeep.rgb);
-    if (rd.y<0.0) return haze*mix(1.0,0.45,smoothstep(0.0,0.6,-rd.y));
-    return mix(haze,deep,smoothstep(0.0,0.46,rd.y));
+    float eq=exp(-square(rd.y*3.2));
+    return mix(deep,mix(deep,haze,0.58),eq);
 }
 
-// The world's own star field and shooting stars with the jewels on top, where nothing (veil) stands in front.
+// The world's own star field and shooting stars with the jewels on top across the full sphere.
 vec3 paletteStars(vec3 rd, float footprint, float time, float veil) {
     vec3 light=vec3(0.0);
-    // 0x already keeps only a tenth of the field; at full sampling a lighter hand leaves dark sky between the stars.
-    gStarScale=Screen.w<0.5 ? 2.2 : 0.62;
-    float mask=smoothstep(0.04,0.28,rd.y)*veil;
-    if (gStorm<0.97 && mask>0.001) light+=(starsAA(rd,starFrame(rd),time,0.35)*1.4+gemStars(rd,footprint,time))*mask;
-    if (gStorm<0.5 && veil>0.5) light+=meteors(rd,time,max(length(gRdDx),length(gRdDy)));
+    gStarScale=Screen.w<0.5 ? 2.2 : 0.68;
+    if (gStorm<0.97 && veil>0.001) light+=(starsAA(rd,starFrame(rd),time,0.35)*1.45+gemStars(rd,footprint,time))*veil;
+    if (gStorm<0.5 && veil>0.4) light+=meteors(rd,time,max(length(gRdDx),length(gRdDy)))*veil;
     return light*(1.0-gStorm);
 }
 
-// Tangent-plane coordinates of rd about a centre: x to the right, y up, in radians.
+// Spherical stereographic coordinates about a centre: smooth and distortion-free over a huge hemisphere around centre.
 vec2 aboutCentre(vec3 rd, vec3 centre) {
     vec3 right=normalize(cross(centre,vec3(0.0,1.0,0.0))), up=cross(right,centre);
     float facing=dot(rd,centre);
     return facing>0.3 ? vec2(dot(rd,right),dot(rd,up))/facing : vec2(30.0);
 }
+vec2 sphereAbout(vec3 rd, vec3 centre) {
+    vec3 right=normalize(cross(centre,vec3(0.0,1.0,0.0))), up=cross(right,centre);
+    float facing=dot(rd,centre);
+    // Conformal stereographic map centred on `centre`: continuous all the way past 90 degrees with zero cutoff seam.
+    float denom=max(1.0+facing,0.12);
+    return vec2(dot(rd,right),dot(rd,up))*2.0/denom;
+}
 
 // ---------------------------------------------------------------- Inferno
-
-// A forked stroke of red lightning standing at a heading, flickering now and then into a full flash.
-float distantBolt(vec3 rd, float heading, float top, float seed, float footprint, float time) {
-    float azimuth=mod(atan(rd.x,-rd.z)-heading+PI,2.0*PI)-PI;
-    float u=azimuth*length(rd.xz);
-    if (abs(u)>0.16 || rd.y>top || rd.y<0.02) return 0.0;
-    float t=clamp((top-rd.y)/top,0.0,1.0);
-    float width=max(footprint,0.0008)*(1.2-0.5*t);
-    float d=abs(u-boltPath(t,seed,top));
-    float fork=t>0.30 ? abs(u-boltPath(0.30,seed,top)-(t-0.30)*top*0.35-boltPath(t*1.7,seed+9.0,top)*0.5) : 1.0;
-    float line=exp(-square(d/width))+exp(-d/(width*9.0))*0.16
-        +(exp(-square(fork/(width*0.7)))+exp(-fork/(width*6.0))*0.10)*(1.0-smoothstep(0.55,0.75,t))*0.7;
-    float beat=floor(time*1.6+seed*13.0);
-    float flash=step(0.72,hash13(vec3(beat,seed,3.0)))*exp(-fract(time*1.6+seed*13.0)*4.0);
-    return line*smoothstep(0.02,0.07,rd.y)*(1.0-smoothstep(top*0.75,top,rd.y))*(0.03+0.9*flash);
-}
 
 // Billowed gas wound into arms round an eye; both vortex skies are built from it. uv is in eye radii.
 // gas: how dense the arm is; lit: how squarely it faces the eye; streak: fast soft fibres running along the arms.
@@ -2101,89 +2180,102 @@ Arms vortexArms(vec2 uv, float twist, float count, float time) {
     return Arms(smoothstep(0.42,0.98,mass*0.95+wave*0.38),lit,smoothstep(0.48,0.86,fibre),wave);
 }
 
-// Swirling fire and smoke round an eye, over what is behind it: ash and smoke outside, burning arms within, a molten
-// heart. uv is in eye radii.
+// Seamless full-sphere firestorm vortex: sweeping incandescent arms curl smoothly out of the molten heart
+// and merge organically into towering volcanic storm banks across the whole sky, with zero cutoff boundary.
 vec3 fireVortex(vec3 under, vec2 uv, vec3 core, vec3 glow, vec3 accent, vec3 smoke, float twist, float arms, float time) {
     float r=length(uv);
-    if (r>4.0) return under;
+    if (r>11.5) return under;
     Arms a=vortexArms(uv,twist,arms,time);
-    float ragged=r*0.50+(0.5-a.gas)*0.45;
-    float fall=exp(-square(max(ragged,0.0)))*(1.0-smoothstep(2.8,4.0,r));
-    float inner=exp(-r*r*0.30);
-    // Dark smoke shows between the arms; each billow burns on the side that faces the eye.
-    vec3 arm=mix(smoke*0.35,mix(smoke*0.8,accent,clamp(inner*1.2,0.0,1.0)),a.lit);
-    arm+=glow*a.lit*a.lit*a.gas*(0.15+0.95*inner);
-    vec3 color=mix(under,smoke*0.16+accent*0.10*inner,(1.0-a.gas)*fall*smoothstep(0.20,0.90,r)*0.70);
-    color=mix(color,arm,a.gas*fall*0.94);
-    color+=mix(glow,core,0.35)*a.streak*(0.30+0.70*a.wave)*exp(-r*r*0.42)*smoothstep(0.03,0.40,r)*0.85;
+    float ragged=r*0.24+(0.5-a.gas)*0.48;
+    float fall=exp(-square(max(ragged,0.0)))*(1.0-smoothstep(7.2,11.5,r));
+    float inner=exp(-r*r*0.16);
+    float outerReach=exp(-r*0.36);
+    // Dark ash between burning spiral arms; every cloud billow glows intensely on the side facing the eye.
+    vec3 arm=mix(smoke*0.28,mix(smoke*0.75,accent*1.15,clamp(inner*1.35+outerReach*0.35,0.0,1.0)),a.lit);
+    arm+=glow*a.lit*a.lit*a.gas*(0.18+1.10*inner+0.25*outerReach);
+    vec3 color=mix(under,smoke*0.14+accent*0.14*inner,(1.0-a.gas)*fall*smoothstep(0.18,1.10,r)*0.68);
+    color=mix(color,arm,a.gas*fall*0.92);
+    color+=mix(glow,core,0.42)*a.streak*(0.30+0.70*a.wave)*exp(-r*r*0.20)*smoothstep(0.03,0.45,r)*0.92;
     float pulse=0.93+0.07*sin(time*0.7);
-    color+=(mix(core,vec3(1.0,0.95,0.84),0.3)*exp(-r*r*64.0)*1.05+core*exp(-r*r*9.0)*0.26+glow*exp(-r*2.2)*0.22)*pulse;
+    color+=(mix(core,vec3(1.0,0.96,0.86),0.36)*exp(-r*r*56.0)*1.18+core*exp(-r*r*7.5)*0.32+glow*exp(-r*1.8)*0.26)*pulse;
     return color;
 }
 
-// Sparse square embers drifting up at three depths.
+// Soft, round incandescent embers drifting upward across the full sphere (zero hard square edges).
 vec3 embers(vec3 rd, float time, vec3 warm, vec3 hot) {
-    if (rd.y<-0.12 || abs(rd.y)>0.92) return vec3(0.0);
+    if (abs(rd.y)>0.94) return vec3(0.0);
     vec3 light=vec3(0.0);
     float turns=atan(rd.x,-rd.z)/6.2831853, elevation=asin(clamp(rd.y,-1.0,1.0));
     for (int i=0; i<3; ++i) {
         if (Screen.w<0.5 && i==2) break;
-        float columns=i==0 ? 44.0 : i==1 ? 76.0 : 132.0;
-        vec2 uv=vec2(turns*columns,elevation*columns/6.2831853-time*(i==0 ? 0.50 : i==1 ? 0.40 : 0.28));
-        uv.x+=sin(uv.y*1.7+float(i)*2.0)*0.28;
+        float columns=i==0 ? 48.0 : i==1 ? 84.0 : 144.0;
+        vec2 uv=vec2(turns*columns,elevation*columns/6.2831853-time*(i==0 ? 0.45 : i==1 ? 0.34 : 0.24));
+        uv.x+=sin(uv.y*1.45+float(i)*2.1)*0.22;
         vec2 cell=floor(uv);
         vec3 h=hash33(vec3(mod(cell.x,columns),cell.y,float(i)*13.0+1.0));
-        if (h.x>(i==0 ? 0.040 : i==1 ? 0.055 : 0.060)) continue;
-        vec2 f=uv-cell-(0.25+0.5*h.yz);
+        if (h.x>(i==0 ? 0.048 : i==1 ? 0.062 : 0.068)) continue;
+        vec2 f=uv-cell-(0.32+0.36*h.yz);
         f.x*=max(cos(elevation),0.3);
-        float side=(i==0 ? 0.042 : i==1 ? 0.052 : 0.060)*(0.65+0.70*h.y);
-        float chip=1.0-smoothstep(side*0.75,side*1.1,max(abs(f.x),abs(f.y)));
-        float halo=exp(-length(f)*11.0)*0.22;
-        float flicker=0.65+0.35*sin(time*(2.0+3.0*h.z)+h.y*40.0);
-        light+=mix(warm,hot,h.z*h.z)*(chip+halo)*flicker*(i==0 ? 2.0 : i==1 ? 1.2 : 0.65);
+        float d=length(f);
+        // Smooth circular cell window guarantees zero rectangular cell-edge boxes at any angle or FOV.
+        float win=1.0-smoothstep(0.14,0.34,d);
+        if (win<=0.001) continue;
+        float radius=(i==0 ? 0.022 : i==1 ? 0.024 : 0.026)*(0.72+0.55*h.y);
+        float core=exp(-square(d/radius));
+        float tailD=length(vec2(f.x*2.1,(f.y+radius*1.4)*0.48));
+        float tail=exp(-square(tailD/(radius*1.5)))*smoothstep(radius*0.4,-radius*2.2,f.y)*0.30;
+        float halo=exp(-square(d/(radius*3.2)))*0.26;
+        float flicker=0.65+0.35*sin(time*(2.2+3.0*h.z)+h.y*40.0);
+        vec3 tint=mix(warm,hot,h.z*h.z);
+        light+=(mix(tint,vec3(1.0,0.96,0.86),0.45)*core+tint*(tail+halo))*win*flicker*(i==0 ? 1.55 : i==1 ? 1.05 : 0.58);
     }
-    return light*smoothstep(-0.12,0.08,rd.y);
+    return light*(1.0-smoothstep(0.84,0.94,abs(rd.y)));
 }
 
-// A firestorm: banks of smoky cloud lit from the vortex (orange-gold on the near edges, ash on the far ones), a
-// churning eye of fire, shafts of light beneath it, drifting embers and a deep orange haze along the ground.
+// A seamless full-sphere firestorm: billowing magma-lit thunderheads wrapping 360 degrees around the viewer,
+// sweeping seamlessly out of a massive churning fire eye, with molten cloud fissures, lightning and soft embers.
 vec3 infernoSky(vec3 rd, float footprint, float aa, float time, vec3 moon, float moonVisible) {
     vec3 core=palLight(PaletteCore.rgb), glow=palLight(PaletteGlow.rgb), accent=palLight(PaletteAccent.rgb);
     vec3 smoke=palLight(PaletteCloud.rgb), deep=unpaint(PaletteDeep.rgb), haze=unpaint(PaletteHorizon.rgb);
     float contrast=PaletteDeep.w;
     bool eyed=paletteFlag(4);
-    // Without an eye the light wells up from the northern horizon.
-    vec3 source=eyed ? INFERNO_EYE : normalize(vec3(0.0,0.07,-1.0));
-    vec3 color=mix(haze*0.80,mix(deep,smoke,0.22),smoothstep(0.0,0.40,rd.y));
+    vec3 source=eyed ? INFERNO_EYE : normalize(vec3(0.0,0.14,-1.0));
+    vec3 color=mix(deep,mix(haze*0.72,smoke*0.45,0.45),exp(-square(rd.y*2.4)));
     float round2=dot(rd-source,rd-source);
-    color+=mix(accent,glow,0.30)*exp(-round2*9.0)*0.34;
+    color+=mix(accent,glow,0.38)*exp(-round2*4.5)*0.38;
     vec3 ashGray=mix(smoke,vec3(dot(smoke,vec3(0.34))),0.45);
-    Ink ink=Ink(mix(deep,smoke,0.22),mix(smoke,accent,0.28)*0.60,ashGray*0.72,glow*0.90*contrast,
-        mix(glow,accent,0.50)*0.90*contrast,mix(glow,core,0.60)*0.90);
+    Ink ink=Ink(mix(deep,smoke,0.22),mix(smoke,accent,0.34)*0.68,ashGray*0.72,glow*1.02*contrast,
+        mix(glow,accent,0.45)*1.00*contrast,mix(glow,core,0.65)*1.05);
     vec2 light=skyChart(source);
-    float shape=0.66+0.34*exp(-square((rd.y-0.22)*2.8));
+    float shape=0.72+0.28*exp(-square((rd.y-0.18)*2.4));
     vec4 banks=stormBanks(rd,light,shape,ink,time);
-    color+=paletteStars(rd,footprint,time,(1.0-banks.a)*smoothstep(0.35,0.75,rd.y)*0.55);
+    color+=paletteStars(rd,footprint,time,(1.0-banks.a)*0.45);
     color=color*(1.0-banks.a)+banks.rgb;
     if (eyed) {
-        vec2 uv=swirl(aboutCentre(rd,INFERNO_EYE),0.30);
-        uv.y/=0.70;
-        color=fireVortex(color,uv/(PaletteCore.w*1.15),core,glow,accent*0.85,smoke*1.2,PaletteGlow.w,PaletteAccent.w,time);
+        vec2 uv=swirl(sphereAbout(rd,INFERNO_EYE),0.30);
+        uv.y/=0.78;
+        color=fireVortex(color,uv/(PaletteCore.w*1.45),core,glow,accent*0.95,smoke*1.2,PaletteGlow.w,PaletteAccent.w,time);
     }
-    // Torn wisps of smoke pass in front of the eye, for depth.
+    // Molten ember veins glowing through deep cloud breaks across the entire sphere.
+    if (gStormEdge>0.01) {
+        vec2 vp=rd.xz*2.0/(1.0+abs(rd.y)+0.15);
+        float fissure=exp(-abs(textureLod(SkyNoise,vp*0.85+vec2(time*0.002,0.19),0.0).b-0.54)/0.014);
+        color+=mix(glow,core,0.55)*fissure*gStormEdge*0.48;
+    }
+    // Torn foreground smoke billows give dramatic parallax depth around the firestorm.
     if (Screen.w>=0.5) {
-        vec2 chart=skyChart(rd);
-        Storm front=stormCloud(chart+vec2(time*0.0035,0.0),light,1.25,23.0,0.30);
-        float cover=front.cover*0.62*smoothstep(-0.08,0.07,rd.y)*smoothstep(0.04,0.20,length(rd-source));
+        vec2 chart=rd.xz*2.0/(1.0+abs(rd.y)+0.18);
+        Storm front=stormCloud(chart+vec2(time*0.0035,0.0),light,1.25,23.0,0.32);
+        float cover=front.cover*0.54*smoothstep(0.06,0.28,length(rd-source));
         if (cover>0.0) {
-            float near=exp(-square(length(chart-light)*1.3));
-            color=mix(color,stormShade(front,ink,near)*0.85,cover);
+            float near=exp(-square(length(chart-light)*1.1));
+            color=mix(color,stormShade(front,ink,near)*0.88,cover);
         }
     }
-    color+=mix(glow,core,0.30)*godRays(rd,source,time,banks.a*0.40)*0.56;
-    float bolts=distantBolt(rd,-0.55,0.30,0.31,footprint,time)+distantBolt(rd,0.62,0.27,0.77,footprint,time)
-        +distantBolt(rd,-2.4,0.30,0.12,footprint,time);
-    color+=mix(accent,glow,0.75)*bolts*1.1;
+    color+=mix(glow,core,0.30)*godRays(rd,source,time,banks.a*0.40)*0.62;
+    float bolts=distantBolt(rd,-0.55,0.36,0.31,footprint,time)+distantBolt(rd,0.62,0.33,0.77,footprint,time)
+        +distantBolt(rd,-2.4,0.34,0.12,footprint,time)+distantBolt(rd,2.1,0.31,0.59,footprint,time);
+    color+=mix(accent,core,0.65)*bolts*1.25;
     color=hazeOver(color,rd,haze,0.085,time);
     if (moonVisible>0.5) color+=moonLight(rd,moon,aa,footprint,1.0)*(1.0-banks.a);
     color+=embers(rd,time,glow,core)*(1.0-gStorm);
@@ -2204,7 +2296,7 @@ vec4 dustRings(vec2 uv, float squash, float pixel, Gas gas, float time) {
     float dusty=textureLod(SkyNoise,vec2(around*4.0+time*0.004,rr*0.55),0.0).a;
     float alpha=band*clamp(0.14+1.35*smoothstep(0.32,0.74,grooves),0.0,1.0)*(0.55+0.65*dusty);
     alpha*=1.0-0.72*exp(-square((rr-1.92)/max(0.055,w)));
-    float bloom=exp(-square((rr-1.85)/0.58))*0.20;
+    float bloom=exp(-square((rr-1.85)/0.55))*0.20*smoothstep(1.10,1.42,rr);
     vec3 color=mix(mix(gas.core,gas.glow,0.40),mix(gas.glow,gas.body,0.65),smoothstep(1.35,2.5,rr));
     float front=uv.y<0.0 ? 1.0 : smoothstep(1.0-pixel,1.0+pixel,length(uv));
     return vec4(color*(alpha*0.66+bloom*0.30),alpha*0.52)*front;
@@ -2304,22 +2396,26 @@ vec3 ringedWorldSky(vec3 rd, float footprint, float time) {
     vec3 color=paletteBackdrop(rd);
     float veil=1.0-disc;
     if (icy) {
-        // Midnight navy overhead; the pale mist stays low.
-        color=mix(haze,deep,sqrt(smoothstep(0.0,0.34,max(rd.y,0.0))));
+        // Midnight navy overhead & below, laced with icy cosmic clouds and aurora curtains across the sphere.
+        color=mix(deep,mix(deep,haze,0.48),exp(-square(rd.y*3.2)));
+        Ink iceInk=Ink(deep*0.95,mix(deep,gas.body,0.24),gas.other*0.30,gas.glow*0.42,vec3(0.08,0.68,0.72)*0.40,gas.core*0.48);
+        vec4 iceBanks=stormBanks(rd,skyChart(PLANET_CENTER),0.56*bankShape(rd,PLANET_CENTER),iceInk,time);
         color+=starRiver(rd,normalize(cross(vec3(0.62,0.30,-0.72),vec3(0.16,0.78,-0.60))),0.16,
             vec3(0.020,0.070,0.150),vec3(0.035,0.130,0.190),footprint)*veil;
-        color+=paletteStars(rd,footprint,time,veil);
-        color+=cometFlight(rd,footprint,time,3,vec3(0.90,0.98,1.0),vec3(0.20,0.75,1.0),0.20)*veil;
-        color+=auroraVeils(rd,time)*PaletteDeep.w*(1.0-disc)*0.85;
+        color+=paletteStars(rd,footprint,time,(1.0-iceBanks.a*0.75)*veil);
+        color=color*(1.0-iceBanks.a*0.72)+iceBanks.rgb*0.72;
+        color+=cometFlight(rd,footprint,time,4,vec3(0.90,0.98,1.0),vec3(0.20,0.75,1.0),0.20)*veil;
+        color+=auroraVeils(rd,time)*PaletteDeep.w*(1.0-disc)*0.95;
     } else {
-        Ink ink=Ink(mix(deep,gas.other,0.14),gas.other*0.38+gas.body*0.07,gas.other*0.28,gas.glow*0.68,gas.body*0.75,gas.core*0.62);
+        Ink ink=Ink(mix(deep,gas.other,0.14),gas.other*0.38+gas.body*0.07,gas.other*0.28,gas.glow*0.72,gas.body*0.80,gas.core*0.66);
         vec4 banks=stormBanks(rd,skyChart(PLANET_CENTER),bankShape(rd,PLANET_CENTER),ink,time);
+        color+=starRiver(rd,normalize(cross(PLANET_CENTER,vec3(-0.62,0.72,-0.32))),0.14,gas.body*0.09,gas.glow*0.07,footprint)*veil;
         color+=paletteStars(rd,footprint,time,(1.0-banks.a*0.85)*veil);
         color=color*(1.0-banks.a)+banks.rgb;
-        color+=cometFlight(rd,footprint,time,3,mix(gas.core,vec3(1.0),0.35),gas.glow,0.17)*veil*(1.0-banks.a*0.5);
+        color+=cometFlight(rd,footprint,time,4,mix(gas.core,vec3(1.0),0.35),gas.glow,0.17)*veil*(1.0-banks.a*0.5);
     }
     // Atmosphere: a crisp bright edge fading softly out into the sky.
-    color+=mix(gas.glow,gas.core,0.35)*(exp(-outside/0.020)*0.95+exp(-outside/0.10)*0.30+exp(-outside/0.55)*0.07)*(1.0-disc);
+    color+=mix(gas.glow,gas.core,0.35)*(exp(-outside/0.020)*0.88+exp(-outside/0.10)*0.26+exp(-outside/0.55)*0.07)*(1.0-disc);
     if (disc>0.0) {
         float z=sqrt(max(1.0-r*r,0.0));
         vec2 tipped=swirl(uv,-roll);
@@ -2328,17 +2424,24 @@ vec3 ringedWorldSky(vec3 rd, float footprint, float time) {
         if (paletteFlag(16)) surface=mix(vec3(dot(surface,vec3(0.28,0.58,0.14))),surface,0.68)*0.94;
         vec3 normal=vec3(uv,z);
         const vec3 LIGHT=vec3(-0.6108,0.4887,0.6229);
-        surface*=(icy ? 0.26 : 0.14)+(icy ? 0.74 : 0.86)*smoothstep(-0.25,0.65,dot(normal,LIGHT));
+        surface*=(icy ? 0.22 : 0.14)+(icy ? 0.68 : 0.86)*smoothstep(-0.25,0.65,dot(normal,LIGHT));
         float limb=0.40+0.60*smoothstep(-0.45,0.50,dot(vec3(uv/max(r,1e-4),0.0),LIGHT));
-        surface+=gas.glow*pow(1.0-z,2.2)*0.72*limb+mix(gas.core,vec3(1.0),0.30)*pow(1.0-z,6.0)*1.8*limb;
+        surface+=gas.glow*pow(1.0-z,2.4)*(icy ? 0.45 : 0.72)*limb+mix(gas.core,vec3(1.0),0.30)*pow(1.0-z,6.5)*(icy ? 0.95 : 1.7)*limb;
         color=mix(color,surface,disc);
     }
     if (r<4.0) {
         vec2 ringUv=swirl(uv,-roll);
         vec4 ring=dustRings(ringUv,squash,pixel,gas,time);
+        // Planet shadow cast across the far half of the rings for true 3D depth.
+        vec2 shadowDir=normalize(vec2(-0.6108,0.4887));
+        vec2 rotatedLight=swirl(shadowDir,-roll);
+        float along=dot(ringUv,rotatedLight);
+        float perp=length(ringUv-rotatedLight*along);
+        float behindPlanet=along<0.0 && ringUv.y>0.0 ? 1.0-smoothstep(0.92,1.06,perp) : 0.0;
+        ring.rgb*=1.0-behindPlanet*0.86;
         color=color*(1.0-ring.a)+ring.rgb;
         // Ice light caught where the rings pass the limb.
-        color+=gas.glow*exp(-outside/0.05)*exp(-square(ringUv.y/(squash*0.9)))*0.20*(1.0-disc);
+        color+=gas.glow*exp(-outside/0.05)*exp(-square(ringUv.y/(squash*0.9)))*0.24*(1.0-disc);
     }
     // Far off: the haze takes the foot of the planet, then soft clouds drift across in front of it.
     float facing=dot(rd,PLANET_CENTER);
@@ -2357,119 +2460,125 @@ vec3 ringedWorldSky(vec3 rd, float footprint, float time) {
         vec4 cloud=horizonCumulus(rd,mix(haze*0.22,gas.other*0.22,0.45),haze*0.52,gas.core*0.50,0.125,time);
         color=mix(color,cloud.rgb,cloud.a*0.92);
     } else {
-        vec4 cloud=horizonCumulus(rd,mix(haze,deep,0.55),haze*0.90+gas.other*0.10,gas.glow*0.55,0.075,time);
-        color=mix(color,cloud.rgb,cloud.a*0.75*smoothstep(0.4,0.9,facing));
+        vec4 cloud=horizonCumulus(rd,mix(deep,gas.other,0.28),mix(deep,haze,0.52),gas.glow*0.48,0.068,time);
+        color=mix(color,cloud.rgb,cloud.a*0.46*smoothstep(0.35,0.9,facing));
     }
-    return hazeOver(color,rd,haze,icy ? 0.070 : 0.050,time);
+    return hazeOver(color,rd,haze,icy ? 0.070 : 0.042,time);
 }
 
 // ---------------------------------------------------------------- Cosmic Vortex
 
-// The torn heart of a nebula: smoke and plasma drawn round a small hazy core and melting into the banks about it. uv is
-// in core radii.
+// Seamless full-sphere cosmic vortex: sweeping spiral arms curl gracefully out of the core and merge smoothly
+// into towering backlit cosmic nebula clouds across the entire 360-degree sphere.
 vec3 nebulaVortex(vec3 under, vec2 uv, Gas gas, float twist, float arms, float time, bool rift, float heartGain) {
     float r=length(uv);
-    if (r>4.4) return under;
+    if (r>11.5) return under;
     Arms a=vortexArms(uv,twist*0.85,arms,time);
-    float ragged=r*0.40+(0.5-a.gas)*0.50;
-    float fall=exp(-square(max(ragged,0.0)))*(1.0-smoothstep(3.0,4.4,r));
-    float inner=exp(-r*r*0.24);
-    vec3 arm=mix(gas.other*0.22,mix(gas.other*0.55,gas.body,0.5+0.5*inner),a.lit);
-    arm+=gas.glow*a.lit*a.lit*a.gas*(0.10+0.80*inner);
-    vec3 color=mix(under,arm,a.gas*fall*0.80);
-    color*=1.0-(1.0-a.gas)*fall*smoothstep(0.3,1.0,r)*0.40;
-    color+=mix(gas.glow,gas.core,0.25)*a.streak*(0.25+0.75*a.wave)*exp(-r*r*0.26)*smoothstep(0.03,0.50,r)*0.62;
-    float heart=exp(-r*r*26.0)*0.72*heartGain+exp(-r*r*2.6)*0.13;
+    float ragged=r*0.21+(0.5-a.gas)*0.52;
+    float fall=exp(-square(max(ragged,0.0)))*(1.0-smoothstep(7.2,11.5,r));
+    float inner=exp(-r*r*0.14);
+    float outerReach=exp(-r*0.30);
+    vec3 arm=mix(gas.other*0.22,mix(gas.other*0.55,gas.body*1.15,0.48+0.52*inner),a.lit);
+    arm+=gas.glow*a.lit*a.lit*a.gas*(0.14+0.92*inner+0.24*outerReach);
+    vec3 color=mix(under,arm,a.gas*fall*0.82);
+    color*=1.0-(1.0-a.gas)*fall*smoothstep(0.3,1.2,r)*0.38;
+    color+=mix(gas.glow,gas.core,0.32)*a.streak*(0.28+0.72*a.wave)*exp(-r*r*0.16)*smoothstep(0.03,0.50,r)*0.72;
+    float heart=exp(-r*r*24.0)*0.82*heartGain+exp(-r*r*2.4)*0.16;
     if (rift) {
         // A dark tear with burning edges instead of a bright core.
-        float tear=r*0.62+(0.5-a.gas)*0.34;
+        float tear=r*0.56+(0.5-a.gas)*0.34;
         color*=1.0-(1.0-smoothstep(0.16,0.46,tear))*0.93;
-        heart=exp(-square((tear-0.50)/0.19))*(0.22+0.50*a.lit);
+        heart=exp(-square((tear-0.50)/0.19))*(0.26+0.56*a.lit);
     }
-    color+=(rift ? mix(gas.glow,gas.core,0.40) : mix(gas.core,vec3(1.0),0.15))*heart+gas.glow*exp(-r*1.5)*0.12;
+    color+=(rift ? mix(gas.glow,gas.core,0.45) : mix(gas.core,vec3(1.0),0.20))*heart+gas.glow*exp(-r*1.35)*0.15;
     return color;
 }
 
-// A small hazy vortex deep in a storm of nebula: banks sweeping down to it lit along the edges that face it, faint
-// plasma veins on the lower ridges, shafts of light, comets and a deep field of stars.
+// A sweeping full-sphere cosmic vortex nestled inside backlit nebula clouds, plasma filaments, comets and crisp stars.
 vec3 vortexSky(vec3 rd, float footprint, float time) {
     Gas gas=paletteGas();
     vec3 haze=unpaint(PaletteHorizon.rgb);
     float squash=PaletteCore.w, twist=PaletteGlow.w, arms=PaletteAccent.w, roll=PaletteDeep.w;
     bool rift=squash<0.45, flare=paletteFlag(8);
-    float size=rift ? 0.165 : 0.118;
+    float size=rift ? 0.195 : 0.148;
     vec2 eye=skyChart(VORTEX_CENTER);
     vec3 color=paletteBackdrop(rd);
     float away=length(rd-VORTEX_CENTER);
-    color+=gas.body*exp(-away*away*4.0)*0.16+(flare ? gas.body*0.018 : gas.glow*0.026)*exp(-square((rd.y-0.13)*5.0));
-    color+=starRiver(rd,normalize(cross(VORTEX_CENTER,vec3(-0.72,0.62,-0.30))),0.14,gas.body*0.10,gas.other*0.14,footprint);
-    vec2 d=swirl(aboutCentre(rd,VORTEX_CENTER),-roll);
-    d.y/=max(squash,0.30);
-    Ink ink=Ink(mix(gas.deep,gas.other,0.05),gas.other*0.26,mix(gas.other,gas.deep,0.62)*0.70,
-        mix(gas.glow,vec3(dot(gas.glow,vec3(0.33)))*vec3(0.55,1.45,1.15),0.35)*0.66,gas.body*0.62,gas.core*0.55);
+    color+=gas.body*exp(-away*away*3.2)*0.18+(flare ? gas.body*0.022 : gas.glow*0.030)*exp(-square((rd.y-0.10)*4.2));
+    color+=starRiver(rd,normalize(cross(VORTEX_CENTER,vec3(-0.72,0.62,-0.30))),0.15,gas.body*0.12,gas.other*0.16,footprint);
+    vec2 d=swirl(sphereAbout(rd,VORTEX_CENTER),-roll);
+    d.y/=max(squash,0.34);
+    Ink ink=Ink(mix(gas.deep,gas.other,0.06),gas.other*0.28,mix(gas.other,gas.deep,0.60)*0.72,
+        mix(gas.glow,vec3(dot(gas.glow,vec3(0.33)))*vec3(0.55,1.45,1.15),0.32)*0.74,gas.body*0.72,gas.core*0.62);
     vec4 banks=stormBanks(rd,eye,bankShape(rd,VORTEX_CENTER),ink,time);
-    color+=paletteStars(rd,footprint,time,1.0-banks.a*0.82);
-    color+=mix(gas.glow,gas.core,0.35)*godRays(rd,VORTEX_CENTER,time,banks.a*0.4)*0.55;
+    color+=paletteStars(rd,footprint,time,1.0-banks.a*0.80);
+    color+=mix(gas.glow,gas.core,0.35)*godRays(rd,VORTEX_CENTER,time,banks.a*0.4)*0.58;
     color=color*(1.0-banks.a)+banks.rgb;
-    // Thin veins of plasma crawling along the lit ridges near the foot of the nebula.
-    if (gStormEdge>0.01 && rd.y<0.42) {
-        vec2 chart=skyChart(rd);
+    if (gStormEdge>0.01) {
+        vec2 chart=rd.xz*2.0/(1.0+abs(rd.y)+0.16);
         float strand=textureLod(SkyNoise,chart*0.92+vec2(time*0.002,0.0),0.0).b;
-        float vein=exp(-abs(strand-0.56)/0.010);
+        float vein=exp(-abs(strand-0.56)/0.011);
         float flicker=0.60+0.40*sin(time*2.3+chart.x*23.0+chart.y*17.0);
-        color+=mix(gas.glow,gas.core,0.60)*vein*gStormEdge*flicker*(1.0-smoothstep(0.20,0.42,rd.y))*0.42;
+        color+=mix(gas.glow,gas.core,0.60)*vein*gStormEdge*flicker*0.44;
     }
-    color=nebulaVortex(color,d/size,gas,twist,arms,time,rift,flare ? 0.55 : 1.0);
-    color+=cometFlight(rd,footprint,time,4,mix(gas.core,vec3(1.0),0.30),gas.glow,0.15)*(1.0-banks.a*0.5);
+    color=nebulaVortex(color,d/size,gas,twist,arms,time,rift,flare ? 0.58 : 1.05);
+    color+=cometFlight(rd,footprint,time,5,mix(gas.core,vec3(1.0),0.32),gas.glow,0.17)*(1.0-banks.a*0.45);
     if (flare) {
         vec2 a=swirl(aboutCentre(rd,VORTEX_CENTER),0.14)/0.40;
-        float fall=a.y<0.0 ? 15.0 : 10.0; // the lower point is the shortest
+        float fall=a.y<0.0 ? 15.0 : 10.0;
         a=abs(a);
         float spikes=exp(-a.y*(46.0+30.0*a.x))*exp(-a.x*7.0)+exp(-a.x*(46.0+30.0*a.y))*exp(-a.y*fall);
-        color+=mix(gas.core,gas.glow,0.20)*(spikes*0.85+exp(-dot(a,a)*420.0)*0.80+exp(-length(a)*7.0)*0.20);
+        color+=mix(gas.core,gas.glow,0.20)*(spikes*0.92+exp(-dot(a,a)*420.0)*0.85+exp(-length(a)*7.0)*0.22);
     }
     return hazeOver(color,rd,haze,0.080,time);
 }
 
 // ---------------------------------------------------------------- Eclipse, repainted
 
-// The silver eclipse's idea in colour: a velvety black sphere with a razor photon ring, loose violet arcs curling
-// round one side, wide feathered shafts, banks of dark dust backlit along the near edges and a river of stars.
+// Full-sphere cosmic eclipse: crisp velvet-black sphere with razor photon ring, full unbroken translucent multi-band
+// planetary rings (passing cleanly in front of the lower limb and behind the upper limb), feathered corona streamers,
+// diamond-ring flare, and lush 360-degree backlit nebula banks + star river + comets across the entire sphere.
 vec3 colorEclipse(vec3 rd, float footprint, float aa, float time) {
     Gas gas=paletteGas();
     vec3 haze=unpaint(PaletteHorizon.rgb);
     float radius=PaletteCore.w, reach=PaletteGlow.w;
     float away=length(rd-ECLIPSE_CENTER);
     vec3 color=paletteBackdrop(rd);
-    // Cool midnight blue out in the far nebula.
-    color=mix(color,color*vec3(0.55,0.75,1.45),smoothstep(0.45,1.30,away)*smoothstep(0.02,0.20,rd.y)*0.55);
-    color+=gas.body*exp(-away*away*5.0)*0.14;
-    color+=starRiver(rd,normalize(cross(ECLIPSE_CENTER,vec3(-0.66,0.70,-0.28))),0.13,
-        mix(gas.other,vec3(0.02,0.03,0.09),0.5)*0.45,gas.body*0.16,footprint);
+    color=mix(color,color*vec3(0.55,0.75,1.45),smoothstep(0.45,1.35,away)*0.48);
+    color+=gas.body*exp(-away*away*4.2)*0.18;
+    color+=starRiver(rd,normalize(cross(ECLIPSE_CENTER,vec3(-0.66,0.70,-0.28))),0.14,
+        mix(gas.other,vec3(0.02,0.03,0.09),0.45)*0.50,gas.body*0.20,footprint);
     vec2 uv=aboutCentre(rd,ECLIPSE_CENTER)/radius;
     float r=length(uv), pixel=max(footprint/radius,1e-3);
     float around=atan(uv.y,uv.x+1e-6)/6.2831853;
-    vec3 ashTone=mix(gas.other,vec3(dot(gas.other,vec3(0.34))),0.35);
-    // Low down the rims take the palette's deeper colour, so the corona's hue stays up round the eclipse.
-    vec3 rimTone=mix(gas.body*1.25,gas.glow,smoothstep(0.05,0.28,rd.y));
-    Ink ink=Ink(mix(gas.deep,ashTone,0.16),ashTone*0.28+gas.body*0.03,ashTone*0.36,rimTone*0.32,
-        mix(gas.glow,gas.body,0.55)*0.40,mix(gas.glow,gas.core,0.55)*0.45);
-    float shape=bankShape(rd,ECLIPSE_CENTER)*(1.0-0.55*smoothstep(0.30,0.70,rd.y));
+    vec3 ashTone=mix(gas.other,vec3(dot(gas.other,vec3(0.34))),0.32);
+    vec3 rimTone=mix(gas.body*1.28,gas.glow,0.52);
+    Ink ink=Ink(mix(gas.deep,ashTone,0.16),ashTone*0.30+gas.body*0.05,ashTone*0.38,rimTone*0.42,
+        mix(gas.glow,gas.body,0.52)*0.48,mix(gas.glow,gas.core,0.58)*0.56);
+    float shape=max(bankShape(rd,ECLIPSE_CENTER)*(1.0-0.42*smoothstep(0.32,0.75,rd.y)),0.36);
     vec4 banks=stormBanks(rd,skyChart(ECLIPSE_CENTER),shape,ink,time);
-    color+=paletteStars(rd,footprint,time,(1.0-banks.a*0.85)*smoothstep(0.95,1.25,r));
-    // Wide feathered shafts reaching far out, behind the cloud.
+    color+=paletteStars(rd,footprint,time,(1.0-banks.a*0.82)*smoothstep(0.95,1.25,r));
+    color+=cometFlight(rd,footprint,time,5,mix(gas.core,vec3(1.0),0.35),gas.glow,0.18)*(1.0-banks.a*0.45)*smoothstep(1.05,1.35,r);
     float shafts=textureLod(SkyNoise,vec2(around*3.0+time*0.002,0.23),0.0).a*0.65
         +textureLod(SkyNoise,vec2(around*7.0-time*0.003,0.71),0.0).a*0.35;
-    color+=mix(gas.glow,gas.core,0.15)*smoothstep(0.34,0.80,shafts)*exp(-max(r-1.0,0.0)/(1.8*reach))*0.11*step(1.0,r);
+    color+=mix(gas.glow,gas.core,0.18)*smoothstep(0.32,0.80,shafts)*exp(-max(r-1.0,0.0)/(1.9*reach))*0.14*step(1.0,r);
     color=color*(1.0-banks.a)+banks.rgb;
     if (r<7.0) {
         float outside=max(r-1.0,0.0);
-        color+=gas.glow*(exp(-outside/0.14)*0.55+exp(-outside/0.80)*0.11)*step(1.0,r);
-        // Velvet black, with a breath of violet just inside the edge.
+        bool hasRing=paletteFlag(2);
+        vec2 tipped=swirl(uv,-PaletteDeep.w);
+        vec4 ringVal=hasRing ? dustRings(tipped,max(PaletteAccent.w,0.24),pixel,gas,time) : vec4(0.0);
+        // Draw the far upper half of the luminous ring behind the eclipse disc first.
+        if (hasRing && tipped.y>0.0) {
+            float behindMask=smoothstep(1.0-pixel,1.0+pixel,r);
+            color=color*(1.0-ringVal.a*behindMask)+ringVal.rgb*1.35*behindMask;
+        }
+        color+=gas.glow*(exp(-outside/0.14)*0.62+exp(-outside/0.82)*0.13)*step(1.0,r);
+        // Complete unbroken circular velvet-black disc (never cut off at the bottom!).
         float disc=1.0-smoothstep(1.0-pixel,1.0+pixel,r);
-        vec3 sphere=vec3(0.0016,0.0013,0.0032)+gas.body*square(smoothstep(0.62,1.0,r))*0.085;
+        vec3 sphere=vec3(0.0014,0.0012,0.0028)+gas.body*square(smoothstep(0.58,1.0,r))*0.11;
         color=mix(color,sphere,disc);
-        // The lensing halo: three soft strands wrapped close round the limb, swelling a little on one side.
+        // Lensing corona strands curling gracefully all the way around the sphere.
         float angle=atan(uv.y,uv.x+1e-6);
         for (int i=0; i<3; ++i) {
             float k=float(i);
@@ -2477,22 +2586,24 @@ vec3 colorEclipse(vec3 rd, float footprint, float aa, float time) {
             float swell=square(0.5+0.5*cos(angle-0.45-0.35*k));
             float ring=1.045+0.055*k+(0.050+0.060*k)*swell+(wisp-0.5)*0.030*(1.0+k);
             float soft=0.015+0.013*k+(0.018+0.018*k)*swell;
-            color+=mix(mix(gas.core,gas.glow,0.70),gas.body,k*0.35)*exp(-square((r-ring)/max(soft,pixel)))
-                *(0.35+0.65*smoothstep(0.25,0.75,wisp))*(0.28+0.72*swell)*(0.80-0.20*k)*smoothstep(1.0-pixel,1.03,r);
+            color+=mix(mix(gas.core,gas.glow,0.68),gas.body,k*0.38)*exp(-square((r-ring)/max(soft,pixel)))
+                *(0.35+0.65*smoothstep(0.25,0.75,wisp))*(0.32+0.68*swell)*(0.84-0.18*k)*smoothstep(1.0-pixel,1.03,r);
         }
-        color+=mix(gas.core,vec3(1.0),0.30)*exp(-square((r-1.012)/max(0.011,pixel*0.8)))*2.3;
-        if (paletteFlag(2)) {
-            vec2 tipped=swirl(uv,-PaletteDeep.w);
-            float rr;
-            float ring=skyRing(tipped,PaletteAccent.w,pixel,rr);
-            vec3 ringColor=mix(gas.core,gas.glow,smoothstep(1.4,2.2,rr));
-            color=color*(1.0-ring*0.35)+ringColor*ring*0.70;
+        // Razor dual-tone photon rim + diamond-ring limb glint.
+        float sideHue=0.5+0.5*cos(angle-0.85);
+        vec3 rimHue=mix(gas.body,mix(gas.glow,gas.core,0.55),sideHue);
+        color+=mix(rimHue,vec3(1.0),0.38)*exp(-square((r-1.010)/max(0.011,pixel*0.8)))*2.45;
+        float diamond=exp(-square((r-1.015)/0.045))*pow(max(cos(angle-0.72),0.0),18.0);
+        color+=mix(gas.core,vec3(1.0),0.55)*diamond*1.45;
+        // Draw the front lower half of the luminous ring cleanly across the front of the dark eclipse disc!
+        if (hasRing && tipped.y<=0.0) {
+            float frontBoost=1.0+0.35*(1.0-smoothstep(0.85,1.25,r));
+            color=color*(1.0-ringVal.a*0.86)+ringVal.rgb*1.45*frontBoost;
+            // Crisp glowing ring-to-rim scatter strictly outside the limb where the ring exits the disc.
+            color+=mix(gas.core,gas.glow,0.5)*exp(-outside/0.055)*smoothstep(0.985,1.045,r)*exp(-square(tipped.y/(max(PaletteAccent.w,0.24)*0.75)))*0.30;
         }
     }
-    // A low scatter of dark cloud crosses in front.
-    vec4 cloud=horizonCumulus(rd,mix(haze,gas.deep,0.60),haze*0.80,mix(gas.body,gas.core,0.04)*0.38,0.085,time);
-    color=mix(color,cloud.rgb,cloud.a*0.78);
-    return hazeOver(color,rd,haze,0.080,time);
+    return hazeOver(color,rd,haze,0.075,time);
 }
 
 // ---------------------------------------------------------------- Singularity, repainted
@@ -2508,7 +2619,7 @@ vec3 singularitySky(vec3 rd, float footprint, float time) {
     vec2 uv=swirl(raw,-ROLL);
     float r=length(uv), pixel=max(footprint/RADIUS,1e-3);
     float away=length(rd-centre);
-    vec3 color=mix(mist,voidColor,smoothstep(0.02,0.55,rd.y));
+    vec3 color=mix(voidColor,mix(voidColor,mist,0.52),exp(-square(rd.y*3.0)));
     color+=primary*exp(-away*away*5.0)*0.055;
     color+=starRiver(rd,normalize(cross(centre,vec3(-0.70,0.68,-0.20))),0.15,primary*0.085,secondary*0.085,footprint);
     // Stars are bent toward the hole as they pass it.
@@ -2556,11 +2667,11 @@ vec3 singularitySky(vec3 rd, float footprint, float time) {
         float under=exp(-square((r-1.13)/0.055))*smoothstep(0.10,0.75,-uv.y/max(r,1e-3));
         color+=(mix(primary,highlight,exp(-square((r-1.16)/0.09)))*over*(0.45+1.0*grain)+secondary*under*0.55)
             *smoothstep(1.0-pixel,1.03,r);
-        // The photon ring, shading from one rim colour to the other.
+        // The photon ring, shading from one rim colour to the other with crisp relativistic beaming.
         float side=0.5+0.5*cos(angle-2.35);
-        vec3 ringHue=mix(secondary,primary,smoothstep(0.15,0.70,side));
-        ringHue=mix(ringHue,highlight,square(square(side))*0.90);
-        color+=ringHue*(exp(-square((r-1.025)/max(0.030,pixel)))*(0.55+1.25*side)+exp(-outside/0.085)*0.50*step(1.0,r));
+        vec3 ringHue=mix(secondary,primary,smoothstep(0.15,0.68,side));
+        ringHue=mix(ringHue,highlight,pow(side,3.0)*0.95);
+        color+=ringHue*(exp(-square((r-1.022)/max(0.022,pixel*0.85)))*(0.65+1.45*side)+exp(-outside/0.075)*0.55*step(1.0,r));
         // One eruption along the upper arc.
         float off=atan(sin(angle-1.95),cos(angle-1.95));
         float arc=exp(-square(off/0.55));
@@ -2583,28 +2694,33 @@ vec3 singularitySky(vec3 rd, float footprint, float time) {
 
 // ---------------------------------------------------------------- Nebula
 
-// The Nebula sky: banks of lit gas and dust over the whole dome round a knot of young stars, in its own violet and
-// blue (the hue setting turns it, like before). rgb: linear light; a: how much of the star field behind still shows.
+// The Nebula sky: jewel-toned banks of ionized gas and crisp Bok dust lanes round a knot of young stars.
 vec4 nebulaSky(vec3 rd, float footprint, float time) {
-    Ink ink=Ink(vec3(0.0035,0.0022,0.0130),vec3(0.032,0.013,0.095),vec3(0.012,0.015,0.055),vec3(0.220,0.150,0.600),
-        vec3(0.018,0.210,0.380),vec3(0.80,0.58,0.82));
+    Ink ink=Ink(vec3(0.0028,0.0018,0.0110),vec3(0.042,0.015,0.120),vec3(0.012,0.018,0.068),vec3(0.280,0.160,0.720),
+        vec3(0.025,0.320,0.520),vec3(0.92,0.68,0.98));
     vec3 heart=normalize(vec3(0.14,0.36,-1.0));
-    // A band tipped across the sky, so there is nebula whichever way you face.
     float off=dot(rd,vec3(0.4194,0.7990,0.4314));
-    float shape=max(clamp(exp(-square((off-0.18)*1.6))+0.45*exp(-square((rd.y-0.08)*4.0)),0.0,1.0),bankShape(rd,heart));
-    vec3 haze=vec3(0.016,0.008,0.047);
-    vec3 color=mix(haze,vec3(0.0030,0.0018,0.0140),smoothstep(0.0,0.55,rd.y));
-    color+=starRiver(rd,normalize(cross(heart,vec3(-0.66,0.70,-0.28))),0.15,vec3(0.030,0.020,0.110),vec3(0.020,0.070,0.140),footprint);
+    float shape=max(clamp(exp(-square((off-0.18)*1.5))+0.50*exp(-square((rd.y-0.08)*3.8)),0.0,1.0),bankShape(rd,heart));
+    vec3 haze=vec3(0.018,0.009,0.056);
+    vec3 color=mix(vec3(0.0022,0.0014,0.0120),haze,exp(-square(rd.y*2.8))*0.65);
+    color+=starRiver(rd,normalize(cross(heart,vec3(-0.66,0.70,-0.28))),0.16,vec3(0.040,0.024,0.145),vec3(0.025,0.095,0.190),footprint);
     vec4 banks=stormBanks(rd,skyChart(heart),shape,ink,time);
-    color+=gemStars(rd,footprint,time)*(1.0-banks.a*0.8);
-    color=color*(1.0-banks.a)+banks.rgb*(1.10+0.70*smoothstep(0.5,1.5,length(rd-heart)));
+    color+=gemStars(rd,footprint,time)*(1.0-banks.a*0.72);
+    color=color*(1.0-banks.a)+banks.rgb*(1.18+0.78*smoothstep(0.45,1.45,length(rd-heart)));
+    // Crisp dark dust silhouettes cutting through the luminous gas for cinematic depth.
+    vec2 nc=rd.xz*2.0/(1.0+abs(rd.y)+0.16);
+    float pillarNoise=textureLod(SkyNoise,nc*1.35+vec2(0.17,0.42),0.0).r
+        *0.6+textureLod(SkyNoise,nc*3.1-vec2(0.31,0.19),0.0).g*0.4;
+    float pillar=smoothstep(0.62,0.84,pillarNoise)*smoothstep(0.05,0.45,banks.a)*(1.0-smoothstep(0.40,0.85,length(rd-heart)));
+    color=mix(color,vec3(0.004,0.002,0.014),pillar*0.62);
+    color+=vec3(0.55,0.34,1.0)*exp(-square((pillarNoise-0.62)*22.0))*banks.a*0.24;
     float away=length(rd-heart);
-    float ragged=away+(textureLod(SkyNoise,skyChart(rd)*1.7,0.0).b-0.4)*0.09;
-    color+=vec3(0.62,0.20,0.85)*exp(-ragged*ragged*260.0)*0.55+vec3(0.33,0.26,0.85)*exp(-away*5.5)*0.16
-        +vec3(1.0,0.82,0.96)*(exp(-away*away*14000.0)*1.6+exp(-away*60.0)*0.25);
-    color+=cometFlight(rd,footprint,time,3,vec3(0.95,0.92,1.0),vec3(0.45,0.35,1.0),0.18)*(1.0-banks.a*0.6);
+    float ragged=away+(textureLod(SkyNoise,nc*1.7,0.0).b-0.4)*0.085;
+    color+=vec3(0.68,0.22,0.92)*exp(-ragged*ragged*250.0)*0.68+vec3(0.35,0.30,0.95)*exp(-away*5.0)*0.22
+        +vec3(1.0,0.86,0.98)*(exp(-away*away*12000.0)*1.9+exp(-away*55.0)*0.32);
+    color+=cometFlight(rd,footprint,time,3,vec3(0.96,0.94,1.0),vec3(0.48,0.40,1.0),0.20)*(1.0-banks.a*0.5);
     color=hazeOver(color,rd,haze,0.078,time);
-    return vec4(color,1.0-banks.a*0.80);
+    return vec4(color,1.0-banks.a*0.76);
 }
 
 #ifdef SKY_ART
@@ -2612,7 +2728,7 @@ vec4 nebulaSky(vec3 rd, float footprint, float time) {
 // overlapping charts cut from quiet cloud banks, avoiding a second sun and a pole seam.
 // A manual angular footprint keeps mip selection continuous across chart boundaries.
 vec3 artSample(vec2 uv, float pixelWidth) {
-    return textureLod(SkyArtwork,uv*vec2(1.0,1530.0/816.0),max(0.0,log2(max(pixelWidth,1.0))-0.32)).rgb;
+    return textureLod(SkyArtwork,uv*vec2(1.0,1530.0/816.0),max(0.0,log2(max(pixelWidth,1.0))-0.72)).rgb;
 }
 
 // A belt of oblique projections looks across the original nebula banks.
@@ -2749,10 +2865,52 @@ vec3 artGlints(vec3 rd, float footprint, float time) {
     return vec3(.82,.92,1.0)*star*pulse*smoothstep(1.-clamp(.23*Stars.x,.01,.95),1.0,rnd.z)*min(Stars.y,2.0)*3.2;
 }
 
+// Delicate pinpoint starfield for lower/outer hemisphere domes so looking down matches the upper artwork crispness.
+vec3 artDeepStars(vec3 rd, float footprint, float time) {
+    if (Stars.y<=0.0) return vec3(0.0);
+    vec3 s=starFrame(rd);
+    float px=max(footprint,0.00065);
+    vec3 light=vec3(0.0);
+    for (int i=0; i<2; ++i) {
+        float cells=i==0 ? 150.0 : 72.0;
+        float chance=(i==0 ? 0.14 : 0.055)*Stars.x*(Screen.w<0.5 ? 0.45 : 1.0);
+        vec3 cell=floor(s*cells);
+        vec3 h=hash33(cell+float(i)*29.0+7.0);
+        if (h.x>chance) continue;
+        vec3 at=normalize(cell+0.28+0.44*vec3(h.y,h.z,fract(h.x*43.0)));
+        float dist=length(s-at);
+        float core=exp(-square(dist/(px*(i==0 ? 0.62 : 0.85))));
+        float twinkle=1.0+0.18*Stars.w*sin(time*(0.7+h.y)+h.z*36.0);
+        float bright=(i==0 ? 0.10+0.26*h.y : 0.28+0.48*h.y*h.y)*twinkle;
+        vec3 tint=mix(vec3(0.86,0.92,1.0),vec3(0.62,0.82,1.0),smoothstep(0.4,0.95,h.z));
+        light+=tint*core*bright;
+    }
+    return light*min(Stars.y,1.8);
+}
+
+// Thin electric arc that stays softly luminous between flashes (for dramatic side lightning on Inferno).
+float fireArc(vec3 rd, float heading, float top, float seed, float footprint, float time) {
+    float azimuth=mod(atan(rd.x,-rd.z)-heading+PI,2.0*PI)-PI;
+    float u=azimuth*length(rd.xz);
+    if (abs(u)>0.28 || rd.y>top || rd.y<-0.04) return 0.0;
+    float t=clamp((top-rd.y)/(top+0.04),0.0,1.0);
+    float width=max(footprint*0.92,0.00075)*(1.18-0.42*t);
+    float d=abs(u-boltPath(t,seed,top*1.25));
+    float fork=t>0.32 ? abs(u-boltPath(0.32,seed,top*1.25)-(t-0.32)*top*0.36-boltPath(t*1.65,seed+9.0,top)*0.55) : 1.0;
+    float line=exp(-square(d/width))+exp(-d/(width*7.5))*0.18
+        +(exp(-square(fork/(width*0.65)))+exp(-fork/(width*5.0))*0.11)*(1.0-smoothstep(0.58,0.82,t))*0.72;
+    float beat=floor(time*1.3+seed*13.0);
+    float flash=step(0.65,hash13(vec3(beat,seed,3.0)))*exp(-fract(time*1.3+seed*13.0)*3.8);
+    float pulse=0.46+0.12*sin(time*(2.1+seed*3.0))+0.46*flash;
+    return line*smoothstep(-0.04,0.06,rd.y)*(1.0-smoothstep(top*0.76,top,rd.y))*pulse;
+}
+
 vec3 artSky(int style, vec3 rd, float footprint, float aa, float time, vec3 moon, float moonVisible) {
     int mode=int(PaletteCloud.w+.5);
     bool fire=style==18;
     bool spin=mode==4 || (fire && paletteFlag(4));
+    bool bloodEclipse=(style==7 && mode==1 && PaletteGlow.r>PaletteGlow.b*1.5);
+    float zoom=(fire && spin) ? 0.72 : 1.0;
     // Preserve the actual ray for lighting and weather. Only the wind field
     // uses two stereographic charts, joined at their common equator.
     vec2 chart=skyChart(vec3(rd.x,abs(rd.y),rd.z));
@@ -2763,35 +2921,42 @@ vec3 artSky(int style, vec3 rd, float footprint, float aa, float time, vec3 moon
     float blend=max(smoothstep(.376,.496,abs(uv.x-.5)),1.0-smoothstep(.002,.120,uv.y));
     blend=max(blend,smoothstep(-.64,-.42,rd.z));
     vec2 focus=vec2(PaletteCore.w,PaletteGlow.w);
-    vec2 p=(uv-focus)*vec2(1.0,.5625)/PaletteAccent.w;
+    vec2 p=(uv-focus)*vec2(1.0,.5625)/(PaletteAccent.w/zoom);
     float r=length(p);
-    float focusWeight=(1.0-smoothstep(1.0,1.68,r))*(1.0-blend);
-    float height=mix(.17+.046*wind.x+.023*sin(6.0*rd.x+3.0*rd.z),.067,focusWeight);
-    float below=1.0-smoothstep(.009,height,rd.y);
+    float focusWeight=(1.0-smoothstep(1.15,1.85,r))*(1.0-blend);
+    float height=mix(.145+.042*wind.x+.020*sin(6.0*rd.x+3.0*rd.z),.028,focusWeight);
+    // Preserve painted crimson clouds on Bloodmoon eclipse with a soft wavy blend; feather Inferno widely into deep clouds.
+    float belowWave=.028*sin(rd.x*6.5+rd.z*3.5)+.024*wind.x;
+    if (bloodEclipse) height=mix(height,mix(.088,.048,focusWeight)+belowWave,1.0-blend);
+    float below=fire
+        ? 1.0-smoothstep(-.06,.18+belowWave*1.2,rd.y)
+        : 1.0-smoothstep(bloodEclipse ? -.015 : -.035,height,rd.y);
     vec3 continuation=vec3(0.0);
     if (below>0.0) continuation=deepCanvas(rd,wind,footprint);
     vec3 around=vec3(0.0);
     if (below<1.0 && (blend>0.0 || (mode==2 && !paletteFlag(2)))) around=outerDome(rd,wind,footprint);
     vec3 rgb=around;
     if (below<1.0 && blend<1.0) {
-        vec2 at=uv;
+        vec2 at=focus+(uv-focus)*zoom;
         float mask=smoothstep(.95,2.4,r);
         // Gas drifts gently. A planet's limb, stars near the disc and the accretion plane stay rigid.
-        at+=wind*vec2(.012,.017)*(style==4 ? 1.0 : mask)*smoothstep(0.0,.14,rd.y);
+        at+=wind*vec2(.012,.017)*(style==4 ? 1.0 : mask)*smoothstep(0.0,.14,rd.y)*zoom;
         if (spin) {
             // Advect bright knots along the arms. Two offset phases keep the motion
             // one-way without winding the texture tighter every minute.
-            float flow=exp(-.72*r*r);
+            vec2 tp=(at-focus)*vec2(1.0,.5625)/PaletteAccent.w;
+            float tr=length(tp);
+            float flow=exp(-.72*tr*tr);
             float phase=fract(time*(fire ? .090 : .054));
             vec2 scale=PaletteAccent.w*vec2(1.0,1.777778);
-            vec2 first=at+(swirl(p,flow*(phase-.5)*.54)-p)*scale;
-            vec2 second=at+(swirl(p,flow*(fract(phase+.5)-.5)*.54)-p)*scale;
-            float px=footprint*1133.33/max(-rd.z,.35);
+            vec2 first=at+(swirl(tp,flow*(phase-.5)*.54)-tp)*scale;
+            vec2 second=at+(swirl(tp,flow*(fract(phase+.5)-.5)*.54)-tp)*scale;
+            float px=footprint*1133.33*zoom/max(-rd.z,.35);
             float w=.5-.5*cos(phase*2.0*PI);
             rgb=mix(artSample(second,px),artSample(first,px),w);
         } else {
             if (mode==3) at.y+=.009*sin(uv.x*38.0+time*.42)*(1.0-smoothstep(.10,.29,uv.y));
-            rgb=artSample(at,footprint*1133.33/max(-rd.z,.35));
+            rgb=artSample(at,footprint*1133.33*zoom/max(-rd.z,.35));
         }
         if (style==7) rgb=artEclipse(rgb,around,p,aa/(2.4*PaletteAccent.w),mode==2,time);
         if (style==19 && r<1.05) {
@@ -2820,20 +2985,34 @@ vec3 artSky(int style, vec3 rd, float footprint, float aa, float time, vec3 moon
         continuation=mix(continuation,shadow,limb)+PaletteGlow.rgb*rim*.31;
     }
     rgb=artTint(mix(rgb,continuation,below),mode,style);
+    float fireLum=dot(rgb,vec3(.299,.587,.114));
+    if (fire) {
+        // Deepen dark clouds and outer edges to moody obsidian-indigo while keeping golden fire peaks blazing.
+        float shadowAmt=1.0-smoothstep(.16,.66,fireLum);
+        rgb=pow(max(rgb,vec3(0.0)),vec3(1.0+.56*shadowAmt));
+        vec3 coolDark=vec3(fireLum*.68,fireLum*.58,fireLum*.76);
+        rgb=mix(coolDark,rgb,smoothstep(.04,.24,fireLum));
+        float vig=mix(.56,1.0,exp(-r*r*.034));
+        rgb*=mix(vig,1.0,smoothstep(.45,.82,fireLum));
+    }
     float pulse=textureLod(SkyNoise,chart*.42+vec2(-time*.003,.13),0.0).a-.5;
     vec3 light=unpaint(rgb*(1.0+.065*pulse));
     float clear=smoothstep(.02,.17,rd.y);
     float visible=mix(smoothstep(1.05,1.6,r),1.0,max(blend,below));
     if (fire) {
-        float bolt=distantBolt(rd,-.67,.37,.31,footprint,time)+distantBolt(rd,.65,.31,.77,footprint,time)
-                   +distantBolt(rd,-2.4,.30,.12,footprint,time);
-        light+=palLight(PaletteGlow.rgb)*bolt*.58;
-        light+=embers(rd,time,palLight(PaletteGlow.rgb),palLight(PaletteCore.rgb))*.73;
+        float bolt=fireArc(rd,-.58,.36,.31,footprint,time)+fireArc(rd,.56,.34,.77,footprint,time)
+                   +fireArc(rd,-2.25,.31,.12,footprint,time)+fireArc(rd,2.30,.30,.58,footprint,time);
+        vec3 arcTint=mix(palLight(PaletteGlow.rgb),palLight(PaletteCore.rgb),.58);
+        light+=arcTint*bolt*.88;
+        light+=artDeepStars(rd,footprint,time)*(1.0-smoothstep(.08,.30,fireLum))*.22;
+        light+=embers(rd,time,palLight(PaletteGlow.rgb),palLight(PaletteCore.rgb))*.82;
     } else {
-        // The illustration already supplies the fine star field. Only animate bright points.
+        // The illustration already supplies the fine star field in the north hero frame.
+        // Add delicate pinpoint stars on outer/lower domes for razor-sharp full-sphere clarity.
         vec3 sparkle=artGlints(rd,footprint,time);
         sparkle=mix(vec3(dot(sparkle,vec3(.30,.59,.11))),sparkle,Stars.z);
         light+=max(sparkle,vec3(0.0))*visible*mix(.026,.052,blend);
+        light+=artDeepStars(rd,footprint,time)*smoothstep(.15,.75,max(blend,below))*0.42;
         light+=meteors(rd,time,footprint)*visible;
         if (style==4 || style==19 || style==20)
             light+=cometFlight(rd,footprint,time,5,vec3(.84,.94,1.0),vec3(.32,.68,1.0),.14)*visible*.19;
@@ -2873,9 +3052,10 @@ void main() {
     }
 #endif
 #ifndef CLOUD_CACHE_WRITE
-    // Other presets have no lower chart. Continue their dome through the horizon,
-    // easing the rotation in from zero so the clouds still meet along the equator.
-    if (rd.y < 0.0
+    // Full-sphere cosmic skies render true 3D rays all the way to the nadir (zero duplicate mirrored planets or equator crease).
+    int preStyle=skyStyle();
+    bool nativeFullSphere=preStyle>=18 || preStyle==4 || ((preStyle==7 || preStyle==11) && paletteOn());
+    if (rd.y < 0.0 && !nativeFullSphere
 #ifdef SKY_ART
         && PaletteCloud.w < .5
 #endif
@@ -2960,8 +3140,8 @@ void main() {
 #endif
 
     // Deep sky continues below the terrain horizon instead of clipping at y=0.
-    // Lightning's veins and violet air wrap all the way round instead.
-    float skyMask=themeStyle==9 ? 1.0 : smoothstep(-0.55,-0.32,rd.y);
+    // Full-sphere Nebula and Lightning wrap cleanly all the way round to the nadir.
+    float skyMask=(themeStyle==9 || themeStyle==4) ? 1.0 : smoothstep(-0.55,-0.32,rd.y);
     if (night>0.0001) {
         vec3 s=starFrame(rd);
         int style=skyStyle();
@@ -3027,29 +3207,35 @@ void main() {
         color+=vec3(0.60,0.66,0.88)*Lightning.w*cloud.a*(0.04+0.7*exp(-length(rd-strike)*3.2));
     }
     if (themeStyle==7) {
-        // Total eclipse: a dark disk ringed by a thin, defined silver-white inner corona, with fine uneven
-        // streamers reaching out. Dramatic, without flooding the sky with white. Anchored in world space.
+        // Total eclipse: velvet black disc ringed by razor silver-white inner corona, silky polar plumes,
+        // and a faint sapphire-silver star river on the far hemisphere so no direction feels empty.
+        color+=starRiver(rd,normalize(cross(sun,vec3(-0.66,0.70,-0.28))),0.14,
+            vec3(0.008,0.014,0.036),vec3(0.014,0.022,0.048),footprint)*smoothstep(0.14,0.35,length(rd-sun));
+        color+=vec3(0.018,0.026,0.052)*exp(-max(rd.y,0.0)*4.8)*0.65;
         float d=length(rd-sun);
         float radius=0.10;
         float disk=1.0-smoothstep(radius-aa*1.5,radius+aa*1.5,d);
         vec3 tangent=normalize(cross(sun,vec3(0.0,1.0,0.0)));
         vec3 bitangent=normalize(cross(tangent,sun));
-        // Seamless all the way round (no atan wrap): long fine rays and a few broader plumes, changing slowly.
+        // Seamless all the way round (no atan wrap): long fine rays and broad silky equatorial plumes.
         vec2 around=normalize(vec2(dot(rd,tangent),dot(rd,bitangent))+vec2(1e-6,0.0));
         float beyond=max(d-radius,0.0);
-        float fine=noise3(vec3(around*11.0,time*0.02));
-        float broad=noise3(vec3(around*3.2+7.0,time*0.008));
-        float reach=0.010+0.050*pow(broad,2.2)+0.025*pow(fine,3.0);
-        float streamers=exp(-beyond/reach)*(0.30+0.70*fine*fine);
-        float inner=exp(-beyond/0.0045);
-        float rim=exp(-square((d-radius)/max(0.0016,aa*1.2)));
-        color=mix(color,vec3(0.0012,0.0014,0.0024),disk);
-        color+=vec3(0.90,0.94,1.0)*((streamers*0.5+inner*0.9)*(1.0-disk)+rim*2.2);
+        float fine=noise3(vec3(around*14.0,time*0.02));
+        float broad=noise3(vec3(around*3.6+7.0,time*0.008));
+        float eqPlume=0.5+0.5*pow(abs(around.x),1.6);
+        float reach=0.012+0.058*pow(broad,2.0)*eqPlume+0.028*pow(fine,2.6);
+        float streamers=exp(-beyond/reach)*(0.32+0.78*fine*fine);
+        float inner=exp(-beyond/0.0055);
+        float rim=exp(-square((d-radius)/max(0.0014,aa*1.1)));
+        // Diamond ring sparkle on the upper-left limb.
+        float diamond=exp(-square((d-radius)/0.006))*pow(max(dot(around,normalize(vec2(-0.72,0.69))),0.0),32.0)*1.3;
+        color=mix(color,vec3(0.0010,0.0012,0.0024),disk);
+        color+=vec3(0.88,0.93,1.0)*((streamers*0.58+inner*0.95)*(1.0-disk)+rim*2.4+diamond);
         if (paletteFlag(2) && dot(rd,sun)>0.3) {
             vec2 uv=swirl(vec2(dot(rd,tangent),dot(rd,bitangent))/radius,-PaletteDeep.w);
             float rr;
             float ring=skyRing(uv,PaletteAccent.w,aa/radius,rr);
-            color=color*(1.0-ring*0.35)+vec3(0.40,0.45,0.56)*ring*0.70;
+            color=color*(1.0-ring*0.35)+vec3(0.45,0.52,0.68)*ring*0.78;
         }
     }
 

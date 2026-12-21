@@ -4,6 +4,7 @@
 #include <minecraft:globals.glsl>
 #include <minecraft:fog.glsl>
 #include <minecraft:dynamictransforms.glsl>
+#include <minecraft:oit.glsl>
 
 layout(location = 0) in float sphericalVertexDistance;
 layout(location = 1) in float cylindricalVertexDistance;
@@ -11,7 +12,9 @@ layout(location = 2) in vec4 vertexColor;
 layout(location = 3) in vec2 localUV;
 layout(location = 4) flat in ivec2 shapeSeed;
 
+#ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
+#endif
 
 // Must match CosmeticFx shape ids.
 #define SH_GLOW 0
@@ -111,7 +114,15 @@ void main() {
         float fog = total_fog_value(sphericalVertexDistance,cylindricalVertexDistance,FogEnvironmentalStart,
                                     FogEnvironmentalEnd,FogRenderDistanceStart,FogRenderDistanceEnd);
         float strength = vertexColor.a*(1.0-fog);
-        fragColor = vec4(radiance*strength*ColorModulator.rgb,flame*0.88*strength);
+        vec3 outRgb = radiance*strength*ColorModulator.rgb;
+        float outAlpha = clamp(flame*0.88*strength, 0.0, 1.0);
+        #ifdef OIT_ALPHA_ONLY
+        executeAlphaOnlyPhase(gl_FragCoord.z, outAlpha);
+        #elif defined(OIT_ACCUMULATE)
+        fragColor = vec4(outRgb, outAlpha) * sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0 - outAlpha);
+        #else
+        fragColor = vec4(outRgb, outAlpha);
+        #endif
         return;
     } else if (shape == SH_BOLT) {
         // Strips run along local y; x is the distance across. A thin white core in a wide coloured halo.
@@ -127,7 +138,15 @@ void main() {
         // Soft coverage in the surface's own colour over a hard polygon edge: anti-aliasing, not light.
         float a = abs(p.x);
         veil = exp(-a * a * 4.5) * (1.0 - smoothstep(0.85, 1.0, a));
-        fragColor = vec4(vertexColor.rgb * veil * vertexColor.a, veil * vertexColor.a);
+        float outAlpha = clamp(veil * vertexColor.a, 0.0, 1.0);
+        vec3 outRgb = vertexColor.rgb * veil * vertexColor.a;
+        #ifdef OIT_ALPHA_ONLY
+        executeAlphaOnlyPhase(gl_FragCoord.z, outAlpha);
+        #elif defined(OIT_ACCUMULATE)
+        fragColor = vec4(outRgb, outAlpha) * sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0 - outAlpha);
+        #else
+        fragColor = vec4(outRgb, outAlpha);
+        #endif
         return;
     } else if (shape == SH_SPIRAL) {
         // A tiny, slowly turning spiral galaxy seen at an angle.
@@ -269,5 +288,14 @@ void main() {
     float fog = total_fog_value(sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart, FogEnvironmentalEnd,
                                 FogRenderDistanceStart, FogRenderDistanceEnd);
     float strength = vertexColor.a * (1.0 - fog);
-    fragColor = vec4(light * strength * ColorModulator.rgb, clamp(veil * strength, 0.0, 1.0));
+    vec3 outRgb = light * strength * ColorModulator.rgb;
+    float outAlpha = clamp(veil * strength, 0.0, 1.0);
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, outAlpha);
+    #elif defined(OIT_ACCUMULATE)
+    float tOit = sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0 - outAlpha);
+    fragColor = vec4(outRgb, outAlpha) * tOit;
+    #else
+    fragColor = vec4(outRgb, outAlpha);
+    #endif
 }

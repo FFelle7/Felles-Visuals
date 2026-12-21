@@ -95,7 +95,10 @@ public final class SyncClientTests {
             preview.capeEnabled = preview.wingsEnabled = preview.bandanaEnabled = preview.auraEnabled = true;
             preview.capeTheme = preview.wingsPattern = preview.bandanaPattern = preview.collectionAura = style.name();
             JsonObject shared = CosmeticSync.wornLoadout(preview, hats, false).getAsJsonObject("settings");
-            assert !shared.has("capeEnabled") && !shared.has("wingsEnabled") && !shared.has("bandanaEnabled") && !shared.has("auraEnabled") : shared;
+            assert shared.get("capeEnabled").getAsBoolean() && style.name().equals(shared.get("capeTheme").getAsString()) : shared;
+            assert shared.get("wingsEnabled").getAsBoolean() && style.name().equals(shared.get("wingsPattern").getAsString()) : shared;
+            assert shared.get("bandanaEnabled").getAsBoolean() && style.name().equals(shared.get("bandanaPattern").getAsString()) : shared;
+            assert shared.get("auraEnabled").getAsBoolean() && style.name().equals(shared.get("collectionAura").getAsString()) : shared;
         }
         JsonObject custom = CosmeticSync.wornLoadout(own, hats, true);
         assert !custom.has("hat") && !custom.toString().contains("private");

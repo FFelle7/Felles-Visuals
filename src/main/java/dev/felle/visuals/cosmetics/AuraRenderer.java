@@ -38,7 +38,7 @@ public final class AuraRenderer {
     public static void submit(PoseStack pose, SubmitNodeCollector collector, HumanoidModel<AvatarRenderState> model, AvatarRenderState state,
                               SkySettings s, HumanoidModel<AvatarRenderState> capeModel, boolean capeShown, boolean chestplate) {
         if (SkyCollection.piece(s.collectionAura)) {
-            if (SkyCollection.allowed() && OfflineAvatar.isYou(state) && s.auraIntensity > 0f)
+            if (s.auraIntensity > 0f)
                 CelestialAura.submit(pose, collector, s);
             return;
         }

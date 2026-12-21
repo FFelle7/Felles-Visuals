@@ -11,11 +11,11 @@ public final class CosmeticCatalog {
             "pocket pond", "meteor dino", "wide eyed kitten", "crimson comet", "redshift",
             "lara croft", "nevermore", "pale eclipse", "runic veil", "verdant oath",
             "duskwatch", "fallen king", "dune lantern", "soul sand moon", "wisp ring");
-    private static final Set<String> RETIRED_THEMES = Set.of("MOONLIT_OCEAN", "PELAGIC", "ASHEN_OATH", "PORTAL_LIQUID", "PORTAL_VORTEX", "PORTAL_RIFT", "PORTAL_STARFIELD", "BLEEDING_HEART", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
+    private static final Set<String> RETIRED_THEMES = Set.of("MOONLIT_OCEAN", "PELAGIC", "ASHEN_OATH", "RED_REQUIEM", "PORTAL_LIQUID", "PORTAL_VORTEX", "PORTAL_RIFT", "PORTAL_STARFIELD", "BLEEDING_HEART", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
     private static final Set<String> RETIRED_HATS = Set.of("builtin:crown", "builtin:halo", "builtin:seraph_halo");
     /** Thornrose keeps only its cape. */
-    private static final Set<String> RETIRED_WINGS = Set.of("MOONLIT_OCEAN", "PELAGIC", "ASHEN_OATH", "SERAPH", "THORNROSE", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
-    private static final Set<String> RETIRED_HEADBANDS = Set.of("MOONLIT_OCEAN", "PELAGIC", "ASHEN_OATH", "THORNROSE", "BLEEDING_HEART", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
+    private static final Set<String> RETIRED_WINGS = Set.of("MOONLIT_OCEAN", "PELAGIC", "ASHEN_OATH", "RED_REQUIEM", "SERAPH", "THORNROSE", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
+    private static final Set<String> RETIRED_HEADBANDS = Set.of("MOONLIT_OCEAN", "PELAGIC", "ASHEN_OATH", "RED_REQUIEM", "THORNROSE", "BLEEDING_HEART", "SAKURA", "NEON", "AURORA", "TIDEPOOL", "EMBER_PETAL");
     private static final List<String> BUNDLED_CAPES = List.of("Snow Leopard.gif",
             "Black Velvet.png", "Mire Rune.png",
             "Glowberry Vine.gif", "Midnight Petal.gif",

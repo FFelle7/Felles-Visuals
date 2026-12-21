@@ -4,6 +4,7 @@
 #include <minecraft:globals.glsl>
 #include <minecraft:fog.glsl>
 #include <minecraft:dynamictransforms.glsl>
+#include <minecraft:oit.glsl>
 
 uniform sampler2D Sampler0;
 
@@ -13,7 +14,9 @@ layout(location = 2) in vec4 settings;
 layout(location = 3) in vec2 texCoord0;
 layout(location = 4) in vec3 relativePosition;
 
+#ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
+#endif
 
 // Light spreading from the trim: taps in three rings around this point, weighted toward the nearest.
 vec4 spread(vec2 uv, vec2 texel, float radius) {
@@ -55,7 +58,14 @@ void main() {
     vec4 wide = spread(texCoord0, texel, 3.0 + 3.0 * haloSize);
     if (wide.a < 0.004) discard;
     float light = wide.a * 0.5 * haloSize * breathe * sweep * strength * (1.0 - fog);
-    fragColor = vec4(hue(wide.rgb, wide.a) * light * ColorModulator.rgb, 0.0);
+    vec3 outRgb = hue(wide.rgb, wide.a) * light * ColorModulator.rgb;
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, min(0.99, light));
+    #elif defined(OIT_ACCUMULATE)
+    fragColor = vec4(outRgb, 0.0) * sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0);
+    #else
+    fragColor = vec4(outRgb, 0.0);
+    #endif
 #else
     vec4 own = texture(Sampler0, texCoord0);
     vec4 near = spread(texCoord0, texel, 1.6 + 2.4 * haloSize);
@@ -64,6 +74,14 @@ void main() {
     vec3 color = core > 0.5 ? hue(own.rgb, 1.0) : hue(near.rgb, near.a);
     color = mix(color, vec3(1.0), core * 0.28 * (sweep - 1.0) + core * 0.12);
     float light = (core * 0.85 + near.a * (0.42 + 0.38 * haloSize)) * breathe * sweep * strength * (1.0 - fog);
-    fragColor = vec4(color * light * ColorModulator.rgb, clamp(core * 0.35 * strength, 0.0, 0.6));
+    vec3 outRgb = color * light * ColorModulator.rgb;
+    float outAlpha = clamp(core * 0.35 * strength, 0.0, 0.6);
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, outAlpha);
+    #elif defined(OIT_ACCUMULATE)
+    fragColor = vec4(outRgb, outAlpha) * sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0 - outAlpha);
+    #else
+    fragColor = vec4(outRgb, outAlpha);
+    #endif
 #endif
 }

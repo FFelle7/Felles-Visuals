@@ -39,6 +39,7 @@ public final class EntityFx {
         RenderPipelines.registerOptional(DISSOLVE_PIPELINE);
         RenderPipelines.registerOptional(DUST_PIPELINE);
         RenderPipelines.registerOptional(IMPACT_PIPELINE);
+        dev.felle.visuals.render.OitPipelines.register(IMPACT_OIT);
         KillFxRenderer.registerPipelines();
     }
 
@@ -51,6 +52,13 @@ public final class EntityFx {
     private static final RenderPipeline DUST_PIPELINE = pipeline("dust", "FX_DUST", DepthStencilState.DEFAULT, ColorTargetState.DEFAULT);
     private static final RenderPipeline IMPACT_PIPELINE = pipeline("impact", "FX_IMPACT", new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, false),
         new ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA));
+    private static final net.minecraft.client.renderer.oit.OitPipelineSet IMPACT_OIT = dev.felle.visuals.render.OitPipelines.build(
+        "fellesvisuals_entity_impact",
+        RenderPipeline.builder(RenderPipelines.ENTITY_SNIPPET)
+            .withVertexShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/entity_fx"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/entity_fx"))
+            .withShaderDefine("FX_IMPACT")
+            .withCull(false), true, false);
     private static final int MAX_CACHED_TYPES = 256;
     private static final Map<Identifier, RenderType> DISSOLVE_CACHE = lruMap(MAX_CACHED_TYPES);
     private static final Map<Identifier, RenderType> DUST_CACHE = lruMap(MAX_CACHED_TYPES);
@@ -105,6 +113,7 @@ public final class EntityFx {
     private static RenderType type(String name, Identifier texture, RenderPipeline pipeline, boolean lightmap) {
         var setup = RenderSetup.builder(pipeline).withTexture("Sampler0", texture);
         if (lightmap) setup.useLightmap();
+        if (pipeline == IMPACT_PIPELINE) setup.setOitPipelines(IMPACT_OIT);
         return RenderType.create("fellesvisuals_entity_" + name, setup.createRenderSetup());
     }
 

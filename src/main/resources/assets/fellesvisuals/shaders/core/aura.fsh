@@ -4,6 +4,7 @@
 #include <minecraft:globals.glsl>
 #include <minecraft:fog.glsl>
 #include <minecraft:dynamictransforms.glsl>
+#include <minecraft:oit.glsl>
 
 layout(location = 0) in float sphericalVertexDistance;
 layout(location = 1) in float cylindricalVertexDistance;
@@ -16,7 +17,9 @@ layout(location = 7) flat in vec3 shellNormal;
 
 uniform sampler2D Sampler0;
 
+#ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
+#endif
 
 // Must match AuraRenderer.
 #define FLAMES 1
@@ -233,5 +236,14 @@ void main() {
                                 FogRenderDistanceStart, FogRenderDistanceEnd);
     // Intensity arrives halved in the 8-bit alpha, so values above 1 can overdrive into bloom.
     float strength = tint.a * 2.0 * (1.0 - fog) * coverageAtSkin;
-    fragColor = vec4(color * light * strength * ColorModulator.rgb, clamp(coverage * strength, 0.0, 1.0));
+    vec3 outRgb = color * light * strength * ColorModulator.rgb;
+    float outAlpha = clamp(coverage * strength, 0.0, 1.0);
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, outAlpha);
+    #elif defined(OIT_ACCUMULATE)
+    float tOit = sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0 - outAlpha);
+    fragColor = vec4(outRgb, outAlpha) * tOit;
+    #else
+    fragColor = vec4(outRgb, outAlpha);
+    #endif
 }

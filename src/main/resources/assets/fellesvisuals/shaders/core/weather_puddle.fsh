@@ -5,6 +5,7 @@
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:globals.glsl>
 #include <minecraft:projection.glsl>
+#include <minecraft:oit.glsl>
 
 uniform sampler2D SkyEnvironment;
 #ifdef ENTITY_REFLECTION
@@ -15,7 +16,9 @@ layout(location = 1) in float cylindricalVertexDistance;
 layout(location = 2) in vec4 vertexColor;
 layout(location = 3) in vec2 worldUV;
 layout(location = 4) in vec3 relativePosition;
+#ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
+#endif
 
 const float TAU = 6.28318530718;
 
@@ -112,6 +115,17 @@ void main() {
     // Narrow meniscus catches the sky. A ripple remains legible even under uniform overcast.
     float lip = 4.0 * mask * (1.0 - mask) * wetness * (1.0 - smoothstep(0.03, 0.15, footprint));
     color += vec3(0.67, 0.83, 1.0) * light * reflection * (lip * 0.09 + length(ripples) * 1.45);
-    fragColor = apply_fog(vec4(color, alpha), sphericalVertexDistance, cylindricalVertexDistance,
-            FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, FogColor) * ColorModulator;
+    vec4 base = vec4(color, alpha) * ColorModulator;
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, base.a);
+    #else
+    #ifdef OIT_ACCUMULATE
+    base = sampleColorForAccumulation(base);
+    vec4 fogColor = vec4(FogColor.rgb * base.a, FogColor.a);
+    #else
+    vec4 fogColor = FogColor;
+    #endif
+    fragColor = apply_fog(base, sphericalVertexDistance, cylindricalVertexDistance,
+            FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, fogColor);
+    #endif
 }

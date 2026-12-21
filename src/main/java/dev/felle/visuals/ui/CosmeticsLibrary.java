@@ -417,9 +417,8 @@ final class CosmeticsLibrary {
     /** Wears this entry in its slot (wings, headband, hat or cape); what is worn in the other slots stays on. */
     private static void wear(Entry e, SkySettings s) {
         if (SkyCollection.privateStyle(e.value()) && !SkyCollection.allowed()) return;
-        if (SkyCollection.piece(e.value())) {
-            if (!SkyCollection.allowed()) return;
-            if (e.kind() == Kind.AURA) { s.auraEnabled = true; s.collectionAura = e.value(); return; }
+        if (SkyCollection.piece(e.value()) && e.kind() == Kind.AURA) {
+            s.auraEnabled = true; s.collectionAura = e.value(); return;
         }
         if (FounderEffects.special(e.value())) {
             if (!FounderEffects.allowed()) return;

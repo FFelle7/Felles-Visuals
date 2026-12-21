@@ -36,6 +36,8 @@ public final class TrimGlow {
     public static void registerPipelines() {
         RenderPipelines.registerOptional(SURFACE_PIPELINE);
         RenderPipelines.registerOptional(HALO_PIPELINE);
+        dev.felle.visuals.render.OitPipelines.register(SURFACE_OIT);
+        dev.felle.visuals.render.OitPipelines.register(HALO_OIT);
     }
 
     public static final class Config {
@@ -53,8 +55,10 @@ public final class TrimGlow {
     private static final int FULL_BRIGHT = 15728880;
     private static final RenderPipeline SURFACE_PIPELINE = pipeline("surface", "TRIM_SURFACE");
     private static final RenderPipeline HALO_PIPELINE = pipeline("halo", "TRIM_HALO");
-    private static final Function<Identifier, RenderType> SURFACE = Util.memoize(t -> type("surface", SURFACE_PIPELINE, t));
-    private static final Function<Identifier, RenderType> HALO = Util.memoize(t -> type("halo", HALO_PIPELINE, t));
+    private static final net.minecraft.client.renderer.oit.OitPipelineSet SURFACE_OIT = oit("surface", "TRIM_SURFACE", false);
+    private static final net.minecraft.client.renderer.oit.OitPipelineSet HALO_OIT = oit("halo", "TRIM_HALO", true);
+    private static final Function<Identifier, RenderType> SURFACE = Util.memoize(t -> type("surface", SURFACE_PIPELINE, SURFACE_OIT, t));
+    private static final Function<Identifier, RenderType> HALO = Util.memoize(t -> type("halo", HALO_PIPELINE, HALO_OIT, t));
 
     private TrimGlow() {}
 
@@ -70,8 +74,18 @@ public final class TrimGlow {
             .build();
     }
 
-    private static RenderType type(String name, RenderPipeline pipeline, Identifier texture) {
-        return RenderType.create("fellesvisuals_trim_glow_" + name, RenderSetup.builder(pipeline).withTexture("Sampler0", texture).useLightmap().createRenderSetup());
+    private static net.minecraft.client.renderer.oit.OitPipelineSet oit(String name, String define, boolean additive) {
+        Identifier shader = Identifier.fromNamespaceAndPath("fellesvisuals", "core/trim_glow");
+        return dev.felle.visuals.render.OitPipelines.build("fellesvisuals_trim_glow_" + name,
+            RenderPipeline.builder(RenderPipelines.ENTITY_SNIPPET)
+                .withVertexShader(shader).withFragmentShader(shader)
+                .withShaderDefine(define)
+                .withCull(false), true, additive);
+    }
+
+    private static RenderType type(String name, RenderPipeline pipeline, net.minecraft.client.renderer.oit.OitPipelineSet oit, Identifier texture) {
+        return RenderType.create("fellesvisuals_trim_glow_" + name,
+            RenderSetup.builder(pipeline).withTexture("Sampler0", texture).useLightmap().setOitPipelines(oit).createRenderSetup());
     }
 
     private static Path path() { return FabricLoader.getInstance().getConfigDir().resolve("fellesvisuals").resolve("trimglow.json"); }

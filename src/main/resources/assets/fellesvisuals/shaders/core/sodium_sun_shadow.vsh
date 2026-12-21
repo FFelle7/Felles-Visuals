@@ -29,7 +29,7 @@ void main() {
 #endif
     shadowPosition = (ShadowProjection * vec4(pos,1.0)).xyz;
 #ifdef SHADOW_CASTER
-    gl_Position = vec4(shadowPosition,1.0);
+    gl_Position = vec4(shadowPosition.xy, ShadowSettings.z < 0.5 ? shadowPosition.z * 2.0 - 1.0 : shadowPosition.z, 1.0);
 #else
     gl_Position = u_ProjectionMatrix * u_ModelViewMatrix * vec4(pos,1.0);
 #endif

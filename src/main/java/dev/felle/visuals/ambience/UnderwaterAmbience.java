@@ -35,6 +35,7 @@ import net.minecraft.world.phys.Vec3;
 public final class UnderwaterAmbience {
     public static void registerPipelines() {
         RenderPipelines.registerOptional(SHAFT_PIPELINE);
+        dev.felle.visuals.render.OitPipelines.register(SHAFT_OIT);
     }
 
     private static final RenderPipeline SHAFT_PIPELINE = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
@@ -48,7 +49,16 @@ public final class UnderwaterAmbience {
         .withColorTargetState(new ColorTargetState(BlendFunction.ADDITIVE))
         .withCull(false)
         .build();
-    private static final RenderType SHAFTS = RenderType.create("fellesvisuals_water_shafts", RenderSetup.builder(SHAFT_PIPELINE).createRenderSetup());
+    private static final net.minecraft.client.renderer.oit.OitPipelineSet SHAFT_OIT = dev.felle.visuals.render.OitPipelines.build("fellesvisuals_water_shafts",
+        RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withVertexShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/light_pool"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/light_pool"))
+            .withShaderDefine("SHAFT")
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withCull(false), true, true);
+    private static final RenderType SHAFTS = RenderType.create("fellesvisuals_water_shafts",
+        RenderSetup.builder(SHAFT_PIPELINE).setOitPipelines(SHAFT_OIT).createRenderSetup());
     // Better Water lights twice as many shafts when you dive.
     private static final int SHAFT_COUNT = 36;
     private static final WorldMesh SHAFT_MESH = new WorldMesh(SHAFT_COUNT, false);

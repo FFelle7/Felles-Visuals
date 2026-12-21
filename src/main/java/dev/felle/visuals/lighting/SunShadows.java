@@ -90,10 +90,15 @@ public final class SunShadows {
         if (!FellesVisualsClient.settings().betterShadows && !Boolean.getBoolean("fellesvisuals.eagerPipelines")) {
             return;
         }
+        registerPipelinesNow();
+    }
+
+    private static void registerPipelinesNow() {
         if (sodium) {
-            SodiumSunShadows.register();
+            if (!SodiumSunShadows.registered()) SodiumSunShadows.register();
             return;
         }
+        if (variants[0][0][0] != null) return;
         for (int caster = 0; caster < 2; caster++) {
             for (int multi = 0; multi < 2; multi++) {
                 for (int cutout = 0; cutout < 2; cutout++) {
@@ -267,7 +272,12 @@ public final class SunShadows {
                 GpuFormat.D32_FLOAT, quality.resolution, quality.resolution, 1, 1);
         view = device.createTextureView(depth);
         uniforms = new DynamicGpuDataStorageMapped<>("Sunlight projection", 80, GpuBuffer.USAGE_UNIFORM, 2);
-        if (sodium) { SodiumSunShadows.compile(); return; }
+        if (sodium) {
+            if (!SodiumSunShadows.registered()) SodiumSunShadows.register();
+            SodiumSunShadows.compile();
+            return;
+        }
+        if (variants[0][0][0] == null) registerPipelinesNow();
         for (var group : variants) for (var layer : group) for (var pipeline : layer)
             RenderSystem.getCompiledPipeline(pipeline);
     }

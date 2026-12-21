@@ -111,9 +111,9 @@ void main() {
         vec4 prevClip = Reproject * vec4(origin * 2.0 - 1.0, ndcZ, 1.0);
         if (prevClip.w > 0.0001) {
             vec2 prevUv = (prevClip.xy / prevClip.w) * 0.5 + 0.5;
-            vec2 reprojVel = (origin - prevUv) * DepthMotion.x * DepthMotion.zw;
+            vec2 reprojVel = (origin - prevUv) * DepthMotion.x * DepthMotion.zw + (uv - 0.5) * Motion.w;
             float len = length(reprojVel);
-            if (len > 0.12) reprojVel *= 0.12 / len;
+            if (len > 0.14) reprojVel *= 0.14 / len;
             vel = reprojVel;
         } else {
             depthAware = false;
@@ -121,12 +121,12 @@ void main() {
     }
     vel *= blurAmount(uv);
     float pxVel = length(vel * Screen.xy);
-    if (pxVel > 0.45) {
-        int pairs = int(clamp(ceil(pxVel * 0.42), 2.0, 10.0));
+    if (pxVel > 0.35) {
+        int pairs = int(clamp(ceil(pxVel * 0.5), 2.0, 16.0));
         // Stable stratified taps, zero mean around the exposure centre. Never sample
         // outside the frame: repeating a clamped border makes long coloured streaks.
         float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-        jitter *= smoothstep(4.0, 30.0, pxVel);
+        jitter *= smoothstep(3.0, 28.0, pxVel);
         vec3 sum = color * color;
         float total = 1.0;
         for (int i = 1; i <= pairs; ++i) {
@@ -146,7 +146,7 @@ void main() {
             total += wa + wb;
         }
         // Approximate linear-light integration preserves glints during a fast pan.
-        color = mix(color, sqrt(sum / total), smoothstep(0.45, 1.7, pxVel));
+        color = mix(color, sqrt(sum / total), smoothstep(0.35, 1.35, pxVel));
     }
     vec3 graded = color * Grade.rgb;
     float luma = dot(graded, vec3(0.2126, 0.7152, 0.0722));

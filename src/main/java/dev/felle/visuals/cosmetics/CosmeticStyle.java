@@ -48,7 +48,7 @@ public enum CosmeticStyle {
     CINDERFALL(44, false),
     SEAFOAM(45, false),
     IMPERIAL(46, false),
-    RED_REQUIEM(47, false),
+    // 47 retired (duplicate Bloodmoon). Shader and saved IDs stay stable.
     LUNAR_VEIL(48, false),
     PARALLAX(49, false),
     RED_SHIFT(50, false),

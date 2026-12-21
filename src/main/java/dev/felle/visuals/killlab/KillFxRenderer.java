@@ -36,6 +36,8 @@ final class KillFxRenderer {
     static void registerPipelines() {
         RenderPipelines.registerOptional(FX_PIPELINE);
         RenderPipelines.registerOptional(TOP_PIPELINE);
+        dev.felle.visuals.render.OitPipelines.register(FX_OIT);
+        dev.felle.visuals.render.OitPipelines.register(TOP_OIT);
     }
 
     private static final RenderPipeline FX_PIPELINE = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
@@ -49,8 +51,15 @@ final class KillFxRenderer {
         .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
         .withCull(false)
         .build();
+    private static final net.minecraft.client.renderer.oit.OitPipelineSet FX_OIT = dev.felle.visuals.render.OitPipelines.build("fellesvisuals_kill_fx",
+        RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withVertexShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/kill_fx"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/kill_fx"))
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withCull(false), true, false);
     private static final RenderType FX = RenderType.create("fellesvisuals_kill_fx",
-        RenderSetup.builder(FX_PIPELINE).setLayeringTransform(LayeringTransform.VIEW_OFFSET_Z_LAYERING).createRenderSetup());
+        RenderSetup.builder(FX_PIPELINE).setLayeringTransform(LayeringTransform.VIEW_OFFSET_Z_LAYERING).setOitPipelines(FX_OIT).createRenderSetup());
     /** Drawn over bodies, so the flash of a blow is never cut in half by the head it landed on. */
     private static final RenderPipeline TOP_PIPELINE = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
         .withLocation(Identifier.fromNamespaceAndPath("fellesvisuals", "pipeline/kill_fx_top"))
@@ -62,7 +71,15 @@ final class KillFxRenderer {
         .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT_PREMULTIPLIED_ALPHA))
         .withCull(false)
         .build();
-    private static final RenderType TOP = RenderType.create("fellesvisuals_kill_fx_top", RenderSetup.builder(TOP_PIPELINE).createRenderSetup());
+    private static final net.minecraft.client.renderer.oit.OitPipelineSet TOP_OIT = dev.felle.visuals.render.OitPipelines.build("fellesvisuals_kill_fx_top",
+        RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withVertexShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/kill_fx"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/kill_fx"))
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withCull(false), false, false);
+    private static final RenderType TOP = RenderType.create("fellesvisuals_kill_fx_top",
+        RenderSetup.builder(TOP_PIPELINE).setOitPipelines(TOP_OIT).createRenderSetup());
     private static final RenderType SOLID = RenderTypes.entitySolid(Identifier.fromNamespaceAndPath("fellesvisuals", "textures/effect/white.png"));
     private static final int FULL_BRIGHT = 15728880;
     /** Mirrored by kill_fx.fsh: a fine ring on the ground. */

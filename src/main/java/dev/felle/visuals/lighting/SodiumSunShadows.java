@@ -63,7 +63,12 @@ public final class SodiumSunShadows {
         return variants[cutout ? 1 : 0];
     }
 
+    static boolean registered() {
+        return variants[0] != null;
+    }
+
     static void compile() {
+        if (!registered()) register();
         for (var pipeline : variants) RenderSystem.getCompiledPipeline(pipeline);
         SodiumCasters.compile();
     }

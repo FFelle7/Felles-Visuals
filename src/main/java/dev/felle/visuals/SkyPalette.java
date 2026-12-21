@@ -22,10 +22,10 @@ import java.util.List;
 public enum SkyPalette {
     //                owner, label,            core,     glow,     accent,   deep,     horizon,  second gas, shape a, b, c, d, traits
     ECLIPSE_SILVER(SkyStyle.ECLIPSE, "Silver",       0xF0F4FF, 0xC9D4E8, 0x5A6A8A, 0x080A12, 0x0D1014, 0x404858, 0.100f, 1.00f, 0.28f, -0.35f, Trait.SHIPPED),
-    ECLIPSE_SOLAR(SkyStyle.ECLIPSE, "Solar",         0xFFEBB0, 0xFF9C22, 0xB5651D, 0x140C07, 0x885432, 0x5A2A10, 0.120f, 1.60f, 0.26f, -0.38f, 0),
+    ECLIPSE_SOLAR(SkyStyle.ECLIPSE, "Solar",         0xFFEBB0, 0xFF9C22, 0xB5651D, 0x140C07, 0x885432, 0x5A2A10, 0.120f, 1.60f, 0.26f, -0.38f, Trait.RINGED),
     ECLIPSE_CRIMSON(SkyStyle.ECLIPSE, "Crimson",     0xFFD27A, 0xFF3A18, 0x8E1A14, 0x16070A, 0x721E19, 0x5A1420, 0.140f, 1.70f, 0.22f, -0.20f, 0),
     ECLIPSE_VIOLET(SkyStyle.ECLIPSE, "Violet",       0xF2E8FF, 0xC29CE4, 0x6E4E96, 0x0B0A1C, 0x3D2E59, 0x3C2C48, 0.062f, 2.40f, 0.30f, -0.30f, 0),
-    ECLIPSE_CYAN(SkyStyle.ECLIPSE, "Cyan violet",    0xE8F8FF, 0x74C8EA, 0xA468D4, 0x090D20, 0x172640, 0x54387A, 0.108f, 1.20f, 0.27f, -0.36f, 0),
+    ECLIPSE_CYAN(SkyStyle.ECLIPSE, "Cyan violet",    0xE8F8FF, 0x74C8EA, 0xA468D4, 0x090D20, 0x172640, 0x54387A, 0.108f, 1.20f, 0.27f, -0.36f, Trait.RINGED),
 
     HOLE_EMBER(SkyStyle.SINGULARITY, "Ember",        0xFFE0C0, 0xFF7A22, 0x5A2EA0, 0x050308, 0x0D1014, 0x402870, 1.00f, 0.00f, 0f, 0f, Trait.SHIPPED),
     HOLE_CYAN(SkyStyle.SINGULARITY, "Nebula",        0xF2EAFF, 0xB84DFF, 0x3CF2FF, 0x070A18, 0x162946, 0x121830, 1.00f, 0.00f, 0f, 0f, 0),
@@ -64,6 +64,8 @@ public enum SkyPalette {
         static final int SHIPPED = 1, FLARE = 2;
         /** A ringed world with a softer surface and a wisp of cloud across its lower limb. */
         static final int MUTED = 4;
+        /** An eclipse preset whose signature look carries luminous planetary rings by default. */
+        static final int RINGED = 8;
     }
 
     public final SkyStyle owner;
@@ -116,7 +118,7 @@ public enum SkyPalette {
         float[] out = new float[UNIFORM_FLOATS];
         if (p == null) return out;
         int flags = p.repaints() ? FLAG_REPAINT : 0;
-        if (p.owner == SkyStyle.ECLIPSE && eclipseRing) flags |= FLAG_RING;
+        if (p.owner == SkyStyle.ECLIPSE && (eclipseRing || (p.traits & Trait.RINGED) != 0)) flags |= FLAG_RING;
         if (p.owner == SkyStyle.INFERNO && infernoEye) flags |= FLAG_EYE;
         if ((p.traits & Trait.FLARE) != 0) flags |= FLAG_FLARE;
         if ((p.traits & Trait.MUTED) != 0) flags |= FLAG_MUTED;

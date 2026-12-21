@@ -4,6 +4,7 @@
 #include <minecraft:fog.glsl>
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:globals.glsl>
+#include <minecraft:oit.glsl>
 
 layout(location = 0) in float sphericalVertexDistance;
 layout(location = 1) in float cylindricalVertexDistance;
@@ -11,7 +12,9 @@ layout(location = 2) in vec4 vertexColor;
 layout(location = 3) in vec2 localUV;
 layout(location = 4) flat in int shape;
 
+#ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
+#endif
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -41,7 +44,14 @@ void main() {
         float fog = total_fog_value(sphericalVertexDistance, cylindricalVertexDistance,
             FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd);
         float a = body * strength * 0.62 * (1.0 - fog);
-        fragColor = vec4(tint * 0.5 * a, a) * ColorModulator;
+        vec4 smokeOut = vec4(tint * 0.5 * a, a) * ColorModulator;
+        #ifdef OIT_ALPHA_ONLY
+        executeAlphaOnlyPhase(gl_FragCoord.z, smokeOut.a);
+        #elif defined(OIT_ACCUMULATE)
+        fragColor = smokeOut * sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0 - smokeOut.a);
+        #else
+        fragColor = smokeOut;
+        #endif
         return;
     }
     if (shape == 8) {
@@ -98,5 +108,13 @@ void main() {
     float fog = total_fog_value(sphericalVertexDistance, cylindricalVertexDistance,
         FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd);
     float visible = strength * (1.0 - fog);
-    fragColor = vec4(light * visible * ColorModulator.rgb, clamp(veil * visible, 0.0, 1.0));
+    vec3 outRgb = light * visible * ColorModulator.rgb;
+    float outAlpha = clamp(veil * visible, 0.0, 1.0);
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, outAlpha);
+    #elif defined(OIT_ACCUMULATE)
+    fragColor = vec4(outRgb, outAlpha) * sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0 - outAlpha);
+    #else
+    fragColor = vec4(outRgb, outAlpha);
+    #endif
 }

@@ -330,16 +330,27 @@ tasks.register('cosmeticsHotswap', JavaExec) {
 }
 
 // Use smaller animations for the Discord attachment while keeping the main release intact.
-tasks.register('discordJar', Zip) {
+def discordInput = tasks.register('discordInput', Zip) {
     archiveExtension = 'jar'
-    destinationDirectory = layout.buildDirectory.dir('libs')
-    archiveClassifier = 'discord'
+    destinationDirectory = layout.buildDirectory.dir('intermediates/discord')
+    archiveClassifier = 'discord-input'
     from(zipTree(tasks.named('jar').flatMap { it.archiveFile })) {
         exclude { entry -> file("src/discord/resources/${entry.path}").isFile() }
     }
     from 'src/discord/resources'
+}
+
+tasks.register('discordJar', Exec) {
+    def original = discordInput.flatMap { it.archiveFile }
+    def result = layout.buildDirectory.file("libs/${tasks.jar.archiveBaseName.get()}-${project.version}-discord.jar")
+    inputs.file(original)
+    inputs.file('tools/Compact.java')
+    outputs.file(result)
+    dependsOn discordInput
+    commandLine new File(System.getProperty('java.home'), 'bin/java').absolutePath,
+        '-Djava.awt.headless=true', 'tools/Compact.java', original.get().asFile, result.get().asFile
     doLast {
-        if (archiveFile.get().asFile.length() >= 20_000_000L)
+        if (result.get().asFile.length() >= 20_000_000L)
             throw new GradleException('Discord JAR exceeds the 20 MB attachment budget')
     }
 }

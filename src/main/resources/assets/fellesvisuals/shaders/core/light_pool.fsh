@@ -3,13 +3,16 @@
 
 #include <minecraft:fog.glsl>
 #include <minecraft:dynamictransforms.glsl>
+#include <minecraft:oit.glsl>
 
 layout(location = 0) in float sphericalVertexDistance;
 layout(location = 1) in float cylindricalVertexDistance;
 layout(location = 2) in vec4 vertexColor;
 layout(location = 3) in vec2 glowUV;
 
+#ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
+#endif
 
 #ifdef RIBBON
 #include <minecraft:globals.glsl>
@@ -24,7 +27,14 @@ void main() {
     float a = hem * bands * rays * vertexColor.a;
     // The lower hem burns a touch whiter.
     vec3 color = mix(vertexColor.rgb, vec3(1.0), 0.25 * smoothstep(0.35, 0.0, y));
-    fragColor = vec4(color * a, 1.0) * ColorModulator;
+    vec4 base = vec4(color * a, 1.0) * ColorModulator;
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, min(0.99, a));
+    #elif defined(OIT_ACCUMULATE)
+    fragColor = vec4(base.rgb, 0.0) * sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0);
+    #else
+    fragColor = base;
+    #endif
 }
 #elif defined(PUFF)
 #include <minecraft:globals.glsl>
@@ -67,7 +77,14 @@ void main() {
     float fog = total_fog_value(sphericalVertexDistance, cylindricalVertexDistance,
         FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd);
     float a = across * along * ripple * vertexColor.a * (1.0 - fog * 0.8);
-    fragColor = vec4(vertexColor.rgb * a, 1.0) * ColorModulator;
+    vec4 base = vec4(vertexColor.rgb * a, 1.0) * ColorModulator;
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, min(0.99, a));
+    #elif defined(OIT_ACCUMULATE)
+    fragColor = vec4(base.rgb, 0.0) * sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0);
+    #else
+    fragColor = base;
+    #endif
 }
 #else
 // Additive soft light: bright core, long smooth falloff, faded out by fog.
@@ -77,6 +94,13 @@ void main() {
     float falloff = pow(1.0 - d, 2.2) * (0.6 + 0.4 * exp(-d * 6.0));
     float fog = total_fog_value(sphericalVertexDistance, cylindricalVertexDistance,
         FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd);
-    fragColor = vec4(vertexColor.rgb * vertexColor.a * falloff * (1.0 - fog), 1.0) * ColorModulator;
+    vec4 base = vec4(vertexColor.rgb * vertexColor.a * falloff * (1.0 - fog), 1.0) * ColorModulator;
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, min(0.99, vertexColor.a * falloff));
+    #elif defined(OIT_ACCUMULATE)
+    fragColor = vec4(base.rgb, 0.0) * sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0);
+    #else
+    fragColor = base;
+    #endif
 }
 #endif

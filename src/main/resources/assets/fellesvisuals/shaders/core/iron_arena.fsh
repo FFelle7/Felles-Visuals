@@ -5,13 +5,16 @@
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:globals.glsl>
 #include <minecraft:projection.glsl>
+#include <minecraft:oit.glsl>
 
 layout(location = 0) in float sphericalVertexDistance;
 layout(location = 1) in float cylindricalVertexDistance;
 layout(location = 2) in vec4 vertexColor;
 layout(location = 3) in vec2 worldUV;
 layout(location = 4) in vec3 relativePosition;
+#ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
+#endif
 
 #ifndef MIST
 uniform sampler2D GroundSettings;
@@ -61,8 +64,19 @@ void main() {
     vec3 tint = vec3(0.76, 0.80, 0.86);
 #endif
     vec3 color = mix(neutral(FogColor.rgb), tint, 0.48) * (0.32 + 0.68 * vertexColor.r);
-    fragColor = apply_fog(vec4(color, alpha), sphericalVertexDistance, cylindricalVertexDistance,
-        FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, FogColor) * ColorModulator;
+    vec4 base = vec4(color, alpha) * ColorModulator;
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, base.a);
+    #else
+    #ifdef OIT_ACCUMULATE
+    base = sampleColorForAccumulation(base);
+    vec4 fogColor = vec4(FogColor.rgb * base.a, FogColor.a);
+    #else
+    vec4 fogColor = FogColor;
+    #endif
+    fragColor = apply_fog(base, sphericalVertexDistance, cylindricalVertexDistance,
+        FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, fogColor);
+    #endif
 }
 #else
 
@@ -492,7 +506,14 @@ vec4 frozenLake(Surface face) {
 void main() {
     Surface face = surface();
 #ifdef FROZEN_LAKE
-    fragColor = frozenLake(face);
+    vec4 lakeOut = frozenLake(face);
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, lakeOut.a);
+    #elif defined(OIT_ACCUMULATE)
+    fragColor = sampleColorForAccumulation(lakeOut);
+    #else
+    fragColor = lakeOut;
+    #endif
     return;
 #endif
 #ifdef OPEN_SKY
@@ -510,7 +531,14 @@ void main() {
     // Outside the capture, an even average of the captured sky (stretched edge pixels would streak).
     vec3 average = skyAverage();
     float outside = smoothstep(0.4, 0.5, max(abs(toward.x), abs(toward.y)));
-    fragColor = vec4(tintGround(mix(captured, average, outside)), 1.0) * ColorModulator;
+    vec4 skyOut = vec4(tintGround(mix(captured, average, outside)), 1.0) * ColorModulator;
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, skyOut.a);
+    #elif defined(OIT_ACCUMULATE)
+    fragColor = sampleColorForAccumulation(skyOut);
+    #else
+    fragColor = skyOut;
+    #endif
     return;
 #endif
     float light = vertexColor.r, rain = face.top ? vertexColor.g : 0.0, mist = vertexColor.b;
@@ -697,7 +725,18 @@ void main() {
 #endif
     // Preserve the foreground reflection; haze gradually takes over near the arena horizon.
     color = mix(color, haze, mist * 0.42 * smoothstep(9.0, 55.0, dist));
-    fragColor = apply_fog(vec4(tintGround(color), 1.0), fog_spherical_distance(relativePosition), fog_cylindrical_distance(relativePosition),
-        FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, FogColor) * ColorModulator;
+    vec4 base = vec4(tintGround(color), 1.0) * ColorModulator;
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, base.a);
+    #else
+    #ifdef OIT_ACCUMULATE
+    base = sampleColorForAccumulation(base);
+    vec4 fogColor = vec4(FogColor.rgb * base.a, FogColor.a);
+    #else
+    vec4 fogColor = FogColor;
+    #endif
+    fragColor = apply_fog(base, fog_spherical_distance(relativePosition), fog_cylindrical_distance(relativePosition),
+        FogEnvironmentalStart, FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, fogColor);
+    #endif
 }
 #endif

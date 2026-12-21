@@ -43,6 +43,7 @@ public final class IronArena {
     private static java.util.List<String> selectedIds = java.util.List.of();
     private static java.util.Set<Block> selectedBlocks = java.util.Set.of();
     /** Each material is its own compiled variant of core/iron_arena, picked by the style's define. */
+    private static final java.util.Map<RenderPipeline, net.minecraft.client.renderer.oit.OitPipelineSet> OIT_SETS = new java.util.IdentityHashMap<>();
     private static final java.util.Map<ArenaStyle, RenderType> SURFACES = new java.util.EnumMap<>(ArenaStyle.class);
     /** The same material with mirrored players and mobs composited in; styles that reflect none draw their surface. */
     private static final java.util.Map<ArenaStyle, RenderType> REFLECTED = new java.util.EnumMap<>(ArenaStyle.class);
@@ -51,36 +52,43 @@ public final class IronArena {
             String id = style.name().toLowerCase(java.util.Locale.ROOT);
             String[] own = style.define == null ? new String[0] : new String[] {style.define};
             String[] entity = style.define == null ? new String[] {"ENTITY_REFLECTION"} : new String[] {"ENTITY_REFLECTION", style.define};
-            RenderType surface = renderType("fellesvisuals_arena_" + id, pipeline("arena_" + id, own));
+            RenderType surface = renderType("fellesvisuals_arena_" + id, pipeline("arena_" + id, own), own);
             SURFACES.put(style, surface);
-            REFLECTED.put(style, style.reflectsEntities() ? renderType("fellesvisuals_entity_arena_" + id, pipeline("entity_arena_" + id, entity)) : surface);
+            REFLECTED.put(style, style.reflectsEntities() ? renderType("fellesvisuals_entity_arena_" + id, pipeline("entity_arena_" + id, entity), entity) : surface);
         }
     }
     private static final RenderPipeline MIST_PIPELINE = pipeline("iron_arena_mist", "MIST");
-    private static final RenderType SAKURA_MIST = renderType("fellesvisuals_sakura_mist", pipeline("sakura_mist", "MIST", "SAKURA"));
-    private static final RenderType MIST = renderType("fellesvisuals_iron_arena_mist", MIST_PIPELINE);
+    private static final RenderType SAKURA_MIST = renderType("fellesvisuals_sakura_mist", pipeline("sakura_mist", "MIST", "SAKURA"), "MIST", "SAKURA");
+    private static final RenderType MIST = renderType("fellesvisuals_iron_arena_mist", MIST_PIPELINE, "MIST");
     private static final float[] MIST_LAYERS = {0.10f, 0.38f, 0.80f};
 
     private static final WorldMesh mistMesh = new WorldMesh(9000, false);
     private static float presence;
 
+    private static void register(RenderType type) {
+        if (type == null) return;
+        RenderPipelines.registerOptional(type.pipeline());
+        var oit = OIT_SETS.get(type.pipeline());
+        if (oit != null) dev.felle.visuals.render.OitPipelines.register(oit);
+    }
+
     public static void registerPipelines() {
         var s = FellesVisualsClient.settings();
         if (Boolean.getBoolean("fellesvisuals.eagerPipelines")) {
-            SURFACES.values().forEach(type -> RenderPipelines.registerOptional(type.pipeline()));
-            REFLECTED.values().forEach(type -> RenderPipelines.registerOptional(type.pipeline()));
-            RenderPipelines.registerOptional(MIST_PIPELINE);
-            RenderPipelines.registerOptional(SAKURA_MIST.pipeline());
+            SURFACES.values().forEach(IronArena::register);
+            REFLECTED.values().forEach(IronArena::register);
+            register(MIST);
+            register(SAKURA_MIST);
             return;
         }
         if (!s.ironArena) return;
         ArenaStyle style = s.arenaStyle != null ? s.arenaStyle : ArenaStyle.DARK_WATER;
         RenderType surface = SURFACES.get(style);
         RenderType reflected = REFLECTED.get(style);
-        if (surface != null) RenderPipelines.registerOptional(surface.pipeline());
-        if (reflected != null && reflected != surface) RenderPipelines.registerOptional(reflected.pipeline());
-        RenderPipelines.registerOptional(MIST_PIPELINE);
-        if (style == ArenaStyle.SAKURA_WATER) RenderPipelines.registerOptional(SAKURA_MIST.pipeline());
+        register(surface);
+        if (reflected != surface) register(reflected);
+        register(MIST);
+        if (style == ArenaStyle.SAKURA_WATER) register(SAKURA_MIST);
     }
 
     private IronArena() {}
@@ -111,8 +119,24 @@ public final class IronArena {
         return builder.build();
     }
 
-    private static RenderType renderType(String name, RenderPipeline pipeline) {
-        var setup = RenderSetup.builder(pipeline).setLayeringTransform(LayeringTransform.VIEW_OFFSET_Z_LAYERING);
+    private static RenderType renderType(String name, RenderPipeline pipeline, String... defines) {
+        Identifier shader = Identifier.fromNamespaceAndPath("fellesvisuals", "core/iron_arena");
+        RenderPipeline.Builder oitBase = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withVertexShader(shader)
+            .withFragmentShader(shader)
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withCull(false);
+        if (!java.util.Arrays.asList(defines).contains("MIST")) {
+            var group = BindGroupLayout.builder().withUniform("SkyEnvironment", UniformType.COMBINED_IMAGE_SAMPLER)
+                .withUniform("GroundSettings", UniformType.COMBINED_IMAGE_SAMPLER);
+            if (java.util.Arrays.asList(defines).contains("ENTITY_REFLECTION")) group.withUniform("EntityEnvironment", UniformType.COMBINED_IMAGE_SAMPLER);
+            oitBase.withBindGroupLayout(group.build());
+        }
+        for (String define : defines) oitBase.withShaderDefine(define);
+        var oit = dev.felle.visuals.render.OitPipelines.build(name, oitBase, true, false);
+        OIT_SETS.put(pipeline, oit);
+        var setup = RenderSetup.builder(pipeline).setLayeringTransform(LayeringTransform.VIEW_OFFSET_Z_LAYERING).setOitPipelines(oit);
         if (!name.endsWith("_mist")) {
             setup.withTexture("GroundSettings", GroundMaterialTexture.ID);
             setup.withTexture("SkyEnvironment", PremiumSkyRenderer.ARENA_SKY_TEXTURE, () -> RenderSystem.getSamplerCache().getSampler(

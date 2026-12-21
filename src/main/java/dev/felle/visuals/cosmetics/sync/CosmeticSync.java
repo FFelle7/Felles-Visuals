@@ -227,8 +227,9 @@ public final class CosmeticSync {
             worn.addProperty("bandanaColor", own.bandanaColor);
             worn.addProperty("bandanaAura", own.bandanaAura);
         }
-        if (own.auraEnabled && !SkyCollection.piece(own.collectionAura) && !own.hideAuras && !dev.felle.visuals.cosmetics.FounderEffects.special(own.collectionAura)) {
+        if (own.auraEnabled && !own.hideAuras && !dev.felle.visuals.cosmetics.FounderEffects.special(own.collectionAura)) {
             worn.addProperty("auraEnabled", true);
+            if (SkyCollection.piece(own.collectionAura)) worn.addProperty("collectionAura", own.collectionAura);
             worn.addProperty("auraColor", own.auraColor);
             worn.addProperty("auraColor2", own.auraColor2);
             worn.addProperty("auraSize", own.auraSize);
@@ -425,7 +426,6 @@ public final class CosmeticSync {
         if (SkyCollection.privateStyle(settings.wingsPattern)) settings.wingsEnabled = false;
         if (SkyCollection.privateStyle(settings.bandanaPattern)) settings.bandanaEnabled = false;
         if (SkyCollection.privateStyle(settings.capeTheme)) settings.capeEnabled = false;
-        if (SkyCollection.piece(settings.collectionAura)) settings.auraEnabled = false;
         settings.hatPreview = "";
         JsonObject cape = data.has("cape") && data.get("cape").isJsonObject() ? data.getAsJsonObject("cape") : null;
         String capeName = "";

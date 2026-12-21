@@ -3,6 +3,7 @@
 
 #include <minecraft:fog.glsl>
 #include <minecraft:dynamictransforms.glsl>
+#include <minecraft:oit.glsl>
 
 uniform sampler2D Sampler0;
 
@@ -15,7 +16,9 @@ layout(location = 5) in vec3 relativePosition;
 layout(location = 6) in vec3 vertexNormal;
 layout(location = 7) flat in vec2 effectData;
 
+#ifndef OIT_ALPHA_ONLY
 layout(location = 0) out vec4 fragColor;
+#endif
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -46,14 +49,28 @@ void main() {
     vec3 lit = (skin * vertexColor * lightMapColor * ColorModulator).rgb;
     vec3 hot = unpack565(effectData.y);
     vec3 color = mix(lit, hot * (1.0 + heat * 1.4), heat * heat);
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, 1.0);
+    #elif defined(OIT_ACCUMULATE)
+    fragColor = apply_fog(sampleColorForAccumulation(vec4(color, 1.0)), sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart,
+                          FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, vec4(FogColor.rgb, FogColor.a));
+    #else
     fragColor = apply_fog(vec4(color, 1.0), sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart,
                           FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, FogColor);
+    #endif
 #elif defined(FX_DUST)
     if (skin.a < 0.1) discard;
     vec3 lit = skin.rgb * lightMapColor.rgb * ColorModulator.rgb;
     vec3 color = mix(lit, vertexColor.rgb * 1.8, vertexColor.a);
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, 1.0);
+    #elif defined(OIT_ACCUMULATE)
+    fragColor = apply_fog(sampleColorForAccumulation(vec4(color, 1.0)), sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart,
+                          FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, vec4(FogColor.rgb, FogColor.a));
+    #else
     fragColor = apply_fog(vec4(color, 1.0), sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart,
                           FogEnvironmentalEnd, FogRenderDistanceStart, FogRenderDistanceEnd, FogColor);
+    #endif
 #else
     if (skin.a < 0.05) discard;
     float progress = effectData.y / 4095.0;
@@ -72,6 +89,14 @@ void main() {
     float flare = fronts * fade * 1.15 + rim * fade * 0.8;
     vec3 light = vertexColor.rgb * fill + mix(vertexColor.rgb, vec3(1.0), 0.72) * flare;
     float strength = vertexColor.a * (1.0 - fogAmount());
-    fragColor = vec4(light * strength * ColorModulator.rgb, clamp((fill * 0.62 + flare * 0.3) * strength, 0.0, 0.92));
+    vec3 outRgb = light * strength * ColorModulator.rgb;
+    float outAlpha = clamp((fill * 0.62 + flare * 0.3) * strength, 0.0, 0.92);
+    #ifdef OIT_ALPHA_ONLY
+    executeAlphaOnlyPhase(gl_FragCoord.z, outAlpha);
+    #elif defined(OIT_ACCUMULATE)
+    fragColor = vec4(outRgb, outAlpha) * sampleTransmittance(ivec2(gl_FragCoord.xy), normalizeDepth(gl_FragCoord.z), 1.0 - outAlpha);
+    #else
+    fragColor = vec4(outRgb, outAlpha);
+    #endif
 #endif
 }

@@ -26,8 +26,8 @@ public final class CosmeticCatalogTests {
             check(!WingsRenderer.isSculpted(style), "Original frame " + style);
         }
         var unpaired = java.util.EnumSet.complementOf(art);
-        check(unpaired.equals(java.util.EnumSet.of(dev.felle.visuals.SkyArt.NEBULA, dev.felle.visuals.SkyArt.ASH)),
-                "Only Pelagic and Ashen Oath leave their skies without a cosmetic pairing");
+        check(unpaired.equals(java.util.EnumSet.of(dev.felle.visuals.SkyArt.NEBULA, dev.felle.visuals.SkyArt.ASH, dev.felle.visuals.SkyArt.CRIMSON)),
+                "Retired sets leave their skies without a cosmetic pairing");
         Path dir = Files.createTempDirectory(Path.of("build"), "cosmetic-catalog-");
         try {
             for (String file : List.of("Solar Eclipse.gif", "Abyssal Jellyfish.gif", "Swedish Flag.gif", "Pocket Pond.gif", "Meteor Dino.gif", "Wide Eyed Kitten.gif", "Crimson Comet.png", "Redshift.png",
@@ -115,7 +115,7 @@ public final class CosmeticCatalogTests {
         check(CosmeticCatalog.wornImage(s).isEmpty(), "a concealed image has no texture");
         s.enableImperfection = true;
         check(CosmeticCatalog.wornImage(s).isEmpty(), "retired pieces cannot return through Imperfection");
-        for (String id : List.of("MOONLIT_OCEAN", "ASHEN_OATH", "PELAGIC")) {
+        for (String id : List.of("MOONLIT_OCEAN", "ASHEN_OATH", "PELAGIC", "RED_REQUIEM")) {
             SkySettings old = new SkySettings();
             old.wingsEnabled = old.bandanaEnabled = old.capeEnabled = true;
             old.wingsPattern = old.bandanaPattern = old.capeTheme = id;

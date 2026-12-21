@@ -16,17 +16,31 @@ final class WingEffects {
     /** @param aura whether the effects around the wings are shown; off keeps the wings, their smoothed edges and the emblem */
     static void emit(FxWriter fx, CosmeticStyle style, int glow, int tint, WingSkeleton wing, float t, float backZ, boolean aura) {
         if (style.celestial()) {
-            if (aura) for (int side = -1; side <= 1; side += 2) {
+            if (aura) {
                 var d = SkyCollection.design(style);
-                float[] tip = Vec.mirror(wing.point(TIP), side);
-                float[] wrist = Vec.mirror(wing.point(WRIST), side);
-                fx.sprite(tip, .071f, 1.38f, STAR, 1, d.trim(), .69f+.3f*(float)Math.sin(t*3));
-                fx.sprite(wrist,.146f,1f,GLOW,2,d.light(),.48f);
-                fx.sprite(wrist,.054f,1.25f,SHARD,3,d.light(),.93f);
-                for (int j=0; j<3; j++) {
-                    float u=(t*.35f+j/3f)%1f;
-                    float[] p=Vec.mirror(wing.scallop(j,u),side);
-                    fx.sprite(p,.035f,1.2f,STAR,j,d.trim(),(float)Math.sin(Math.PI*u));
+                int core = mix(d.trim(), 0xFFFFFF, 0.45f);
+                for (int side = -1; side <= 1; side += 2) {
+                    float[] n = normal(wing, side);
+                    // Delicate hairline glow along the classic BAT leading arch.
+                    fx.polyline(leading(wing, side, 0.010f), 0.008f, n, LINE, 0, core, 0.34f);
+                    float[] tip = Vec.mirror(wing.point(TIP), side);
+                    float[] wrist = Vec.mirror(wing.point(WRIST), side);
+                    float pulse = 0.70f + 0.30f * (float) Math.sin(t * 3.0f);
+                    fx.sprite(tip, 0.072f, 1.38f, STAR, 1, core, pulse);
+                    fx.sprite(wrist, 0.135f, 1f, GLOW, 2, d.light(), 0.44f);
+                    fx.sprite(wrist, 0.052f, 1.25f, SHARD, 3, d.trim(), 0.92f);
+                    int sparkShape = switch (d.aura()) {
+                        case Snowfall -> SHARD;
+                        case Wildfire -> EMBER;
+                        case Moons -> CRESCENT;
+                        default -> STAR;
+                    };
+                    for (int j = 0; j < 4; j++) {
+                        float u = (t * 0.34f + j / 4f) % 1f;
+                        float[] p = Vec.mirror(wing.scallop(j % 3, u), side);
+                        float fade = (float) Math.sin(Math.PI * u);
+                        fx.sprite(p, 0.034f, 1.2f, sparkShape, j, j % 2 == 0 ? d.trim() : d.light(), fade * 0.92f);
+                    }
                 }
             }
             return;
@@ -390,36 +404,47 @@ final class WingEffects {
 
     private static void fire(FxWriter fx, WingSkeleton w, int side, float t, int color) {
         float[] n = normal(w, side);
-        int hot = mix(color, 0xFFF2C8, 0.42f);
-        // Sculpted, swept-back flames flowing cleanly off the upper arch (lower, sleeker profile than a vertical wall).
-        int segments = 18;
-        float[][] base = new float[segments + 1][], top = new float[segments + 1][];
+        int hot = mix(color, 0xFFF5CC, 0.56f);
+        int deep = mix(color, 0x5A0A04, 0.45f);
+        // Dual-layer sculpted swept-back flames: deeper outer crimson-amber tongues cradling a hotter gold inner core.
+        int segments = 20;
+        float[][] base = new float[segments + 1][], top = new float[segments + 1][], innerTop = new float[segments + 1][];
         for (int i = 0; i <= segments; i++) {
             float f = i / (float) segments;
             float[] spar = w.leadingEdge(0.04f + 0.96f * f);
             float[] root = Vec.addScaled(spar, w.planeNormal, 0.012f);
-            float fan = (float) Math.pow(Math.sin(Math.PI * f), 1.15);
-            float gust = (float) Math.sin(5.2f * f - 1.9f * t + side);
-            float height = (0.025f + 0.20f * fan) * (1f + 0.16f * gust);
+            float fan = (float) Math.pow(Math.sin(Math.PI * f), 1.12);
+            float gust = (float) Math.sin(5.4f * f - 2.1f * t + side);
+            float height = (0.030f + 0.23f * fan) * (1f + 0.18f * gust);
             base[i] = Vec.mirror(root, side);
-            top[i] = Vec.mirror(Vec.of(root[0] + height * (0.34f + 0.42f * f + 0.10f * gust),
-                root[1] - height * 0.88f, root[2] + height * 0.14f), side);
+            top[i] = Vec.mirror(Vec.of(root[0] + height * (0.36f + 0.44f * f + 0.12f * gust),
+                root[1] - height * 0.94f, root[2] + height * 0.15f), side);
+            float ih = height * 0.54f;
+            innerTop[i] = Vec.mirror(Vec.of(root[0] + ih * (0.30f + 0.36f * f),
+                root[1] - ih * 0.92f, root[2] + 0.022f + ih * 0.10f), side);
         }
-        fx.ribbon(base, top, FLAME, side > 0 ? 3 : 7, color, 0.88f);
-        // Crisp smoldering ember rim along the scalloped hem so the obsidian silhouette glows cleanly from behind.
+        fx.ribbon(base, top, FLAME, side > 0 ? 3 : 7, deep, 0.72f);
+        fx.ribbon(base, top, FLAME, side > 0 ? 5 : 9, color, 0.92f);
+        fx.ribbon(base, innerTop, FLAME, side > 0 ? 11 : 17, hot, 0.85f);
+        // Razor-crisp glowing molten rim along the scalloped hem and trailing tips.
         float[][] edge = trailing(w, side, 0.009f);
-        fx.polyline(edge, 0.020f, n, LINE, 0, color, 0.30f);
-        fx.polyline(edge, 0.006f, n, LINE, 0, hot, 0.38f);
-        for (int i = 0; i < 10; i++) {
+        fx.polyline(edge, 0.024f, n, LINE, 0, color, 0.38f);
+        fx.polyline(edge, 0.007f, n, LINE, 0, hot, 0.58f);
+        float sweep = fract(t * 0.30f + (side > 0 ? 0f : 0.48f));
+        fx.sprite(Vec.mirror(Vec.addScaled(w.leadingEdge(0.08f + 0.88f * sweep), w.planeNormal, 0.025f), side),
+            0.042f, 1.25f, GLOW, 2, hot, 0.58f * (float) Math.sin(Math.PI * sweep));
+        for (int i = 0; i < 14; i++) {
             int seed = i + (side > 0 ? 11 : 37);
-            float life = fract(t * (0.52f + 0.28f * hash(seed, 1, 2)) + hash(seed, 2, 5));
-            float[] root = i < 6 ? w.leadingEdge(0.14f + 0.80f * hash(seed, 3, 7))
-                : w.scallop(i % 3, 0.18f + 0.65f * hash(seed, 3, 11));
-            float drift = life * (0.09f + 0.06f * (float) Math.sin(5f * life + seed));
-            float[] p = Vec.mirror(Vec.of(root[0] + drift, root[1] - 0.04f - life * (0.22f + 0.22f * hash(seed, 4, 2)),
-                root[2] + 0.03f + life * 0.06f), side);
-            fx.sprite(p, 0.0065f + 0.0035f * (1f - life), 1.6f, CINDER, seed, i % 3 == 0 ? hot : color,
-                smooth01(life / 0.12f) * (1f - smooth01((life - 0.48f) / 0.52f)));
+            float life = fract(t * (0.50f + 0.30f * hash(seed, 1, 2)) + hash(seed, 2, 5));
+            float[] root = i < 8 ? w.leadingEdge(0.12f + 0.84f * hash(seed, 3, 7))
+                : w.scallop(i % 3, 0.15f + 0.70f * hash(seed, 3, 11));
+            float drift = life * (0.09f + 0.07f * (float) Math.sin(5.2f * life + seed));
+            float[] p = Vec.mirror(Vec.of(root[0] + drift, root[1] - 0.04f - life * (0.26f + 0.24f * hash(seed, 4, 2)),
+                root[2] + 0.03f + life * 0.07f), side);
+            float fade = smooth01(life / 0.10f) * (1f - smooth01((life - 0.45f) / 0.55f));
+            fx.sprite(p, 0.0075f + 0.0040f * (1f - life), 1.6f, i % 4 == 0 ? EMBER : CINDER, seed,
+                i % 3 == 0 ? hot : color, fade);
+            if (i % 4 == 0) fx.sprite(p, 0.020f, 1f, GLOW, seed, color, fade * 0.35f);
         }
     }
     private static void galaxy(FxWriter fx, WingSkeleton w, int side, float t, int color) {

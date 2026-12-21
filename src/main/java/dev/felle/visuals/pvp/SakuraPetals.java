@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.pipeline.CompareOp;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import dev.felle.visuals.render.OitPipelines;
 import dev.felle.visuals.FellesVisualsClient;
 import dev.felle.visuals.SkySettings;
 import dev.felle.visuals.weather.WeatherController;
@@ -18,6 +19,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.client.renderer.oit.OitPipelineSet;
 import net.minecraft.client.renderer.rendertype.RenderSetup;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.core.BlockPos;
@@ -31,6 +33,7 @@ import org.joml.Vector3f;
 public final class SakuraPetals {
     public static void registerPipelines() {
         RenderPipelines.registerOptional(PETALS.pipeline());
+        OitPipelines.register(PETALS_OIT);
     }
 
     private static final int CAPACITY = PetalDensity.MAX_PETALS;
@@ -59,7 +62,15 @@ public final class SakuraPetals {
      * snapped or whirled. Integrating keeps the spin continuous; only its speed changes.
      */
     private static double spin, spinRate;
-    private static final RenderType PETALS = RenderType.create("fellesvisuals_sakura_petals", RenderSetup.builder(pipeline()).createRenderSetup());
+    private static final OitPipelineSet PETALS_OIT = OitPipelines.build("fellesvisuals_sakura_petals",
+        RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withVertexShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/sakura_petals"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/sakura_petals"))
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withCull(false), true, false);
+    private static final RenderType PETALS = RenderType.create("fellesvisuals_sakura_petals",
+        RenderSetup.builder(pipeline()).setOitPipelines(PETALS_OIT).createRenderSetup());
 
     private SakuraPetals() {}
 

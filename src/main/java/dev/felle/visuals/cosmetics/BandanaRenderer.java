@@ -106,7 +106,7 @@ public final class BandanaRenderer {
         if (!state.headEquipment.isEmpty()) pose.scale(0.92f, 0.92f, 0.92f);
         try {
             if (style.celestial()) {
-                if (SkyCollection.allowed()) CelestialMesh.bandana(pose, collector, light, style, settings.bandanaAura);
+                CelestialMesh.bandana(pose, collector, light, style, settings.bandanaAura);
                 return;
             }
             collector.submitCustomGeometry(pose, CosmeticPipelines.SURFACE, (p, out) -> {

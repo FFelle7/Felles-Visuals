@@ -12,7 +12,7 @@ public final class SkyCollection {
     public static boolean allowed() { return owner.getAsBoolean(); }
     public static boolean privateStyle(String name) {
         CosmeticStyle style=CosmeticStyle.of(name);
-        return style.celestial() || style.id >= 52 && style.id <= 56;
+        return style.id >= 52 && style.id <= 56;
     }
     public static boolean piece(String name) { return CosmeticStyle.of(name).celestial(); }
     enum Cut { Lotus, Spires, Arch, Halo }
@@ -23,7 +23,7 @@ public final class SkyCollection {
         "Ringed World · Frost", "Inferno · Firestorm with eye", "Inferno · Firestorm", "Cosmic Vortex · Prismatic",
         "Eclipse · Solar", null, "Cosmic Vortex · Violet", "Cosmic Vortex · Amethyst",
         "Cosmic Vortex · Golden rift", "Ringed World · Ember", "Ringed World · Turquoise", "Ringed World · Golden",
-        "Eclipse · Crimson", "Eclipse · Violet", "Singularity · Nebula", "Singularity · Crimson",
+        null, "Eclipse · Violet", "Singularity · Nebula", "Singularity · Crimson",
         "Inferno · Brimstone with eye"
     };
     private static final Design[] DESIGNS = {
@@ -43,7 +43,7 @@ public final class SkyCollection {
         new Design(SkyArt.EMBER, Cut.Spires, Aura.Wildfire, 0xff8b34, 0xb2223b, 0xffd694),
         new Design(SkyArt.TURQUOISE, Cut.Arch, Aura.Lanterns, 0x5ffff4, 0x229baf, 0xc6ffe5),
         new Design(SkyArt.GOLD, Cut.Arch, Aura.Constellation, 0xfadc78, 0x419e9e, 0xfffce3),
-        new Design(SkyArt.CRIMSON, Cut.Spires, Aura.Tempest, 0xff3627, 0x96154b, 0xffa14f),
+        null, // retired slot 47 (duplicate Bloodmoon)
         new Design(SkyArt.VIOLET, Cut.Lotus, Aura.Moons, 0xc690ff, 0x766ccb, 0xf9edff),
         new Design(SkyArt.BLUE_HOLE, Cut.Halo, Aura.Comets, 0x42eeff, 0x8c5afa, 0xbaf6ff),
         new Design(SkyArt.RED_HOLE, Cut.Halo, Aura.Orrery, 0xff5141, 0x712d95, 0xffd690),
@@ -63,7 +63,7 @@ public final class SkyCollection {
     }
 
     public static String match(SkySettings s) {
-        if (!allowed() || !SkyArt.supports(s.style)) return "";
+        if (!SkyArt.supports(s.style)) return "";
         SkyArt sky = SkyArt.forSky(s.style, s.palette(s.style), s.infernoVortex);
         if (sky != null) for (CosmeticStyle style : STYLES) {
             if (style.celestial() && design(style).sky == sky) return style.name();

@@ -55,8 +55,12 @@ final class CelestialMesh {
             hangingTail(w,1,t,.014f,.094f,.310f,.071f,false);
             knot(w.material(style,SurfaceWriter.BAND,design.trim()));
         });
-        if (aura) collector.submitCustomGeometry(pose, CosmeticPipelines.FX, (p,out) ->
-            new FxWriter(p,out).sprite(SPARK,.031f,1.3f,FxWriter.STAR,4,design.trim(),.57f+.38f*(float)Math.sin(t*3)));
+        if (aura) collector.submitCustomGeometry(pose, CosmeticPipelines.FX, (p,out) -> {
+            FxWriter fx = new FxWriter(p, out);
+            float pulse = .60f + .38f * (float) Math.sin(t * 3);
+            fx.sprite(SPARK, .036f, 1.35f, FxWriter.STAR, 4, design.trim(), pulse);
+            fx.sprite(SPARK, .062f, 1f, FxWriter.GLOW, 5, design.light(), pulse * 0.42f);
+        });
     }
     private static final float[] SPARK = {0,-.405f,-.303f};
 }

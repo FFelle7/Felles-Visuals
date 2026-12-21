@@ -98,12 +98,12 @@ public final class MotionBlur {
         new Preset("Clean PvP", "Built for aiming: small corrections stay perfectly sharp, only real flicks get a short, crisp streak. "
                 + "A sharp circle round the crosshair, less up-and-down smear, and blur steps almost fully back while you fight.",
             Engine.DIRECTIONAL, 0.2f, 0.4f, new float[] {0f, 0f, 0.12f, 0.5f, 0.85f}, 0f, 0.08f, 0.35f, 0.9f, 0.2f, 0.1f, 1f, 0.6f),
-        new Preset("Smooth PvP", "Smoothness with zero lag: every turn gets a short, shutter-accurate streak so 60 to 144 Hz feels fluid, "
+        new Preset("Smooth PvP", "Smoothness with zero lag: every turn gets a crisp, noticeable streak so high refresh rates feel silky fluid, "
                 + "while the crosshair area stays clear and fights stay readable.",
-            Engine.DIRECTIONAL, 0.25f, 0.65f, new float[] {0f, 0.12f, 0.4f, 0.75f, 1f}, 0.08f, 0.25f, 0.55f, 0.6f, 0.12f, 0.16f, 1f, 0.85f),
-        new Preset("Natural", "Like a real camera with a 180 degree shutter: blur grows with how fast you turn and move and is gone "
+            Engine.DIRECTIONAL, 0.25f, 1.05f, new float[] {0f, 0.28f, 0.58f, 0.85f, 1f}, 0.14f, 0.36f, 0.7f, 0.45f, 0.1f, 0.14f, 1f, 0.9f),
+        new Preset("Natural", "Like a real camera with a 180 degree shutter: smooth, visible blur that grows with how fast you turn and move and stops "
                 + "the moment you stop. The everyday choice.",
-            Engine.DIRECTIONAL, 0.3f, 0.8f, new float[] {0f, 0.3f, 0.6f, 0.88f, 1f}, 0.25f, 0.45f, 0.75f, 0.35f, 0f, 0.15f, 1f, 1f),
+            Engine.DIRECTIONAL, 0.3f, 1.25f, new float[] {0f, 0.42f, 0.74f, 0.94f, 1f}, 0.32f, 0.58f, 0.85f, 0.25f, 0f, 0.15f, 1f, 1f),
         new Preset("Cinematic", "Film motion for recording and exploring: long streaks on pans plus a light exposure trail, "
                 + "strongest when sprinting and flying.",
             Engine.HYBRID, 0.45f, 1.15f, new float[] {0f, 0.4f, 0.8f, 1f, 1f}, 0.35f, 0.6f, 1f, 0.15f, 0f, 0.15f, 1f, 1f),
@@ -316,13 +316,13 @@ public final class MotionBlur {
             smoothedTurn = smoothedYawRate = smoothedPitchRate = smoothedRadial = 0;
             return;
         }
-        // Fast, frame-rate-independent velocity smoothing (~12 ms time constant) bridges mouse-polling gaps
-        // at 240+ FPS without adding perceptible lag or 60-FPS-feeling temporal trails.
-        float velAlpha = 1f - (float) Math.exp(-dt * 85f);
+        // Fast, frame-rate-independent velocity smoothing (~20 ms time constant) bridges 125 Hz mouse-polling gaps
+        // at 240-1000+ FPS so high-FPS panning never drops out between USB reports.
+        float velAlpha = 1f - (float) Math.exp(-dt * 52f);
         smoothedYawRate += (rawYawRate - smoothedYawRate) * velAlpha;
         smoothedPitchRate += (rawPitchRate - smoothedPitchRate) * velAlpha;
         float turn = (float) Math.hypot(smoothedYawRate, smoothedPitchRate);
-        smoothedTurn += (turn - smoothedTurn) * (1f - (float) Math.exp(-dt * 45f));
+        smoothedTurn += (turn - smoothedTurn) * (1f - (float) Math.exp(-dt * 36f));
         // Deadzone tiny sub-pixel drift so stationary scenes stay 100% razor sharp.
         if (Math.abs(smoothedYawRate) < 1.5f) smoothedYawRate = 0f;
         if (Math.abs(smoothedPitchRate) < 1.5f) smoothedPitchRate = 0f;
@@ -349,9 +349,10 @@ public final class MotionBlur {
         smoothedRadial += (targetRadial - smoothedRadial) * (1f - (float) Math.exp(-dt * 25f));
         look.motionRadial = smoothedRadial < 0.0002f || r <= 0.001f || c.engine == Engine.TEMPORAL ? 0f : smoothedRadial;
         // Depth-aware camera reprojection shutter scale (frame-rate independent: shutterSeconds / dt).
-        if (c.engine != Engine.TEMPORAL && r > 0.001f && dt > 0.0002f) {
+        // Allow higher scale factors so 500-2000 FPS keeps the full camera shutter instead of clamping away half the blur.
+        if (c.engine != Engine.TEMPORAL && r > 0.001f && dt > 0.0001f) {
             float shutterSec = 0.022f * c.streak * r;
-            look.depthShutterScale = Math.clamp(shutterSec / dt, 0f, 12f);
+            look.depthShutterScale = Math.clamp(shutterSec / dt, 0f, 64f);
         }
     }
 

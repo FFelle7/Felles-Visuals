@@ -27,9 +27,12 @@ final class PuddleRenderer {
     static void registerPipelines() {
         RenderPipelines.registerOptional(PIPELINE);
         RenderPipelines.registerOptional(ENTITY_PIPELINE);
+        dev.felle.visuals.render.OitPipelines.register(OIT);
+        dev.felle.visuals.render.OitPipelines.register(ENTITY_OIT);
     }
 
     private static final RenderPipeline PIPELINE = pipeline(false), ENTITY_PIPELINE = pipeline(true);
+    private static final net.minecraft.client.renderer.oit.OitPipelineSet OIT = oit(false), ENTITY_OIT = oit(true);
     private static final RenderType MATERIAL = material(false);
     private static final RenderType ENTITY_MATERIAL = material(true);
     private final WorldMesh mesh, entityMesh;
@@ -55,8 +58,24 @@ final class PuddleRenderer {
         return builder.withBindGroupLayout(group.build()).build();
     }
 
+    private static net.minecraft.client.renderer.oit.OitPipelineSet oit(boolean entities) {
+        Identifier shader = Identifier.fromNamespaceAndPath("fellesvisuals", "core/weather_puddle");
+        var builder = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+                .withVertexShader(shader).withFragmentShader(shader)
+                .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+                .withPrimitiveTopology(PrimitiveTopology.QUADS)
+                .withCull(false);
+        var group = BindGroupLayout.builder().withUniform("SkyEnvironment", UniformType.COMBINED_IMAGE_SAMPLER);
+        if (entities) { builder.withShaderDefine("ENTITY_REFLECTION"); group.withUniform("EntityEnvironment", UniformType.COMBINED_IMAGE_SAMPLER); }
+        builder.withBindGroupLayout(group.build());
+        return dev.felle.visuals.render.OitPipelines.build(entities ? "fellesvisuals_entity_puddle" : "fellesvisuals_weather_puddle",
+                builder, true, false);
+    }
+
     private static RenderType material(boolean entities) {
-        var setup = RenderSetup.builder(entities ? ENTITY_PIPELINE : PIPELINE).setLayeringTransform(LayeringTransform.VIEW_OFFSET_Z_LAYERING);
+        var setup = RenderSetup.builder(entities ? ENTITY_PIPELINE : PIPELINE)
+                .setLayeringTransform(LayeringTransform.VIEW_OFFSET_Z_LAYERING)
+                .setOitPipelines(entities ? ENTITY_OIT : OIT);
         setup.withTexture("SkyEnvironment", PremiumSkyRenderer.ARENA_SKY_TEXTURE,
                 () -> RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE,
                         FilterMode.LINEAR, FilterMode.LINEAR, false));

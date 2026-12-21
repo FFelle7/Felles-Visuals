@@ -928,31 +928,35 @@ Mat membrane(int style, vec2 p, float interior, vec3 tint, float t, float ndv) {
         return m;
     }
     if (style == S_FIRE) {
-        // Forged volcanic obsidian plates split by living molten magma fractures flowing outward from the shoulder.
-        vec2 hub = p - vec2(0.12, 0.0);
+        // Forged volcanic obsidian plates split by living molten magma rivers radiating from a white-hot shoulder hearth.
+        vec2 hub = p - vec2(0.11, -0.02);
         float away = length(hub);
-        vec2 warp = (vec2(fbm(p * 3.0 + vec2(t * 0.06, -t * 0.09)), fbm(p * 3.0 + vec2(4.7, -t * 0.07))) - 0.5) * 1.1;
-        vec3 plate = voronoi(p * 5.2 + warp);
-        float resolvable = 1.0 - smoothstep(0.12, 0.35, length(fwidth(p * 5.2)));
-        float fissure = (stroke(plate.x, 0.026) + exp(-plate.x * 16.0) * 0.45) * resolvable;
-        float rivers = stroke(crackDistance(p * 3.0 + vec2(0.0, t * 0.05), t * 0.08), 0.0085) * resolvable;
-        float hearth = exp(-away * 2.15);
-        float heatWave = 0.78 + 0.22 * sin(t * 2.2 - away * 7.0 + plate.y * 6.0);
-        float magma = clamp(fissure * (0.55 + 0.65 * hearth) + rivers * 0.95, 0.0, 1.4) * heatWave;
-        float rim = 1.0 - smoothstep(0.0, 0.18, interior);
-        float stone = fbm(p * 10.0 + 2.1);
-        vec3 deep = hue * hue * 0.58;
-        vec3 hot = mix(1.0 - pow(1.0 - hue, vec3(2.8)), vec3(1.0), 0.52);
-        vec3 obsidian = mix(vec3(0.016, 0.012, 0.015), vec3(0.052, 0.032, 0.034), stone);
+        vec2 warp = (vec2(fbm(p * 3.1 + vec2(t * 0.08, -t * 0.11)), fbm(p * 3.1 + vec2(4.7, -t * 0.09))) - 0.5) * 1.15;
+        vec3 plate = voronoi(p * 5.6 + warp);
+        float resolvable = 1.0 - smoothstep(0.12, 0.36, length(fwidth(p * 5.6)));
+        float fissure = (stroke(plate.x, 0.030) + exp(-plate.x * 14.0) * 0.55) * resolvable;
+        float fineCrack = stroke(crackDistance(p * 5.8 + vec2(2.3, t * 0.07), t * 0.12), 0.0075) * resolvable * 0.65;
+        float rivers = stroke(crackDistance(p * 3.0 + vec2(0.0, t * 0.06), t * 0.09), 0.010) * resolvable;
+        float hearth = exp(-away * 1.95);
+        float pulse = 0.80 + 0.20 * sin(t * 2.5 - away * 7.5 + plate.y * 6.2);
+        float magma = clamp(fissure * (0.62 + 0.72 * hearth) + rivers * 1.05 + fineCrack * (0.45 + hearth), 0.0, 1.6) * pulse;
+        float rim = 1.0 - smoothstep(0.0, 0.20, interior);
+        float slagRim = 1.0 - smoothstep(0.0, 0.07, interior);
+        float stone = fbm(p * 11.0 + 2.1);
+        float grain = fbm(p * 24.0 + 5.7);
+        vec3 deep = hue * hue * 0.62;
+        vec3 ember = mix(hue, vec3(1.0, 0.45, 0.08), 0.35);
+        vec3 hot = mix(1.0 - pow(1.0 - hue, vec3(3.0)), vec3(1.0, 0.96, 0.80), 0.62);
+        vec3 obsidian = mix(vec3(0.011, 0.008, 0.012), vec3(0.048, 0.026, 0.028), stone * 0.75 + grain * 0.25);
         Mat m = mat(obsidian);
-        m.env = deep * 0.14 + vec3(0.02);
-        m.spec = mix(vec3(0.28), hue, 0.25);
-        m.gloss = 40.0;
-        m.height = stone * 0.45 - magma * 0.40;
-        m.bumpAmount = 0.005;
-        m.glow = deep * (hearth * 0.62 + rim * 0.34)
-               + hue * (magma * 0.92 + rim * 0.36)
-               + hot * pow(clamp(magma, 0.0, 1.0), 2.1) * 0.95;
+        m.env = deep * 0.20 + vec3(0.022);
+        m.spec = mix(vec3(0.36), ember, 0.32);
+        m.gloss = 54.0;
+        m.height = stone * 0.50 + grain * 0.14 - magma * 0.48;
+        m.bumpAmount = 0.006;
+        m.glow = deep * (hearth * 0.74 + rim * 0.42)
+               + ember * (magma * 0.96 + rim * 0.40 + slagRim * 0.35)
+               + hot * (pow(clamp(magma, 0.0, 1.0), 1.9) * 1.15 + slagRim * hearth * 0.35);
         return m;
     }
     if (style == S_GALAXY) {
@@ -1131,15 +1135,17 @@ Mat bone(int style, vec2 uv, vec3 tint, float t, float ndv) {
         m.gloss = 92.0;
         m.glow = iri * (lip * 0.78 + inlay * 0.42 + seam * 0.36);
     } else if (style == S_FIRE) {
-        // Forged volcanic-obsidian ribs split by smoldering molten fissures and hot glowing tips.
-        float cracks = stroke(crackDistance(vec2(uv.x * 12.0 - t * 0.12, uv.y * 1.2) + 3.0, 0.0), 0.016);
-        float tip = smoothstep(0.86, 0.98, uv.x);
-        vec3 hot = mix(1.0 - pow(1.0 - hue, vec3(2.8)), vec3(1.0), 0.48);
-        m = mat(vec3(0.022, 0.016, 0.018));
-        m.env = hue * 0.08 + vec3(0.03);
-        m.spec = mix(vec3(0.42), hue, 0.35);
-        m.gloss = 48.0;
-        m.glow = hue * (lip * 0.58 + inlay * 0.28 + cracks * 1.25 + tip * 0.85) + hot * (cracks * seam * 0.75 + tip * 0.35);
+        // Forged volcanic-obsidian ribs split by smoldering molten fissures, glowing ridge seam and incandescent tips.
+        float cracks = stroke(crackDistance(vec2(uv.x * 13.0 - t * 0.15, uv.y * 1.25) + 3.0, 0.0), 0.019);
+        float tip = smoothstep(0.80, 0.98, uv.x);
+        float slagPulse = 0.84 + 0.16 * sin(t * 2.6 - uv.x * 6.0);
+        vec3 hot = mix(1.0 - pow(1.0 - hue, vec3(3.0)), vec3(1.0, 0.96, 0.80), 0.60);
+        m = mat(vec3(0.016, 0.012, 0.015));
+        m.env = hue * 0.12 + vec3(0.03);
+        m.spec = mix(vec3(0.48), hue, 0.38);
+        m.gloss = 58.0;
+        m.glow = (hue * (lip * 0.68 + inlay * 0.36 + cracks * 1.38 + tip * 1.02)
+               + hot * (cracks * seam * 0.95 + tip * tip * 0.58 + lip * 0.20)) * slagPulse;
     } else if (style == S_AURORA) {
         // Dark arctic glass with the lights running along its edges, green turning to violet and back.
         vec3 flow = mix(vec3(0.16, 1.0, 0.52), vec3(0.62, 0.3, 1.0), 0.5 + 0.5 * sin(uv.x * 4.0 - t * 0.5));
@@ -1565,30 +1571,33 @@ Mat cloth(int style, float s, float c, bool tail, vec3 tint, float t) {
         return m;
     }
     if (style == S_FIRE) {
-        // Charred volcanic-obsidian silk with hairline molten piping and branching magma veins cooling outward
-        // from the blazing hearth clasp; dark charred ribbons glowing hot toward their swallowtail tips.
-        vec3 deep = hue * hue * 0.55;
-        vec3 hot = mix(1.0 - pow(1.0 - hue, vec3(2.8)), vec3(1.0), 0.48);
+        // Forged obsidian silk with double molten piping, crackling hearth veins and fiery swallowtail tips.
+        vec3 deep = hue * hue * 0.60;
+        vec3 hot = mix(1.0 - pow(1.0 - hue, vec3(3.0)), vec3(1.0, 0.96, 0.80), 0.58);
         if (tail) {
             float along = clamp(s / 0.235, 0.0, 1.0);
-            float emberTip = smoothstep(0.32, 1.0, along);
-            float crack = stroke(crackDistance(vec2(s * 12.0 - t * 0.25, c * 2.5), 0.0), 0.015) * (0.35 + 0.65 * emberTip);
-            float piping = stroke(abs(c - 0.5) - 0.435, 0.028);
-            vec3 charred = mix(vec3(0.022, 0.015, 0.018), deep * 0.75, emberTip);
+            float emberTip = smoothstep(0.24, 1.0, along);
+            float crack = stroke(crackDistance(vec2(s * 13.0 - t * 0.30, c * 2.6), 0.0), 0.019) * (0.40 + 0.60 * emberTip);
+            float piping = stroke(abs(c - 0.5) - 0.432, 0.032) + 0.55 * stroke(abs(c - 0.5) - 0.33, 0.014);
+            vec3 charred = mix(vec3(0.016, 0.010, 0.014), deep * 0.88, emberTip);
             Mat r = mat(charred);
-            r.env = deep * 0.14; r.spec = mix(vec3(0.28), hue, 0.35); r.gloss = 40.0;
-            r.glow = deep * emberTip * 0.55 + hue * (piping * (0.45 + 0.50 * emberTip) + crack * 0.95) + hot * (emberTip * emberTip * 0.32 + crack * 0.38);
+            r.env = deep * 0.18; r.spec = mix(vec3(0.36), hue, 0.38); r.gloss = 52.0;
+            r.glow = deep * emberTip * 0.68 + hue * (piping * (0.52 + 0.48 * emberTip) + crack * 1.15)
+                   + hot * (emberTip * emberTip * 0.48 + crack * 0.52);
             return r;
         }
         float d = abs(s);
-        float hearth = exp(-d * 5.0);
-        float crack = stroke(crackDistance(vec2(s * 7.2, c * 1.8) + vec2(0.0, t * 0.08), 0.0), 0.014);
-        float border = stroke(c - 0.072, 0.020) + stroke(c - 0.928, 0.020);
-        float weave = fbm(vec2(s * 11.0, c * 3.0));
-        vec3 charred = mix(vec3(0.018, 0.014, 0.018), vec3(0.055, 0.028, 0.028), weave);
+        float hearth = exp(-d * 4.4);
+        float crack = stroke(crackDistance(vec2(s * 7.6, c * 1.9) + vec2(0.0, t * 0.10), 0.0), 0.018);
+        float border = stroke(c - 0.072, 0.024) + stroke(c - 0.928, 0.024);
+        float innerLine = stroke(c - 0.165, 0.011) + stroke(c - 0.835, 0.011);
+        float diamondClasp = stroke(abs(s) * 4.6 + abs(c - 0.5) * 1.15 - 0.42, 0.026);
+        float weave = fbm(vec2(s * 12.0, c * 3.2));
+        vec3 charred = mix(vec3(0.012, 0.009, 0.013), vec3(0.052, 0.024, 0.026), weave);
         Mat m = mat(charred);
-        m.env = deep * 0.12; m.spec = mix(vec3(0.25), hue, 0.3); m.gloss = 38.0;
-        m.glow = deep * hearth * 0.45 + hue * (border * 0.78 + crack * (0.55 + 0.75 * hearth)) + hot * crack * hearth * 0.65;
+        m.env = deep * 0.18; m.spec = mix(vec3(0.34), hue, 0.34); m.gloss = 52.0;
+        m.glow = deep * hearth * 0.58 + hue * (border * 0.92 + innerLine * 0.48 + crack * (0.68 + 0.80 * hearth) + diamondClasp * 0.72)
+               + hot * (crack * hearth * 0.88 + diamondClasp * 0.42);
         return m;
     }
     if (style == S_GALAXY) {
@@ -2099,33 +2108,34 @@ Mat fireCape(vec2 uv, vec3 tint, float t) {
     gas = mix(gas, hot, smoothstep(0.66, 1.0, core) * (0.42 + 0.58 * threads));
     gas *= 0.72 + 0.28 * smoothstep(0.08, 0.76, 0.61 * threads + 0.39 * fringe);
 
-    // Clean cracked-magma ember hearth along the lower hem with rich crimson-orange contrast (never blown-out white).
-    float bed = 1.0 - smoothstep(0.02, 0.18, h + 0.03 * sin(uv.x * 14.0));
-    vec3 magmaCell = voronoi(vec2(uv.x * 7.5, h * 11.0) + 1.8);
-    float cracks = (stroke(magmaCell.x, 0.032) + exp(-magmaCell.x * 16.0) * 0.42) * bed;
+    // Clean cracked-magma ember hearth along the lower hem with rich incandescent contrast.
+    float bed = 1.0 - smoothstep(0.02, 0.22, h + 0.03 * sin(uv.x * 14.0));
+    vec3 magmaCell = voronoi(vec2(uv.x * 7.8, h * 11.5) + 1.8);
+    float cracks = (stroke(magmaCell.x, 0.036) + exp(-magmaCell.x * 13.0) * 0.55) * bed;
+    float midVeins = stroke(crackDistance(vec2(uv.x * 5.2, h * 7.0 - t * 0.14), t * 0.09), 0.010) * smoothstep(0.08, 0.35, h) * (1.0 - smoothstep(0.55, 0.85, h)) * 0.48;
     // Rising crisp sparks across the obsidian cloth.
-    vec2 ash = vec2(uv.x * 11.0 + 0.45 * sin(9.0 * h - t), h * 8.5 - t * 1.5);
+    vec2 ash = vec2(uv.x * 12.0 + 0.45 * sin(9.0 * h - t), h * 9.0 - t * 1.55);
     vec2 cell = floor(ash), seed = hash22(cell), chip = fract(ash) - mix(vec2(0.26), vec2(0.74), seed);
     chip.x += chip.y * (seed.x - 0.5) * 0.65;
     float radius = length(chip * vec2(1.22, 0.82));
     float footprint = length(fwidth(ash));
     float chipAA = clamp(footprint, 0.012, 0.14);
-    float spark = (1.0 - smoothstep(0.055 - chipAA, 0.072 + chipAA, radius)) * smoothstep(0.56, 0.90, seed.y);
-    spark *= smoothstep(0.10, 0.35, h) * (1.0 - smoothstep(0.78, 0.96, h)) * (1.0 - smoothstep(0.13, 0.36, footprint));
+    float spark = (1.0 - smoothstep(0.055 - chipAA, 0.072 + chipAA, radius)) * smoothstep(0.50, 0.88, seed.y);
+    spark *= smoothstep(0.08, 0.32, h) * (1.0 - smoothstep(0.78, 0.96, h)) * (1.0 - smoothstep(0.13, 0.36, footprint));
 
-    // Subtle forged yoke & collar clasp at the top of the obsidian tapestry.
+    // Crisp forged yoke, double stitch & glowing ember clasp at the top of the obsidian tapestry.
     float side = min(uv.x, 1.0 - uv.x);
     float yoke = uv.y - (0.085 + 0.11 * side);
-    float stitch = stroke(yoke, 0.0028);
+    float stitch = stroke(yoke, 0.0036) + 0.45 * stroke(yoke - 0.022, 0.0018);
     float clasp = abs(uv.x - 0.5) + 1.35 * abs(yoke + 0.002);
-    float rivet = stroke(clasp - 0.028, 0.0035) + 0.75 * (1.0 - smoothstep(0.006, 0.014, clasp));
+    float rivet = stroke(clasp - 0.032, 0.0042) + 0.95 * (1.0 - smoothstep(0.006, 0.015, clasp));
     float belowYoke = smoothstep(-0.01, 0.04, yoke);
-    Mat m = mat(mix(vec3(0.028, 0.020, 0.024), vec3(0.014, 0.010, 0.014), belowYoke));
-    float smoke = (0.28 + 0.72 * ripple) * exp(-5.2 * abs(heat));
-    float flameVis = flame * (1.0 - bed * 0.42 * (1.0 - cracks));
-    m.glow = (gas * flameVis + deep * bed * 0.55 + fuel * cracks * 0.95 + hot * cracks * cracks * 0.45 + deep * smoke * 0.42 + gold * spark * 1.2) * belowYoke
-           + fuel * (0.28 * stitch) + hot * (0.65 * rivet);
-    m.env = vec3(0.012); m.spec = vec3(0.06); m.gloss = 28.0;
+    Mat m = mat(mix(vec3(0.020, 0.014, 0.018), vec3(0.010, 0.007, 0.011), belowYoke));
+    float smoke = (0.28 + 0.72 * ripple) * exp(-4.8 * abs(heat));
+    float flameVis = flame * (1.0 - bed * 0.38 * (1.0 - cracks));
+    m.glow = (gas * flameVis * 1.12 + deep * bed * 0.68 + fuel * (cracks * 1.12 + midVeins * 0.85) + hot * (cracks * cracks * 0.68 + midVeins * 0.35) + deep * smoke * 0.46 + gold * spark * 1.45) * belowYoke
+           + fuel * (0.42 * stitch) + hot * (0.85 * rivet);
+    m.env = vec3(0.016); m.spec = vec3(0.10); m.gloss = 38.0;
     return m;
 }
 

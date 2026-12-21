@@ -41,6 +41,7 @@ import net.minecraft.world.phys.Vec3;
 public final class DimensionAmbience {
     public static void registerPipelines() {
         RenderPipelines.registerOptional(RIBBON_PIPELINE);
+        dev.felle.visuals.render.OitPipelines.register(RIBBON_OIT);
     }
 
     private static final RenderPipeline RIBBON_PIPELINE = RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
@@ -54,7 +55,16 @@ public final class DimensionAmbience {
         .withColorTargetState(new ColorTargetState(BlendFunction.ADDITIVE))
         .withCull(false)
         .build();
-    private static final RenderType RIBBONS = RenderType.create("fellesvisuals_end_ribbons", RenderSetup.builder(RIBBON_PIPELINE).createRenderSetup());
+    private static final net.minecraft.client.renderer.oit.OitPipelineSet RIBBON_OIT = dev.felle.visuals.render.OitPipelines.build("fellesvisuals_end_ribbons",
+        RenderPipeline.builder(RenderPipelines.MATRICES_FOG_SNIPPET)
+            .withVertexShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/light_pool"))
+            .withFragmentShader(Identifier.fromNamespaceAndPath("fellesvisuals", "core/light_pool"))
+            .withShaderDefine("RIBBON")
+            .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+            .withPrimitiveTopology(PrimitiveTopology.QUADS)
+            .withCull(false), true, true);
+    private static final RenderType RIBBONS = RenderType.create("fellesvisuals_end_ribbons",
+        RenderSetup.builder(RIBBON_PIPELINE).setOitPipelines(RIBBON_OIT).createRenderSetup());
     private static final WorldMesh RIBBON_MESH = new WorldMesh(4 * 64, false); // 4 ribbons x 64 segments
     private static final int[] RIBBON_COLORS = {0x9A5CFF, 0x45E6D6, 0xFF6FD2, 0x6F8CFF};
     private static final int[] AURORA_COLORS = {0x3DFF9E, 0x2FE3C2, 0x8A6CFF, 0x52FF7A};
