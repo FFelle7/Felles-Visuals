@@ -356,3 +356,7 @@ tasks.register('discordJar', Exec) {
 }
 
 tasks.named('assemble') { dependsOn 'discordJar' }
+
+tasks.named('jar') {
+    from(files('LICENSE', 'NOTICE')) { into 'licenses/Felles-Visuals' }
+}

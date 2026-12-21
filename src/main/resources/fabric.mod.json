@@ -3,6 +3,7 @@
   "id": "fellesvisuals",
   "version": "${version}",
   "name": "FellesVisuals",
+  "license": "GPL-3.0-only",
   "description": "Procedural skies, cosmetics, weather and stretched resolution.",
   "authors": ["Felle"],
   "icon": "assets/fellesvisuals/icon.png",
