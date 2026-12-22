@@ -70,7 +70,7 @@ void main() {
         float wobble = (noise(vec2(p.y * 3.0 - t * 4.0, t * 0.7)) - 0.5) * 0.45 * y;
         float width = mix(0.75, 0.08, y * y);
         float d = abs(p.x - wobble) / width;
-        float body = (1.0 - smoothstep(0.55, 1.0, d)) * smoothstep(1.0, 0.65, y) * smoothstep(-1.0, -0.55, p.y);
+        float body = (1.0 - smoothstep(0.55, 1.0, d)) * (1.0 - smoothstep(0.65, 1.0, y)) * smoothstep(-1.0, -0.55, p.y);
         core = body * (1.0 - smoothstep(0.0, 0.5, d)) * (1.0 - y * 0.8);
         glow = body * 0.75;
     } else if (shape == 3) {

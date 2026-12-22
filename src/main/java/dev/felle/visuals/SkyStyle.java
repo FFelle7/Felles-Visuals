@@ -20,7 +20,7 @@ public enum SkyStyle {
     SINGULARITY("Singularity", "A black hole: a photon ring and a glowing accretion disc bending the stars around it"),
     AZURE("Azure", "A deep blue summer day with wind-swept white cirrus over a pale cyan horizon"),
     AFTERGLOW("Afterglow", "Rose-pink days and peach-lit clouds fading into a violet, starry night"),
-    OVERCAST("Overcast", "A continuous ceiling of dark slate clouds fading into a grey horizon"),
+    OVERCAST("Overcast", "A continuous ceiling of dark slate clouds fading into a gray horizon"),
     DAYBREAK("Daybreak", "A teal dawn with long green-gold cloud ribbons along the horizon"),
     TWILIGHT("Twilight", "Indigo dusk fading to pink at the horizon, with pink-lit wisps"),
     POLAR_NIGHT("Polar Night", "A deep blue night with blue aurora ribbons and moonlit clouds"),

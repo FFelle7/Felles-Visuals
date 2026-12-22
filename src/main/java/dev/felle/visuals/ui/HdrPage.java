@@ -18,7 +18,7 @@ final class HdrPage {
             () -> s.enabled ? "World highlight tuning on" : "HDR tuning off", List.of(
                 new Section("Display tuning",
                     new Row("Exposure", "Overall world brightness. Lower this if bright areas overwhelm the image.", new SliderControl(.4, 1.4, .01, () -> s.exposure, v -> { s.exposure = (float)v; HdrSettings.save(); }, v -> String.format(Locale.ROOT,"%.2fx",v))),
-                    new Row("Highlight control", "Gently compress bright colours to reduce harsh whites.", new SliderControl(0, 1, .01, () -> s.highlights, v -> { s.highlights = (float)v; HdrSettings.save(); }, v -> Math.round(v*100)+"%")),
+                    new Row("Highlight control", "Gently compress bright colors to reduce harsh whites.", new SliderControl(0, 1, .01, () -> s.highlights, v -> { s.highlights = (float)v; HdrSettings.save(); }, v -> Math.round(v*100)+"%")),
                     new Row("Bloom reduction", "Reduce the mod's bloom independently of scene brightness.", new SliderControl(0, 1, .01, () -> s.bloomReduction, v -> { s.bloomReduction = (float)v; HdrSettings.save(); }, v -> Math.round(v*100)+"%")))));
     }
 }

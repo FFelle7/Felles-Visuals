@@ -1496,7 +1496,7 @@ Mat cloth(int style, float s, float c, bool tail, vec3 tint, float t) {
             return m;
         }
         float cells = s / 0.021, bar = floor(cells);
-        float gap = smoothstep(0.1, 0.22, fract(cells)) * smoothstep(0.9, 0.78, fract(cells));
+        float gap = smoothstep(0.1, 0.22, fract(cells)) * (1.0 - smoothstep(0.78, 0.9, fract(cells)));
         float level = 0.2 + 0.75 * (0.5 + 0.5 * sin(bar * 0.9 + t * 3.0)) * (0.5 + 0.5 * sin(bar * 0.37 - t * 1.7));
         float h = (0.82 - c) / 0.64;
         float led = smoothstep(0.12, 0.3, fract(h * 6.0));
@@ -2071,7 +2071,7 @@ Mat fireCape(vec2 uv, vec3 tint, float t) {
     if (borderD < 0.68) {
         float outerLine = stroke(borderD - 0.14, 0.055);
         float innerLine = stroke(borderD - 0.54, 0.045);
-        float corner = smoothstep(2.4, 1.1, max(sidePx, endPx));
+        float corner = (1.0 - smoothstep(1.1, 2.4, max(sidePx, endPx)));
         Mat edge = mat(vec3(0.018, 0.013, 0.016));
         edge.spec = vec3(0.04);
         edge.glow = fuel * (outerLine * 0.85 + innerLine * 0.45) + hot * outerLine * corner * 0.55;
@@ -2207,7 +2207,7 @@ Mat divineGoldCape(vec2 uv, float t, float ndv) {
     if (borderD < 0.72) {
         float outerLine = stroke(borderD - 0.14, 0.055);
         float innerLine = stroke(borderD - 0.56, 0.042);
-        float corner = smoothstep(1.8, 0.9, max(sidePx, endPx));
+        float corner = (1.0 - smoothstep(0.9, 1.8, max(sidePx, endPx)));
         Mat edge = mat(vec3(0.026, 0.018, 0.009));
         edge.mirror = gold24 * (outerLine * 0.55 + innerLine * 0.35);
         edge.spec = gold24 * 0.25;
@@ -2304,7 +2304,7 @@ Mat prismaticCape(vec2 uv, float t, float ndv) {
     vec2 fan = sq - vec2(0.50, 0.58);
     float fanDown = smoothstep(0.02, 0.22, fan.y) * (1.0 - smoothstep(0.68, 0.94, fan.y));
     float spread = fan.x / max(fan.y * 0.64 + 0.10, 0.08);
-    float inFan = smoothstep(1.12, 0.68, abs(spread)) * fanDown * (1.0 - prismMask);
+    float inFan = (1.0 - smoothstep(0.68, 1.12, abs(spread))) * fanDown * (1.0 - prismMask);
     float rayBands = 0.52 + 0.48 * pow(0.5 + 0.5 * cos(spread * 10.5), 2.0);
     vec3 spectrum = holo(spread * 0.46 + 0.52 + t * 0.035);
     float stars = starField(sq * 22.0, 0.12, t) * 1.1;
@@ -2458,7 +2458,7 @@ Mat darknessCape(vec2 uv, float t) {
     vec2 tilted = mat2(0.94, 0.34, -0.34, 0.94) * hole;
     float thinWidth = mix(0.010, 0.036, outsideHole);
     float diskD = abs(tilted.y) / max(0.009, thinWidth * (1.0 - smoothstep(0.14, 0.44, abs(tilted.x))));
-    float disk = exp(-diskD * diskD * 3.0) * smoothstep(0.46, 0.15, abs(tilted.x)) * (0.28 + 0.72 * outsideHole);
+    float disk = exp(-diskD * diskD * 3.0) * (1.0 - smoothstep(0.15, 0.46, abs(tilted.x))) * (0.28 + 0.72 * outsideHole);
     float diskFlow = 0.68 + 0.32 * fbm(vec2(tilted.x * 12.0 - t * 0.35, tilted.y * 18.0));
     float falling = starField(vec2(log(r) * 6.5 + t * 0.20, angle * 5.0 + log(r) * 2.2), 0.30, t) * smoothstep(radius + 0.04, radius + 0.22, r);
     float smoke = fbm(vec2(uv.x * 4.5, uv.y * 3.0 - t * 0.10));

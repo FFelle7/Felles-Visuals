@@ -19,11 +19,16 @@ layout(location=5) in vec3 sunlight;
 void main() {
     vec4 texel = u_UseRGSS ? sampleRGSS(u_BlockTex,atlasUV,u_TexelSize) : sampleNearest(u_BlockTex,atlasUV,u_TexelSize);
     vec4 color = texel * lit;
+#if !defined(SHADOW_CASTER) && !defined(OIT_ALPHA_ONLY)
+    float shadowAmount = sunlightOcclusion(shadowPosition, max(fogDistance.x,fogDistance.y), sunlight);
+#endif
 #ifdef ALPHA_CUTOUT
     if (color.a < ALPHA_CUTOUT) discard;
 #endif
 #ifndef SHADOW_CASTER
-    color.rgb -= texel.rgb * sunlight * sunlightOcclusion(shadowPosition, max(fogDistance.x,fogDistance.y), sunlight);
+#ifndef OIT_ALPHA_ONLY
+    color.rgb -= texel.rgb * sunlight * shadowAmount;
+#endif
     fragColor = _linearFog(color, fogDistance, u_FogColor, u_EnvironmentFog, u_RenderFog, visibility);
 #endif
 }

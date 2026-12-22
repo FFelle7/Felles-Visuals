@@ -40,12 +40,10 @@ public final class SelectedCapeAssetsTests {
             check(visible > first.length / 2, "Cape artwork is not an empty placeholder: " + name);
             System.out.println(name + ": " + picture.width() + "x" + picture.height() + ", " + picture.frames().size() + " frames");
         }
-        for (String name : CosmeticCatalog.mojangCapes()) {
-            var cape = ImageIO.read(ASSETS.resolve("capes").resolve(name).toFile());
-            check(cape != null && CapeFormat.classify(cape.getWidth(), cape.getHeight()).kind() == CapeFormat.Kind.STANDARD, "Official cape texture: " + name);
-            check((cape.getRGB(5, 8) >>> 24) != 0, "Official cape is drawn: " + name);
+        // Mojang's artwork stays on Mojang's servers. The game loads each account's own cape from there.
+        try (var shipped = Files.list(ASSETS.resolve("capes"))) {
+            check(shipped.noneMatch(p -> p.getFileName().toString().startsWith("Mojang")), "No Mojang cape is bundled");
         }
-        check(CosmeticCatalog.mojangCapes().stream().distinct().count() == 49, "49 distinct official capes");
         var atlas = ImageIO.read(ASSETS.resolve("textures/cosmetics/selected_sets.png").toFile());
         check(atlas != null && atlas.getWidth() <= 1280 && atlas.getHeight() <= 1024, "Shared artwork atlas stays within its GPU budget");
         check(atlas != null && atlas.getWidth() >= 400 && atlas.getHeight() >= 320

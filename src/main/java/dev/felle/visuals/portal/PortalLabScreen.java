@@ -16,7 +16,7 @@ import net.minecraft.client.gui.screens.Screen;
 
 /**
  * Nether and End portals with depth: a framed portal on the stage that you look into from an angle (drag), the
- * looks and colours of each kind, and what travelling through feels like, played on the stage on demand.
+ * looks and colours of each kind, and what traveling through feels like, played on the stage on demand.
  */
 public final class PortalLabScreen extends LabShell<PortalLabScreen.State> {
     private static final int ACCENT = 0xB45CFF;
@@ -34,7 +34,7 @@ public final class PortalLabScreen extends LabShell<PortalLabScreen.State> {
     private float travel = -1f;
 
     public PortalLabScreen(Screen parent) {
-        super(parent, "Portal Lab", "Portals with depth, and what travelling through them looks like", ACCENT);
+        super(parent, "Portal Lab", "Portals with depth, and what traveling through them looks like", ACCENT);
         setViewTarget(-18f, 6f, 1f);
     }
 
@@ -61,13 +61,13 @@ public final class PortalLabScreen extends LabShell<PortalLabScreen.State> {
         layout.add(new Header("Nether portals"));
         layout.add(new Row("Upgrade", "Draw Nether portals with depth and your look.", new ToggleControl(() -> s.netherEnabled, v -> { s.netherEnabled = v; showEnd = false; })));
         layout.add(new Row("Look", "What swirls inside.", new SegmentedControl<>(looks, l -> l.label, () -> s.netherLook, v -> { s.netherLook = v; showEnd = false; })));
-        layout.add(new Row("Glow colour", "The bright light inside and round the edge.", swatches(BRIGHT, () -> s.netherColor, c -> { s.netherColor = c; showEnd = false; })));
-        layout.add(new Row("Deep colour", "The colour of its depths.", swatches(DEEP, () -> s.netherColor2, c -> { s.netherColor2 = c; showEnd = false; })));
+        layout.add(new Row("Glow color", "The bright light inside and round the edge.", swatches(BRIGHT, () -> s.netherColor, c -> { s.netherColor = c; showEnd = false; })));
+        layout.add(new Row("Deep color", "The color of its depths.", swatches(DEEP, () -> s.netherColor2, c -> { s.netherColor2 = c; showEnd = false; })));
         layout.add(new Header("End portals"));
         layout.add(new Row("Upgrade", "Draw End portals with depth and your look.", new ToggleControl(() -> s.endEnabled, v -> { s.endEnabled = v; showEnd = true; })));
         layout.add(new Row("Look", "What lies beneath the surface.", new SegmentedControl<>(looks, l -> l.label, () -> s.endLook, v -> { s.endLook = v; showEnd = true; })));
-        layout.add(new Row("Glow colour", "Stars, light and the edge.", swatches(BRIGHT, () -> s.endColor, c -> { s.endColor = c; showEnd = true; })));
-        layout.add(new Row("Deep colour", "The colour of its depths.", swatches(DEEP, () -> s.endColor2, c -> { s.endColor2 = c; showEnd = true; })));
+        layout.add(new Row("Glow color", "Stars, light and the edge.", swatches(BRIGHT, () -> s.endColor, c -> { s.endColor = c; showEnd = true; })));
+        layout.add(new Row("Deep color", "The color of its depths.", swatches(DEEP, () -> s.endColor2, c -> { s.endColor2 = c; showEnd = true; })));
         layout.add(new Header("Feel"));
         layout.add(new Row("Swirl speed", "How fast the inside moves.", new SliderControl(0, 4, 0.05, () -> s.speed, v -> s.speed = (float) v, v -> fmt("%.2f×", v))));
         layout.add(new Row("Depth", "How far the inside seems to go back as you look across it.", new SliderControl(0, 2, 0.05, () -> s.depth, v -> s.depth = (float) v, v -> fmt("%.2f×", v))));

@@ -132,7 +132,6 @@ public final class CapeTiles {
 
     static void prepareBundled() {
         for (String name : CosmeticCatalog.bundledCapes()) asset(name);
-        for (String name : CosmeticCatalog.mojangCapes()) asset(name);
     }
 
     private static void request(String name, String file) {

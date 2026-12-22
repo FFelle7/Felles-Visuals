@@ -141,9 +141,9 @@ public final class MotionLabScreen extends LabShell<MotionLabScreen.State> {
             slider(0, 1, 0.05, () -> c.combatClarity, v -> c.combatClarity = v, "%.0f%%", 100)));
 
         layout.add(new Header("Clarity zone"));
-        layout.add(new Row("Sharp centre", "Keep a circle round the crosshair sharp, for aiming.",
+        layout.add(new Row("Sharp center", "Keep a circle round the crosshair sharp, for aiming.",
             slider(0, 0.45, 0.01, () -> c.clarityRadius, v -> c.clarityRadius = v, "%.0f%%", 100)));
-        layout.add(new Row("Soft edge", "How gently the sharp centre fades into the blur.",
+        layout.add(new Row("Soft edge", "How gently the sharp center fades into the blur.",
             slider(0.02, 0.4, 0.01, () -> c.clarityFeather, v -> c.clarityFeather = v, "%.0f%%", 100), () -> c.clarityRadius > 0.005f));
 
         layout.add(new Header("Share"));

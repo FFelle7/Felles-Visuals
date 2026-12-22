@@ -18,7 +18,8 @@ public record UiContext(GuiGraphicsExtractor g, Font font, double mouseX, double
     public UiContext withAccent(int value) { return new UiContext(g, font, mouseX, mouseY, dt, value, fade, interactive); }
 
     public void text(String value, float x, float y, int color) {
-        g.text(font, value, Math.round(x), Math.round(y), c(color), dev.felle.visuals.uilab.GlassUi.settings().fontShadow);
+        if (value == null) return;
+        g.text(font, VisualText.of(value), Math.round(x), Math.round(y), c(color), dev.felle.visuals.uilab.GlassUi.settings().fontShadow);
     }
 
     public void centered(String value, float cx, float y, int color) {

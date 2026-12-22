@@ -42,13 +42,18 @@ vec4 calculateFinalColor(vec4 color) {
 void main() {
     vec4 texel = (UseRgss == 1 ? sampleRGSS(Sampler0, texCoord0, 1.0f / TextureSize) : sampleNearest(Sampler0, texCoord0, 1.0f / TextureSize));
     vec4 color = texel * vertexColor;
+#if !defined(SHADOW_CASTER) && !defined(OIT_ALPHA_ONLY)
+    float shadowAmount = sunlightOcclusion(shadowPosition, sphericalVertexDistance, sunlight);
+#endif
     #ifdef ALPHA_CUTOUT
     if (color.a < ALPHA_CUTOUT) {
         discard;
     }
     #endif
 #ifndef SHADOW_CASTER
-    color.rgb -= texel.rgb * sunlight * sunlightOcclusion(shadowPosition, sphericalVertexDistance, sunlight);
+#ifndef OIT_ALPHA_ONLY
+    color.rgb -= texel.rgb * sunlight * shadowAmount;
+#endif
 #endif
     #ifndef OIT_ALPHA_ONLY
     color = mix(FogColor * vec4(1, 1, 1, color.a), color, chunkVisibility);

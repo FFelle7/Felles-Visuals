@@ -55,7 +55,7 @@ public final class CapeManager {
     private static boolean loading;
 
     public static List<String> includedNames() { return INCLUDED_CAPES; }
-    public static boolean isIncluded(String name) { return INCLUDED_CAPES.contains(name) || CosmeticCatalog.mojangCapes().contains(name); }
+    public static boolean isIncluded(String name) { return INCLUDED_CAPES.contains(name); }
 
     private static void loadPixelation() {
         if (pixelationLoaded) return;
@@ -283,6 +283,12 @@ public final class CapeManager {
     /** Loads the selected cape (or clears it). Safe to call any time on the render thread. */
     public static void reload() {
         var settings = FellesVisualsClient.settings();
+        // Earlier versions bundled Mojang's capes under this prefix. Without a file, wear the account's own cape.
+        if (settings.capeName.startsWith("Mojang - ") && !Files.isRegularFile(folder().resolve(settings.capeName))) {
+            settings.capeName = "";
+            if (settings.capeTheme.isEmpty()) settings.capeEnabled = false;
+            FellesVisualsClient.saveSettings();
+        }
         String name = CosmeticCatalog.wornImage(settings);
         if (name.isEmpty()) { release(); lastError = ""; return; }
         boolean animate = settings.capeAnimate;

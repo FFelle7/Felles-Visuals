@@ -83,14 +83,14 @@ public final class WorldColors {
                 Config c = SettingsFiles.read(path, text -> GSON.fromJson(text, Config.class));
                 if (c != null) { c.normalize(); return c; }
             }
-        } catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not load world colours", e); }
+        } catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not load world colors", e); }
         return new Config();
     }
 
     public static void save() {
         CONFIG.normalize();
         try { Path path = path(); Files.createDirectories(path.getParent()); SettingsFiles.write(path, GSON.toJson(CONFIG)); }
-        catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not save world colours", e); }
+        catch (Exception e) { org.apache.logging.log4j.LogManager.getLogger("FellesVisuals").warn("Could not save world colors", e); }
     }
 
     public static void applyPreset(Preset p) {

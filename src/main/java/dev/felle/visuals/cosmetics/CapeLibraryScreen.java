@@ -112,7 +112,7 @@ public final class CapeLibraryScreen extends Screen {
         drawGrid(ui, mouseX, mouseY);
         drawPanel(ui, mouseX, mouseY);
         String bar = !message.isEmpty() ? message : tab == Tab.TRASH ? "Deleted capes stay here for 30 days · Restore brings them back"
-                : "Click to select · double-click to wear · ★ to favourite · drop images here to add them";
+                : "Click to select · double-click to wear · ★ to favorite · drop images here to add them";
         ui.text(ui.fit(bar, ww - 28), wx + 14, wy + wh - 16, message.isEmpty() ? UiContext.TEXT_FAINT : UiContext.TEXT_DIM);
         super.extractRenderState(g, mouseX, mouseY, a);
     }
@@ -143,7 +143,7 @@ public final class CapeLibraryScreen extends Screen {
         var g = ui.g();
         Glass.rect(g, gx, gy, gw, gh, 12, ui.c(0x22000000));
         if (visible.isEmpty()) {
-            ui.centered(tab == Tab.TRASH ? "The trash is empty" : tab == Tab.FAVORITES ? "No favourites yet: star a cape"
+            ui.centered(tab == Tab.TRASH ? "The trash is empty" : tab == Tab.FAVORITES ? "No favorites yet: star a cape"
                     : search.getValue().isBlank() ? "No capes yet: add an image" : "No capes match your search", gx + gw / 2, gy + gh / 2 - 4, UiContext.TEXT_DIM);
             contentHeight = 0;
             return;

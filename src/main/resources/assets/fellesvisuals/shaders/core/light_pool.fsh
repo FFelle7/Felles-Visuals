@@ -26,7 +26,7 @@ void main() {
     float rays = 0.82 + 0.18 * sin(glowUV.x * 23.0 + sin(glowUV.x * 3.1 + t * 0.4) * 2.0);
     float a = hem * bands * rays * vertexColor.a;
     // The lower hem burns a touch whiter.
-    vec3 color = mix(vertexColor.rgb, vec3(1.0), 0.25 * smoothstep(0.35, 0.0, y));
+    vec3 color = mix(vertexColor.rgb, vec3(1.0), 0.25 * (1.0 - smoothstep(0.0, 0.35, y)));
     vec4 base = vec4(color * a, 1.0) * ColorModulator;
     #ifdef OIT_ALPHA_ONLY
     executeAlphaOnlyPhase(gl_FragCoord.z, min(0.99, a));

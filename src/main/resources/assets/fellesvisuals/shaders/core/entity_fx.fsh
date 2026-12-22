@@ -83,7 +83,7 @@ void main() {
     float reach = progress * 2.4;
     float up = (y - reach) / 0.2, down = (y + reach) / 0.2;
     float fronts = exp(-up * up) + exp(-down * down);
-    float ripples = (0.5 + 0.5 * sin(y * 34.0 - progress * 40.0)) * smoothstep(reach + 0.1, reach - 0.5, abs(y));
+    float ripples = (0.5 + 0.5 * sin(y * 34.0 - progress * 40.0)) * (1.0 - smoothstep(reach - 0.5, reach + 0.1, abs(y)));
     float fade = pow(1.0 - progress, 1.5) * smoothstep(0.0, 0.05, progress);
     float fill = (0.3 + 0.95 * luminance + ripples * 0.35) * fade;
     float flare = fronts * fade * 1.15 + rim * fade * 0.8;

@@ -108,8 +108,6 @@ public final class SkySettings {
     /** Cosmetic slots taken out of the tab and not worn. */
     public boolean viewerHideAllCosmetics, viewerHideAllCapes, viewerHideOwnCape, viewerHideAllWings, viewerHideAllHats, viewerHideAllHeadbands, viewerHideAllAuras;
     public boolean hideWings = false, hideHeadbands = false, hideHats = false, hideAuras = false, hideCapes = false;
-    /** The Mojang capes section of the library, hidden on its own. */
-    public boolean hideMojangCapes = false;
     /** Shows the cosmetics kept back by default ({@code CosmeticCatalog.imperfect*}). */
     public boolean enableImperfection = false;
     /** Back gear: a shield or a sword, each a {@code BackGear} name. See {@link #wearOnBack}. */
@@ -177,7 +175,7 @@ public final class SkySettings {
             case WINGS -> cosmetic.equals(wingsPattern) ? wingsColor & 0xFFFFFF : unpicked;
             case HEADBAND -> cosmetic.equals(bandanaPattern) ? bandanaColor & 0xFFFFFF : unpicked;
             case CAPE -> cosmetic.equals(capeTheme.isEmpty() ? capeThemeChoice : capeTheme) ? capeColor & 0xFFFFFF : unpicked;
-            default -> throw new IllegalArgumentException("Colour is stored separately for " + category);
+            default -> throw new IllegalArgumentException("Color is stored separately for " + category);
         };
     }
 
@@ -234,7 +232,7 @@ public final class SkySettings {
             case WINGS -> { if (cosmetic.equals(wingsPattern)) wingsColor = rgb; }
             case HEADBAND -> { if (cosmetic.equals(bandanaPattern)) bandanaColor = rgb; }
             case CAPE -> { if (cosmetic.equals(capeTheme.isEmpty() ? capeThemeChoice : capeTheme)) capeColor = rgb; }
-            default -> throw new IllegalArgumentException("Colour is stored separately for " + category);
+            default -> throw new IllegalArgumentException("Color is stored separately for " + category);
         }
     }
 
@@ -611,7 +609,6 @@ public final class SkySettings {
             read(json, "viewerHideAllHats", value -> result.viewerHideAllHats = bool(value));
             read(json, "viewerHideAllHeadbands", value -> result.viewerHideAllHeadbands = bool(value));
             read(json, "viewerHideAllAuras", value -> result.viewerHideAllAuras = bool(value));
-            read(json, "hideMojangCapes", value -> result.hideMojangCapes = bool(value));
             read(json, "enableImperfection", value -> result.enableImperfection = bool(value));
             read(json, "bandanaAura", value -> result.bandanaAura = bool(value));
             read(json, "capeEnabled", value -> result.capeEnabled = bool(value));
@@ -675,7 +672,7 @@ public final class SkySettings {
                 }
             });
             read(json, "cosmeticColors", value -> {
-                if (!value.isJsonObject()) throw new IllegalArgumentException("Expected cosmetic colours");
+                if (!value.isJsonObject()) throw new IllegalArgumentException("Expected cosmetic colors");
                 value.getAsJsonObject().entrySet().forEach(entry -> {
                     JsonElement rgb = entry.getValue();
                     if (rgb.isJsonPrimitive() && rgb.getAsJsonPrimitive().isNumber()) {

@@ -220,8 +220,8 @@ vec3 singularityCrest(vec2 c, float tilt, float aa, vec3 pri, vec3 sec, vec3 acc
     float disc = exp(-de * de) * smoothstep(0.11, 0.16, re);
     float discFine = glowLine(re - 0.245, 0.009, aa, 0.42) + 0.72 * glowLine(re - 0.34, 0.005, aa, 0.26);
     float swirlMod = 0.75 + 0.25 * sin(atan(q.y * 3.35, q.x) * 3.0 - time * 1.4);
-    float doppler = dopplerLeft ? mix(0.62, 1.32, smoothstep(0.35, -0.35, q.x)) : 1.0;
-    vec3 ringCol = mix(sec, pri, smoothstep(0.38, 0.19, re)) * doppler * swirlMod;
+    float doppler = dopplerLeft ? mix(0.62, 1.32, (1.0 - smoothstep(-0.35, 0.35, q.x))) : 1.0;
+    vec3 ringCol = mix(sec, pri, (1.0 - smoothstep(0.19, 0.38, re))) * doppler * swirlMod;
     vec3 ringBright = mix(pri, acc, 0.70) * doppler;
     float isFront = smoothstep(-0.012, 0.015, q.y);
     float dp = (r - coreR * 1.03) / 0.012;
@@ -280,7 +280,7 @@ vec3 tapestry(int look, vec2 uv, vec3 jewel, float time) {
         // Symmetric sweeping botanical arches framing top and bottom (no empty floating circle!).
         float topVine = glowLine(acx - 0.04 - 0.27 * sin(smoothstep(-0.58, -0.14, c.y) * 1.57), 0.008, aa, 0.26)
                       * smoothstep(-0.62, -0.48, c.y) * (1.0 - smoothstep(-0.18, -0.08, c.y));
-        float botVine = glowLine(acx - 0.04 - 0.22 * sin(smoothstep(0.56, 0.14, c.y) * 1.57), 0.008, aa, 0.26)
+        float botVine = glowLine(acx - 0.04 - 0.22 * sin((1.0 - smoothstep(0.14, 0.56, c.y)) * 1.57), 0.008, aa, 0.26)
                       * smoothstep(0.10, 0.22, c.y) * (1.0 - smoothstep(0.54, 0.64, c.y));
         float leafT = segTaper(sc, vec2(0.0, -0.56), vec2(0.16, -0.42), 0.008, 0.002, aa, 0.22);
         float leafB = segTaper(sc, vec2(0.0, 0.58), vec2(0.14, 0.36), 0.010, 0.002, aa, 0.24)
@@ -319,7 +319,7 @@ vec3 tapestry(int look, vec2 uv, vec3 jewel, float time) {
         float midPeak = max(0.0, 1.0 - acx / 0.095) * 0.22;
         float sidePeak = max(0.0, 1.0 - abs(acx - 0.19) / 0.075) * 0.16;
         float crownH = -0.32 - max(midPeak, sidePeak);
-        float crownFill = smoothstep(-0.31, -0.33, c.y) * smoothstep(crownH - aa, crownH + aa, c.y) * (1.0 - smoothstep(0.24, 0.26, acx));
+        float crownFill = (1.0 - smoothstep(-0.33, -0.31, c.y)) * smoothstep(crownH - aa, crownH + aa, c.y) * (1.0 - smoothstep(0.24, 0.26, acx));
         float crownCore = crownFill * (0.45 + 0.55 * smoothstep(-0.56, -0.32, c.y));
         float pearl = glowDot(c - vec2(0.0, -0.57), 0.022, 0.048) + glowDot(sc - vec2(0.19, -0.51), 0.014, 0.032);
         // Ornate lower sash & regal diamond spear.
@@ -370,8 +370,8 @@ vec3 tapestry(int look, vec2 uv, vec3 jewel, float time) {
         float dx2 = (c.x + 0.04 * cos(c.y * 5.6 - time * 0.5)) / 0.12;
         float a1 = exp(-dx1 * dx1);
         float a2 = exp(-dx2 * dx2);
-        float curt = (a1 * 0.72 + a2 * 0.48) * smoothstep(0.66, -0.20, c.y) * smoothstep(-0.70, -0.45, c.y);
-        crest += mix(sec, pri, smoothstep(0.45, -0.45, c.y)) * curt * 0.78;
+        float curt = (a1 * 0.72 + a2 * 0.48) * (1.0 - smoothstep(-0.20, 0.66, c.y)) * smoothstep(-0.70, -0.45, c.y);
+        crest += mix(sec, pri, (1.0 - smoothstep(-0.45, 0.45, c.y))) * curt * 0.78;
         // Faceted solid crystalline diamond core + tapered 6-point ice spikes (no bare stick snowflake!).
         float coreDia = 1.0 - smoothstep(0.115 - aa, 0.115 + aa, acx * 1.35 + abs(c.y) * 0.85);
         float coreBevel = glowLine(acx * 1.35 + abs(c.y) * 0.85 - 0.115, 0.008, aa, 0.30);
@@ -388,7 +388,7 @@ vec3 tapestry(int look, vec2 uv, vec3 jewel, float time) {
         // SUNDER & HELLFIRE: Blazing molten-filled horned eye + roaring flame plumes (+ filled brimstone crown).
         bool brim = (look == 20);
         float flame = smoothstep(0.32, 0.86, capeFbm(vec2(acx * 5.2, c.y * 4.2 + time * 0.12) + warp * 1.1));
-        float fx = acx / (0.28 + 0.10 * smoothstep(0.4, -0.4, c.y));
+        float fx = acx / (0.28 + 0.10 * (1.0 - smoothstep(-0.4, 0.4, c.y)));
         float fMask = exp(-fx * fx) * (1.0 - smoothstep(0.45, 0.68, abs(c.y)));
         crest += mix(sec, pri, flame) * flame * fMask * 0.92;
         vec2 ec = c * vec2(1.18, 0.72);
@@ -404,7 +404,7 @@ vec3 tapestry(int look, vec2 uv, vec3 jewel, float time) {
             float mP = max(0.0, 1.0 - acx / 0.095) * 0.26;
             float sP = max(0.0, 1.0 - abs(acx - 0.19) / 0.085) * 0.20;
             float cTop = -0.32 - max(mP, sP);
-            crown = smoothstep(-0.30, -0.33, c.y) * smoothstep(cTop - aa, cTop + aa, c.y) * (1.0 - smoothstep(0.25, 0.27, acx));
+            crown = (1.0 - smoothstep(-0.33, -0.30, c.y)) * smoothstep(cTop - aa, cTop + aa, c.y) * (1.0 - smoothstep(0.25, 0.27, acx));
         } else {
             crown = segTaper(hc, vec2(0.0, -0.54), vec2(0.18, -0.28), 0.014, 0.002, aa, 0.30);
         }
@@ -523,7 +523,7 @@ vec3 tapestry(int look, vec2 uv, vec3 jewel, float time) {
     borderCol = mix(borderCol, acc, 0.32);
     float outerTrim = glowLine(d - 0.022, 0.0085, aa, 0.18);
     float innerTrim = glowLine(d - 0.048, 0.0040, aa, 0.12);
-    float cornerMask = smoothstep(0.11, 0.03, max(acx - 0.34, abs(c.y) - 0.62));
+    float cornerMask = (1.0 - smoothstep(0.03, 0.11, max(acx - 0.34, abs(c.y) - 0.62)));
     float bracket = glowLine(min(acx - 0.38, abs(c.y) - 0.65), 0.0055, aa, 0.14) * cornerMask;
     vec2 cd = vec2(c.x, (c.y + 0.66) * 0.92);
     float clasp = glowLine(abs(cd.x) + abs(cd.y) - 0.046, 0.0065, aa, 0.22) + (1.0 - smoothstep(0.012, 0.026, abs(cd.x) + abs(cd.y))) * 0.90;

@@ -111,15 +111,15 @@ public final class KillLabScreen extends LabShell<KillLabScreen.State> {
             new CycleControl<>(List.of(DeathEffect.values()), e -> e.label, () -> working.effectA, v -> { working.effectA = v; edit(); })));
         layout.add(new Row("Effect 2", "A second effect layered on top.",
             new CycleControl<>(List.of(DeathEffect.values()), e -> e.label, () -> working.effectB, v -> { working.effectB = v; edit(); })));
-        layout.add(new Row("Colour 1", "Main colour of the effects.", swatches(() -> working.colorA, c -> { working.colorA = c; edit(); })));
-        layout.add(new Row("Colour 2", "Accent colour.", swatches(() -> working.colorB, c -> { working.colorB = c; edit(); })));
+        layout.add(new Row("Color 1", "Main color of the effects.", swatches(() -> working.colorA, c -> { working.colorA = c; edit(); })));
+        layout.add(new Row("Color 2", "Accent color.", swatches(() -> working.colorB, c -> { working.colorB = c; edit(); })));
         layout.add(new Row("Amount", "How many particles.", new SliderControl(0.25, 2, 0.05, () -> working.amount,
             v -> { working.amount = (float) v; edit(); }, v -> Math.round(v * 100) + "%")));
         layout.add(new Row("Speed", "How fast the effects play.", new SliderControl(0.5, 2, 0.05, () -> working.speed,
             v -> { working.speed = (float) v; edit(); }, v -> String.format(Locale.ROOT, "%.2f×", v))));
         layout.add(new Row("Sound", "A sound when it plays (only you hear it).",
             new CycleControl<>(List.of(DeathSound.values()), s -> s.label, () -> working.sound, v -> { working.sound = v; edit(); playPreviewSound(); })));
-        layout.add(new Row("Hide vanilla puff", "Remove Minecraft's grey death smoke when this plays.",
+        layout.add(new Row("Hide vanilla puff", "Remove Minecraft's gray death smoke when this plays.",
             new ToggleControl(() -> working.hideVanillaPoof, v -> { working.hideVanillaPoof = v; edit(); })));
         layout.add(new Header("Who gets it"));
         layout.add(new Row("Kill Lab", "Master switch for all death animations.", new ToggleControl(() -> settings.enabled, v -> settings.enabled = v)));

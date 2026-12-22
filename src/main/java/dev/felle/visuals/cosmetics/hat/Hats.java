@@ -154,7 +154,7 @@ public final class Hats {
 
     /** "Loading…", the error, or a summary such as "1 204 triangles · 64×64 texture · Blockbench". */
     public static String status(String id) {
-        if (HatSettings.builtIn(id)) return HatSettings.recolourable(id) ? "Built-in · recolourable" : "Built-in";
+        if (HatSettings.builtIn(id)) return HatSettings.recolourable(id) ? "Built-in · recolorable" : "Built-in";
         Loaded loaded = loaded(id);
         if (loaded == null) return "Missing file";
         if (loaded.error != null) return loaded.error;

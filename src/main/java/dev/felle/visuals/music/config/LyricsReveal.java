@@ -4,7 +4,7 @@ package dev.felle.visuals.music.config;
 public enum LyricsReveal {
     SINGLE("Single", "One word at a time, replaced on the next vocal cue"),
     WORD_BY_WORD("Build", "Each word appears in its place as it is sung, building the row up"),
-    HIGHLIGHT("Highlight", "Read ahead with the current word in colour"),
+    HIGHLIGHT("Highlight", "Read ahead with the current word in color"),
     WHOLE_LINE("Line", "The whole row appears at once");
 
     public final String label, description;

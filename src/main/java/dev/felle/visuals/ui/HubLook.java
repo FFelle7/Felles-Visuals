@@ -13,7 +13,7 @@ import org.apache.logging.log4j.LogManager;
 /** Appearance shared by the hub and the lab windows. Independent of Interface's in-game HUD theme. */
 public final class HubLook {
     public enum AccentMode {
-        MODULE("Module colours"), CUSTOM("Custom colour");
+        MODULE("Module colors"), CUSTOM("Custom color");
         public final String label;
         AccentMode(String label) { this.label = label; }
     }

@@ -245,8 +245,7 @@ public final class CosmeticSync {
             if (!SkyCollection.privateStyle(own.capeTheme) && CosmeticStyle.exists(own.capeTheme) && CosmeticStyle.of(own.capeTheme).hasThemedCape()) {
                 worn.addProperty("capeTheme", own.capeTheme);
                 worn.addProperty("capeColor", own.capeColor);
-            } else if (own.capeTheme.isEmpty() && (CosmeticCatalog.bundledCapes().contains(own.capeName)
-                    || CosmeticCatalog.mojangCapes().contains(own.capeName))) {
+            } else if (own.capeTheme.isEmpty() && CosmeticCatalog.bundledCapes().contains(own.capeName)) {
                 worn.addProperty("capeName", own.capeName);
             }
             if (customCape || worn.has("capeTheme") || worn.has("capeName")) {

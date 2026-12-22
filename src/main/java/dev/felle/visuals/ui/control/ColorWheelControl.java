@@ -78,7 +78,7 @@ public final class ColorWheelControl extends GlassControl {
                 int alpha = Math.round(Math.clamp((1f - r) * c, 0f, 1f) * 255f);
                 image.setPixel(x, y, alpha << 24 | hsv(h, Math.min(1f, r), 1f));
             }
-        Minecraft.getInstance().getTextureManager().register(WHEEL, new DynamicTexture(() -> "Colour wheel", image));
+        Minecraft.getInstance().getTextureManager().register(WHEEL, new DynamicTexture(() -> "Color wheel", image));
     }
 
     @Override protected void draw(UiContext ui) {

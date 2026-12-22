@@ -74,7 +74,7 @@ public final class UiLabScreen extends LabShell<UiLabScreen.State> {
         layout.add(new Header("Elements"));
         layout.add(toggle("Custom interface", "Apply the style to Minecraft's interface.", () -> s.enabled, v -> s.enabled = v, false));
         layout.add(toggle("Hotbar", "A glass hotbar whose selection glides between slots.", () -> s.hotbar, v -> s.hotbar = v, true));
-        layout.add(toggle("Status bars", "Health, hunger, armour, air and experience in this style.", () -> s.statusBars, v -> s.statusBars = v, true));
+        layout.add(toggle("Status bars", "Health, hunger, armor, air and experience in this style.", () -> s.statusBars, v -> s.statusBars = v, true));
         layout.add(toggle("Inventories", "Inventories, chests, furnaces and every other container.", () -> s.inventories, v -> s.inventories = v, true));
         layout.add(toggle("Tooltips", "Item tooltips on glass with an accent edge.", () -> s.tooltips, v -> s.tooltips = v, true));
         layout.add(toggle("Buttons", "Menu buttons as glass that lights up on hover.", () -> s.buttons, v -> s.buttons = v, true));
@@ -82,22 +82,22 @@ public final class UiLabScreen extends LabShell<UiLabScreen.State> {
         layout.add(toggle("Menu backgrounds", "Options, world lists and other menus on the template's glass.", () -> s.menus, v -> s.menus = v, true));
 
         BooleanSupplier glass = () -> s.surface == UiSettings.Surface.GLASS;
-        layout.add(new Header("Colours"));
+        layout.add(new Header("Colors"));
         layout.add(new Row("Made of", "Glass panels, or Minecraft's own textures (your resource pack's included).",
             new SegmentedControl<>(List.of(UiSettings.Surface.values()), v -> v.label, () -> s.surface, v -> s.surface = v)));
-        layout.add(new Row("Texture tint", "The colour Minecraft's textures are multiplied by. White leaves them as they are.",
+        layout.add(new Row("Texture tint", "The color Minecraft's textures are multiplied by. White leaves them as they are.",
             new ColorWheelControl(() -> s.vanillaTint, v -> s.vanillaTint = v), () -> !glass.getAsBoolean()));
-        layout.add(new Row("Glass", "The colour of the glass itself.", new SegmentedControl<>(List.of(UiSettings.Theme.values()), t -> t.label,
+        layout.add(new Row("Glass", "The color of the glass itself.", new SegmentedControl<>(List.of(UiSettings.Theme.values()), t -> t.label,
             () -> s.theme, v -> s.theme = v), glass));
-        layout.add(new Row("Glass colour", "Any colour, for the Custom glass.", new ColorWheelControl(() -> s.customColor, v -> s.customColor = v),
+        layout.add(new Row("Glass color", "Any color, for the Custom glass.", new ColorWheelControl(() -> s.customColor, v -> s.customColor = v),
             () -> glass.getAsBoolean() && s.theme == UiSettings.Theme.CUSTOM));
         int[][] swatches = Arrays.stream(PALETTE).mapToObj(c -> new int[] {c == 0xF2F2FF ? 0x9AA4B5 : 0xFFFFFF, c}).toArray(int[][]::new);
         layout.add(new Row("Accent", "Selections, edges and hovered buttons.", new SwatchControl(swatches, () -> {
             for (int i = 0; i < PALETTE.length; i++) if (PALETTE[i] == s.accent) return i;
             return -1;
         }, i -> s.accent = PALETTE[i])));
-        layout.add(new Row("Accent colour", "Any colour for selections and edges.", new ColorWheelControl(() -> s.accent, v -> s.accent = v)));
-        layout.add(new Row("Rainbow accent", "The accent slowly cycles through the colours.", new ToggleControl(() -> s.rainbowAccent, v -> s.rainbowAccent = v)));
+        layout.add(new Row("Accent color", "Any color for selections and edges.", new ColorWheelControl(() -> s.accent, v -> s.accent = v)));
+        layout.add(new Row("Rainbow accent", "The accent slowly cycles through the colors.", new ToggleControl(() -> s.rainbowAccent, v -> s.rainbowAccent = v)));
 
         layout.add(only(glass, slider("Glass sheen", "How much accent light catches on the glass.", 0, 1, 0.05, () -> s.sheen, v -> s.sheen = (float) v, UiLabScreen::pct)));
         layout.add(new Header("Containers"));
@@ -112,7 +112,7 @@ public final class UiLabScreen extends LabShell<UiLabScreen.State> {
         layout.add(only(glass, slider("Outline", "How clearly panel edges show.", 0, 1, 0.05, () -> s.outlineStrength, v -> s.outlineStrength = (float) v, UiLabScreen::pct)));
         layout.add(only(glass, slider("Shadow", "The soft shadow under panels.", 0, 1, 0.05, () -> s.shadowStrength, v -> s.shadowStrength = (float) v, UiLabScreen::pct)));
         layout.add(new Row("Edge glow", "Panels, tooltips and selections catch the accent along their edges.", new ToggleControl(() -> s.edgeGlow, v -> s.edgeGlow = v), glass));
-        layout.add(new Row("Tooltip accent edge", "Tooltips outlined in the accent colour.", new ToggleControl(() -> s.tooltipAccentEdge, v -> s.tooltipAccentEdge = v), glass));
+        layout.add(new Row("Tooltip accent edge", "Tooltips outlined in the accent color.", new ToggleControl(() -> s.tooltipAccentEdge, v -> s.tooltipAccentEdge = v), glass));
 
         layout.add(new Header("Text"));
         layout.add(new Row("Font", "The typeface for all game text while the interface is on.", new SegmentedControl<>(List.of(UiSettings.UiFont.values()), f -> f.label,
@@ -130,24 +130,24 @@ public final class UiLabScreen extends LabShell<UiLabScreen.State> {
         layout.add(new Row("Hotbar background", "The glass panel behind the slots. Off leaves only the nine boxes.", new ToggleControl(() -> s.hotbarBackground, v -> s.hotbarBackground = v)));
 
         layout.add(new Header("Status bars"));
-        layout.add(new Row("Recolour icons", "Hearts, drumsticks, armour and bubbles in colours of your own. They keep their shading.",
+        layout.add(new Row("Recolor icons", "Hearts, drumsticks, armor and bubbles in colors of your own. They keep their shading.",
             new ToggleControl(() -> s.tintIcons, v -> s.tintIcons = v), () -> s.statusBars));
-        layout.add(new Row("Rainbow icons", "The icons slowly cycle through the colours.", new ToggleControl(() -> s.rainbowIcons, v -> s.rainbowIcons = v),
+        layout.add(new Row("Rainbow icons", "The icons slowly cycle through the colors.", new ToggleControl(() -> s.rainbowIcons, v -> s.rainbowIcons = v),
             () -> s.statusBars && s.tintIcons));
         bar(layout, "Health", () -> s.showHealth, v -> s.showHealth = v, () -> s.healthColor, v -> s.healthColor = v);
         bar(layout, "Hunger", () -> s.showHunger, v -> s.showHunger = v, () -> s.hungerColor, v -> s.hungerColor = v);
-        bar(layout, "Armour", () -> s.showArmor, v -> s.showArmor = v, () -> s.armorColor, v -> s.armorColor = v);
+        bar(layout, "Armor", () -> s.showArmor, v -> s.showArmor = v, () -> s.armorColor, v -> s.armorColor = v);
         bar(layout, "Air", () -> s.showAir, v -> s.showAir = v, () -> s.airColor, v -> s.airColor = v);
         layout.add(new Row("Mount health", "Your horse's or other mount's health.", new ToggleControl(() -> s.showMountHealth, v -> s.showMountHealth = v), () -> s.statusBars));
 
         layout.add(new Header("Experience bar"));
         layout.add(new Row("Experience bar", "Show the experience bar and level.", new ToggleControl(() -> s.showXp, v -> s.showXp = v), () -> s.statusBars));
-        layout.add(new Row("Own colours", "Give the bar and the level number colours of your own.", new ToggleControl(() -> s.xpCustom, v -> s.xpCustom = v),
+        layout.add(new Row("Own colors", "Give the bar and the level number colors of your own.", new ToggleControl(() -> s.xpCustom, v -> s.xpCustom = v),
             () -> s.statusBars && s.showXp));
         BooleanSupplier xp = () -> s.statusBars && s.showXp && s.xpCustom;
-        layout.add(new Row("Bar colour", "The filled part of the bar.", new ColorWheelControl(() -> s.xpColor, v -> s.xpColor = v), () -> xp.getAsBoolean() && !s.xpRainbow));
-        layout.add(new Row("Level colour", "The level number above the bar.", new ColorWheelControl(() -> s.xpLevelColor, v -> s.xpLevelColor = v), () -> xp.getAsBoolean() && !s.xpRainbow));
-        layout.add(new Row("Rainbow", "Bar and number cycle through the colours.", new ToggleControl(() -> s.xpRainbow, v -> s.xpRainbow = v), xp));
+        layout.add(new Row("Bar color", "The filled part of the bar.", new ColorWheelControl(() -> s.xpColor, v -> s.xpColor = v), () -> xp.getAsBoolean() && !s.xpRainbow));
+        layout.add(new Row("Level color", "The level number above the bar.", new ColorWheelControl(() -> s.xpLevelColor, v -> s.xpLevelColor = v), () -> xp.getAsBoolean() && !s.xpRainbow));
+        layout.add(new Row("Rainbow", "Bar and number cycle through the colors.", new ToggleControl(() -> s.xpRainbow, v -> s.xpRainbow = v), xp));
         layout.add(new Row("Thickness", "How tall the bar is.", new SliderControl(0.6, 3, 0.1, () -> s.xpThickness, v -> s.xpThickness = (float) v, UiLabScreen::pct), xp));
         layout.add(new Row("Smooth bar", "A rounded bar with a soft track instead of Minecraft's segmented one.", new ToggleControl(() -> s.smoothXp, v -> s.smoothXp = v), xp));
 
@@ -162,7 +162,7 @@ public final class UiLabScreen extends LabShell<UiLabScreen.State> {
 
         layout.add(new Header("Preview"));
         layout.add(toggle("Hotbar", "Show the hotbar on the stage.", () -> s.previewHotbar, v -> s.previewHotbar = v, false));
-        layout.add(toggle("Status bars", "Show health, hunger, armour, air and experience.", () -> s.previewBars, v -> s.previewBars = v, false));
+        layout.add(toggle("Status bars", "Show health, hunger, armor, air and experience.", () -> s.previewBars, v -> s.previewBars = v, false));
         layout.add(toggle("Inventory", "Show an inventory with your items.", () -> s.previewInventory, v -> s.previewInventory = v, false));
         layout.add(toggle("Tooltip", "Show the tooltip of what you hold.", () -> s.previewTooltip, v -> s.previewTooltip = v, false));
         layout.add(toggle("Buttons", "Show two menu buttons.", () -> s.previewButtons, v -> s.previewButtons = v, false));
@@ -177,7 +177,7 @@ public final class UiLabScreen extends LabShell<UiLabScreen.State> {
     private void bar(List<Object> layout, String name, BooleanSupplier shown, Consumer<Boolean> setShown,
                      java.util.function.IntSupplier colour, java.util.function.IntConsumer setColour) {
         layout.add(new Row(name, "Show " + name.toLowerCase(Locale.ROOT) + " at all.", new ToggleControl(shown, setShown), () -> s.statusBars));
-        layout.add(new Row(name + " colour", "The colour " + name.toLowerCase(Locale.ROOT) + " is recoloured to.", new ColorWheelControl(colour, setColour),
+        layout.add(new Row(name + " color", "The color " + name.toLowerCase(Locale.ROOT) + " is recolored to.", new ColorWheelControl(colour, setColour),
             () -> s.statusBars && shown.getAsBoolean() && s.tintIcons && !s.rainbowIcons));
     }
 

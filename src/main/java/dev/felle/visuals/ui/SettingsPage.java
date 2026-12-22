@@ -84,8 +84,6 @@ final class SettingsPage {
                         new ToggleControl(() -> !c.hidden(player), v -> { c.setHidden(player, !v); dev.felle.visuals.FellesVisualsClient.saveSettings(); })))
                 .toList();
         List<Row> visibility = new java.util.ArrayList<>(slots);
-        visibility.add(new Row("Show Mojang capes", "Off takes the Mojang capes section out of the cosmetics tab, and you stop wearing them.",
-                new ToggleControl(() -> !player.hideMojangCapes, v -> { player.hideMojangCapes = !v; dev.felle.visuals.FellesVisualsClient.saveSettings(); })));
         visibility.add(new Row("Enable Imperfection", "Shows the cosmetics kept back by default: the Fire, Prismatic, Darkness, Rose Quartz, Divine Gold, Spectral Silver and Celestial Diamond sets, Bleeding Heart wings, both horns and the straw hat.",
                 new ToggleControl(() -> player.enableImperfection, v -> { player.enableImperfection = v; dev.felle.visuals.FellesVisualsClient.saveSettings(); })));
         Section cosmetics = new Section("Cosmetics", visibility);
@@ -99,15 +97,15 @@ final class SettingsPage {
                         new ButtonControl("Undo", true, () -> graphicsMessage = GraphicsTiers.undoChoice()), GraphicsTiers::canUndoChoice)));
         HubLook look = HubLook.get();
         Section appearance = new Section("Appearance", List.of(
-                new Row("Background colour", "Choose the window colour. Bright colours are darkened to keep the text readable.",
+                new Row("Background color", "Choose the window color. Bright colors are darkened to keep the text readable.",
                         new ColorWheelControl(() -> look.background, v -> { look.background = v; HubLook.save(); })),
                 new Row("Transparency", "See more of the scene through the window.",
                         new SliderControl(0, .65, .05, () -> 1 - look.opacity, v -> { look.opacity = 1 - (float)v; HubLook.save(); }, v -> Math.round(v * 100) + "%")),
                 new Row("Blur behind window", "Soften the world behind the hub and labs.",
                         new ToggleControl(() -> look.blur, v -> { look.blur = v; HubLook.save(); })),
-                new Row("Accent", "Use each module's own colour or one custom colour across the menus.",
+                new Row("Accent", "Use each module's own color or one custom color across the menus.",
                         new SegmentedControl<>(List.of(HubLook.AccentMode.values()), v -> v.label, () -> look.accentMode, v -> { look.accentMode = v; HubLook.save(); })),
-                new Row("Accent colour", "The colour of selected controls and highlights.",
+                new Row("Accent color", "The color of selected controls and highlights.",
                         new ColorWheelControl(() -> look.customAccent, v -> { look.customAccent = v; HubLook.save(); }), () -> look.accentMode == HubLook.AccentMode.CUSTOM),
                 new Row("Corner radius", "Square or rounded window corners.",
                         new SliderControl(0, 24, 1, () -> look.cornerRadius, v -> { look.cornerRadius = (float)v; HubLook.save(); }, v -> Math.round(v) + " px")),

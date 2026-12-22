@@ -196,7 +196,7 @@ public final class SoundEqEngine {
                 EXTEfx.alFilterf(muteFilter, EXTEfx.AL_LOWPASS_GAINHF, 0f);
                 if (AL10.alGetError() != AL10.AL_NO_ERROR || sends < 1) {
                     efx = false;
-                    status = "EFX could not be initialised on this device";
+                    status = "EFX could not be initialized on this device";
                     return;
                 }
                 status = targets ? "EFX ready (8-band)" : "EFX ready (single-stage)";

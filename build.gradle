@@ -143,6 +143,7 @@ check.dependsOn skyShaderCompileTest
     selectedCapeAssetsTest: 'dev.felle.visuals.cosmetics.SelectedCapeAssetsTests',
     shadowProjectionTest: 'dev.felle.visuals.lighting.ShadowProjectionTests',
     effectGuardTest: 'dev.felle.visuals.EffectGuardTests',
+    sculkGlowTest: 'dev.felle.visuals.lighting.SculkGlowTests',
     colorLightFieldTest: 'dev.felle.visuals.lighting.ColorLightFieldTests',
     hudTest: 'dev.felle.visuals.uilab.hud.HudTests',
     reflectionVisibilityTest: 'dev.felle.visuals.pvp.ReflectionVisibilityTests',

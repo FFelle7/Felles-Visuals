@@ -20,18 +20,6 @@ public final class CosmeticCatalog {
             "Black Velvet.png", "Mire Rune.png",
             "Glowberry Vine.gif", "Midnight Petal.gif",
             "Moonlit Road.png");
-    /** Official Minecraft capes, most common first. The file prefix keeps them apart from capes players add themselves. */
-    private static final String MOJANG_PREFIX = "Mojang - ";
-    private static final List<String> MOJANG_CAPES = java.util.stream.Stream.of(
-            "Migrator", "Pan", "15th Anniversary", "Common", "Vanilla", "Cherry Blossom",
-            "Purple Heart", "Follower's", "Menace", "Aurora", "Copper", "Home",
-            "Mojang Office", "Builder", "Founder's", "Yearn", "Zombie Horse", "MCC 15th Year",
-            "Hero", "Twisted", "Minecraft Experience", "Moonlight Trail", "Snow Golem", "MineCon 2016",
-            "MineCon 2015", "MineCon 2013", "Crafter", "MineCon 2012", "MineCon 2011", "Realms Mapmaker",
-            "Mojang", "Mojang Studios", "Translator", "Mojira Moderator", "Mojang (Classic)", "Cobalt",
-            "Scrolls", "Translator (Chinese)", "Turtle", "Valentine", "Birthday", "dB",
-            "Document", "Millionth Customer", "Oxeye", "Prismarine", "Snowman", "Spade",
-            "Translator (Japanese)").map(name -> MOJANG_PREFIX + name + ".png").toList();
     /** Sets whose cape is a bundled image rather than a themed cape of their own style. */
     private static final java.util.Map<String, String> SET_IMAGE_CAPES = java.util.Map.of("BLACK_VELVET", "Black Velvet.png");
 
@@ -45,7 +33,6 @@ public final class CosmeticCatalog {
     public static boolean imperfectSet(String style) { return style != null && IMPERFECT_SETS.contains(style); }
     public static boolean imperfectWing(String style) { return imperfectSet(style) || style != null && IMPERFECT_WINGS.contains(style); }
     public static boolean imperfectHat(String id) { return id != null && IMPERFECT_HATS.contains(id); }
-    public static boolean mojangCapeFile(String file) { return file != null && file.startsWith(MOJANG_PREFIX); }
 
     /** Whether these settings keep a wing style out of sight. The choice stays saved, so the toggle restores it. */
     public static boolean concealedWing(dev.felle.visuals.SkySettings s, String style) { return !s.enableImperfection && imperfectWing(style); }
@@ -53,7 +40,7 @@ public final class CosmeticCatalog {
     public static boolean concealedSet(dev.felle.visuals.SkySettings s, String style) { return !s.enableImperfection && imperfectSet(style); }
     public static boolean concealedHat(dev.felle.visuals.SkySettings s, String id) { return !s.enableImperfection && imperfectHat(id); }
     public static boolean concealedCapeFile(dev.felle.visuals.SkySettings s, String file) {
-        return s.hideMojangCapes && mojangCapeFile(file) || retiredCapeFile(file);
+        return retiredCapeFile(file);
     }
     /** The cape these settings have selected: a themed one, or else the image file. */
     public static boolean concealedCape(dev.felle.visuals.SkySettings s) {
@@ -68,8 +55,6 @@ public final class CosmeticCatalog {
     }
 
     public static List<String> bundledCapes() { return BUNDLED_CAPES; }
-    public static List<String> mojangCapes() { return MOJANG_CAPES; }
-    public static String mojangCapeName(String file) { return file.substring(MOJANG_PREFIX.length(), file.length() - ".png".length()); }
 
     /** Exact old reserved names only; an explicit '(custom)' import remains independent. */
     public static boolean retiredCapeFile(String name) {

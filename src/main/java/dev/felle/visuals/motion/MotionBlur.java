@@ -110,9 +110,9 @@ public final class MotionBlur {
         new Preset("Heavy", "As much blur as it gets: long streaks and a deep exposure trail on every movement. Dramatic; not for fighting.",
             Engine.HYBRID, 1f, 1.7f, new float[] {0.05f, 0.55f, 0.9f, 1f, 1f}, 0.55f, 0.85f, 1f, 0f, 0f, 0.15f, 1.1f, 1f),
         new Preset("Speed Rush", "Built around speed: calm while walking and aiming, long streaks and a forward rush when sprinting, "
-                + "flying or flicking, with a clear centre to steer through.",
+                + "flying or flicking, with a clear center to steer through.",
             Engine.DIRECTIONAL, 0.3f, 1.8f, new float[] {0f, 0.08f, 0.4f, 0.85f, 1f}, 0.05f, 0.9f, 1f, 0.5f, 0.12f, 0.18f, 1f, 0.9f),
-        new Preset("Glide", "Soft, tapered pans with a clear centre. Keeps silhouettes crisp against bright skies and fades out on small corrections.",
+        new Preset("Glide", "Soft, tapered pans with a clear center. Keeps silhouettes crisp against bright skies and fades out on small corrections.",
             Engine.DIRECTIONAL, 0.3f, 1.08f, new float[] {0f, 0.08f, 0.56f, 0.93f, 1f}, 0.16f, 0.53f, 0.96f, 0.66f, 0.085f, 0.19f, 1f, 0.82f),
         new Preset("Dream Echo", "Fading afterimages of earlier frames for montages and creative shots. Not for play.",
             Engine.TEMPORAL, 1.8f, 0.4f, new float[] {0.7f, 0.85f, 1f, 1f, 1f}, 0.8f, 0.9f, 1f, 0f, 0f, 0.15f, 1f, 1f));

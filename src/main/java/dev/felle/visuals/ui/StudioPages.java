@@ -36,7 +36,7 @@ final class StudioPages {
                 new Row("Edge protection", "Keep foreground outlines separate from the sky and distant blocks.",
                     new SliderControl(0, 1, 0.05, () -> c.edgeGuard, v -> { c.edgeGuard = (float) v; custom.run(); },
                         v -> String.format(Locale.ROOT, "%.0f%%", v * 100)), () -> c.engine != MotionBlur.Engine.TEMPORAL),
-                new Row("Sharp centre", "Keep a circle round the crosshair sharp, for aiming.",
+                new Row("Sharp center", "Keep a circle round the crosshair sharp, for aiming.",
                     new SliderControl(0, 0.45, 0.01, () -> c.clarityRadius, v -> { c.clarityRadius = (float) v; custom.run(); },
                         v -> String.format(Locale.ROOT, "%.0f%%", v * 100))),
                 new Row("Combat clarity", "How much blur steps back while you fight.",
@@ -59,11 +59,11 @@ final class StudioPages {
                 () -> List.of(new HubPage.Section("UI theme presets",
                         new HubPage.Row("", "Three vanilla styles and nine glass looks. Each keeps your changes.",
                                 new dev.felle.visuals.uilab.TemplateCards(s, i -> { s.selectTemplate(i); dev.felle.visuals.uilab.GlassUi.save(); })),
-                        new HubPage.Row("Customise", "Colours, panels, font, hotbar, status bars and screens, with a live preview.",
+                        new HubPage.Row("Customize", "Colors, panels, font, hotbar, status bars and screens, with a live preview.",
                                 new ButtonControl("Open the lab", true, () -> net.minecraft.client.Minecraft.getInstance().gui.setScreen(new dev.felle.visuals.uilab.UiLabScreen(hub))))),
                         new HubPage.Section("Elements",
                                 uiToggle("Hotbar", "A glass hotbar whose selection glides between slots.", () -> s.hotbar, v -> s.hotbar = v),
-                                uiToggle("Status bars", "Health, hunger, armour, air and experience in the template's style.", () -> s.statusBars, v -> s.statusBars = v),
+                                uiToggle("Status bars", "Health, hunger, armor, air and experience in the template's style.", () -> s.statusBars, v -> s.statusBars = v),
                                 uiToggle("Inventories", "Inventories, chests and every other container.", () -> s.inventories, v -> s.inventories = v),
                                 uiToggle("Tooltips", "Item tooltips on glass.", () -> s.tooltips, v -> s.tooltips = v),
                                 uiToggle("Buttons", "Menu buttons as glass.", () -> s.buttons, v -> s.buttons = v),
@@ -81,7 +81,7 @@ final class StudioPages {
                     HudRuntime.profile().enabled = v;
                     HudRuntime.save();
                 }),
-                () -> HudRuntime.enabled() ? HudRuntime.profile().widgets.size() + " widgets" : "HUD customisation off",
+                () -> HudRuntime.enabled() ? HudRuntime.profile().widgets.size() + " widgets" : "HUD customization off",
                 () -> List.of(new Section("Widgets and overlays",
                         new Row("HUD editor", "Arrange widgets, edit their style and manage vanilla overlays. Shortcut is Right Control.",
                                 new ButtonControl("Open HUD editor", true, () -> net.minecraft.client.Minecraft.getInstance().gui.setScreen(
@@ -115,12 +115,12 @@ final class StudioPages {
             save.run();
         };
         java.util.function.BooleanSupplier recolour = () -> w.recolourBlocks;
-        return new HubPage("colorcorrection", "Color Correction", "Colour grade, fog and biome colours for the whole world", Glass.ICON_PALETTE, 0xF29CC4,
+        return new HubPage("colorcorrection", "Color Correction", "Color grade, fog and biome colors for the whole world", Glass.ICON_PALETTE, 0xF29CC4,
                 new ToggleControl(() -> w.enabled, enable),
-                () -> w.enabled ? w.preset : "Natural colours",
+                () -> w.enabled ? w.preset : "Natural colors",
                 java.util.List.of(
                         new HubPage.Section("Preset",
-                                new HubPage.Row("Colour the world", "A colour grade and fog over everything. Only you see it.",
+                                new HubPage.Row("Color the world", "A color grade and fog over everything. Only you see it.",
                                         new ToggleControl(() -> w.enabled, enable)),
                                 new HubPage.Row("Preset", "Sakura, Golden Hour, Frost, Neon Night, Mystic, Desert Haze, Moody or Vivid.",
                                         new dev.felle.visuals.ui.control.CycleControl<>(names, n -> n, () -> w.preset, n -> {
@@ -136,10 +136,10 @@ final class StudioPages {
                                                 .ifPresent(dev.felle.visuals.worldcolor.WorldColors::applyPreset);
                                             save.run();
                                         }))),
-                        new HubPage.Section("Colour grade",
-                                new HubPage.Row("Tint", "The colour the whole picture leans toward.",
+                        new HubPage.Section("Color grade",
+                                new HubPage.Row("Tint", "The color the whole picture leans toward.",
                                         new dev.felle.visuals.ui.control.ColorWheelControl(() -> w.tint, c -> { w.tint = c; custom.run(); })),
-                                new HubPage.Row("Tint strength", "Zero keeps the world's own colours.",
+                                new HubPage.Row("Tint strength", "Zero keeps the world's own colors.",
                                         new SliderControl(0, 1, 0.05, () -> w.tintAmount, v -> { w.tintAmount = (float) v; custom.run(); }, v -> Math.round(v * 100) + "%")),
                                 new HubPage.Row("Saturation", "Zero is black and white; above 100% is extra vivid.",
                                         new SliderControl(0, 2, 0.05, () -> w.saturation, v -> { w.saturation = (float) v; custom.run(); }, v -> Math.round(v * 100) + "%")),
@@ -150,14 +150,14 @@ final class StudioPages {
                                 new HubPage.Row("Vignette", "Darker corners.",
                                         new SliderControl(0, 0.6, 0.01, () -> w.vignette, v -> { w.vignette = (float) v; custom.run(); }, v -> Math.round(v * 100) + "%"))),
                         new HubPage.Section("Fog",
-                                new HubPage.Row("Fog colour", "Distant land fades into this colour, as bright as the time of day.",
+                                new HubPage.Row("Fog color", "Distant land fades into this color, as bright as the time of day.",
                                         new dev.felle.visuals.ui.control.ColorWheelControl(() -> w.fogColor, c -> { w.fogColor = c; custom.run(); })),
-                                new HubPage.Row("Fog colour strength", "Zero keeps the normal fog colour.",
+                                new HubPage.Row("Fog color strength", "Zero keeps the normal fog color.",
                                         new SliderControl(0, 1, 0.05, () -> w.fogAmount, v -> { w.fogAmount = (float) v; custom.run(); }, v -> Math.round(v * 100) + "%")),
                                 new HubPage.Row("Fog thickness", "Zero is normal distance; higher brings a haze closer.",
                                         new SliderControl(0, 1, 0.05, () -> w.fogDensity, v -> { w.fogDensity = (float) v; custom.run(); }, v -> Math.round(v * 100) + "%"))),
                         new HubPage.Section("Leaves, grass and water",
-                                new HubPage.Row("Recolour blocks", "Also give leaves, grass and water the preset's colours. Off keeps them natural.",
+                                new HubPage.Row("Recolor blocks", "Also give leaves, grass and water the preset's colors. Off keeps them natural.",
                                         new ToggleControl(recolour, v -> { w.recolourBlocks = v; dev.felle.visuals.worldcolor.WorldColors.changed(); save.run(); })),
                                 new HubPage.Row("Leaves", "Oak, jungle, acacia, dark oak, mangrove leaves and vines.",
                                         new dev.felle.visuals.ui.control.ColorWheelControl(() -> w.foliage, c -> { w.foliage = c; blocks.run(); }), recolour),
@@ -165,7 +165,7 @@ final class StudioPages {
                                         new dev.felle.visuals.ui.control.ColorWheelControl(() -> w.grass, c -> { w.grass = c; blocks.run(); }), recolour),
                                 new HubPage.Row("Water", "Water everywhere.",
                                         new dev.felle.visuals.ui.control.ColorWheelControl(() -> w.water, c -> { w.water = c; blocks.run(); }), recolour),
-                                new HubPage.Row("Block colour strength", "How far biome colours move to yours.",
+                                new HubPage.Row("Block color strength", "How far biome colors move to yours.",
                                         new SliderControl(0, 1, 0.05, () -> w.strength, v -> { w.strength = (float) v; blocks.run(); },
                                                 v -> Math.round(v * 100) + "%"), recolour))));
     }

@@ -94,7 +94,7 @@ public final class HatLabScreen extends LabShell<HatLabScreen.State> {
         layout.add(new Row(null, "Click a hat to try it on, or upload a model of your own.",
             new HatGalleryControl(this::id, this::choose, Hats::pickFiles)));
         layout.add(new Row("Wear it", "Show this hat on your head in the world.", new ToggleControl(() -> settings.enabled, v -> settings.enabled = v)));
-        layout.add(new Row("Colour", "The gems, the light or the band.", swatches(), () -> HatSettings.recolourable(id())));
+        layout.add(new Row("Color", "The gems, the light or the band.", swatches(), () -> HatSettings.recolourable(id())));
         layout.add(new Row("Hide under a helmet", "Take the hat off while a helmet, pumpkin or skull is on your head.",
             new ToggleControl(() -> settings.hideUnderHelmet, v -> settings.hideUnderHelmet = v)));
 

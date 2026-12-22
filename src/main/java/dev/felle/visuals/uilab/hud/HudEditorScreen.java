@@ -378,7 +378,7 @@ public final class HudEditorScreen extends Screen {
             }
             case ALERTS -> {
                 dropBox();
-                g.text(font, "Warn when armour is below " + widget.threshold + "%", (int) x, (int) y + 3, 0xFFFFFFFF, false);
+                g.text(font, "Warn when armor is below " + widget.threshold + "%", (int) x, (int) y + 3, 0xFFFFFFFF, false);
                 button(g, x + w - 44, y, 20, "−", false, mouseX, mouseY, () -> { widget.threshold = Math.max(1, widget.threshold - 5); changed(); });
                 button(g, x + w - 20, y, 20, "+", false, mouseX, mouseY, () -> { widget.threshold = Math.min(90, widget.threshold + 5); changed(); });
             }
@@ -474,10 +474,10 @@ public final class HudEditorScreen extends Screen {
         y += ROW - 3;
         button(g, x, y, w, "Time left on effect icons: " + onOff(p.effectTimers), p.effectTimers, mouseX, mouseY, () -> { p.effectTimers = !p.effectTimers; changed(); });
         button(g, x, y + ROW, w, "Hide effect icons (use the effects widget): " + onOff(p.hideVanillaEffects), p.hideVanillaEffects, mouseX, mouseY, () -> { p.hideVanillaEffects = !p.hideVanillaEffects; changed(); });
-        button(g, x, y + ROW * 2, w, "Coloured crosshair on a target: " + onOff(p.crosshairHighlight), p.crosshairHighlight, mouseX, mouseY, () -> { p.crosshairHighlight = !p.crosshairHighlight; changed(); });
+        button(g, x, y + ROW * 2, w, "Colored crosshair on a target: " + onOff(p.crosshairHighlight), p.crosshairHighlight, mouseX, mouseY, () -> { p.crosshairHighlight = !p.crosshairHighlight; changed(); });
         button(g, x, y + ROW * 3, w, "Hide the scoreboard sidebar: " + onOff(p.hideScoreboard), p.hideScoreboard, mouseX, mouseY, () -> { p.hideScoreboard = !p.hideScoreboard; changed(); });
         button(g, x, y + ROW * 4, w, "Hide boss bars: " + onOff(p.hideBossBars), p.hideBossBars, mouseX, mouseY, () -> { p.hideBossBars = !p.hideBossBars; changed(); });
-        button(g, x, y + ROW * 5, w - 14, "Crosshair colour on a target", false, mouseX, mouseY, () -> {
+        button(g, x, y + ROW * 5, w - 14, "Crosshair color on a target", false, mouseX, mouseY, () -> {
             int at = 0;
             for (int i = 0; i < CROSSHAIR_COLOURS.length; i++) if (CROSSHAIR_COLOURS[i] == p.crosshairColor) at = i;
             p.crosshairColor = CROSSHAIR_COLOURS[(at + 1) % CROSSHAIR_COLOURS.length];
@@ -504,15 +504,15 @@ public final class HudEditorScreen extends Screen {
         stepper(g, x, y + ROW, w, "Length or radius", p.crosshairSize, 1, 15, v -> p.crosshairSize = v, mouseX, mouseY);
         stepper(g, x, y + ROW * 2, w, "Gap (cross)", p.crosshairGap, 0, 10, v -> p.crosshairGap = v, mouseX, mouseY);
         stepper(g, x, y + ROW * 3, w, "Thickness or dot size", p.crosshairThickness, 1, 5, v -> p.crosshairThickness = v, mouseX, mouseY);
-        swatch(g, x, y + ROW * 4, half, "Crosshair colour", p.crosshairShapeColor, v -> p.crosshairShapeColor = v, mouseX, mouseY);
-        swatch(g, right, y + ROW * 4, half, "Target colour", p.crosshairColor, v -> p.crosshairColor = v, mouseX, mouseY);
-        button(g, x, y + ROW * 5, half, "Colour on target: " + onOff(p.crosshairHighlight), p.crosshairHighlight, mouseX, mouseY,
+        swatch(g, x, y + ROW * 4, half, "Crosshair color", p.crosshairShapeColor, v -> p.crosshairShapeColor = v, mouseX, mouseY);
+        swatch(g, right, y + ROW * 4, half, "Target color", p.crosshairColor, v -> p.crosshairColor = v, mouseX, mouseY);
+        button(g, x, y + ROW * 5, half, "Color on target: " + onOff(p.crosshairHighlight), p.crosshairHighlight, mouseX, mouseY,
                 () -> { p.crosshairHighlight = !p.crosshairHighlight; changed(); });
         button(g, right, y + ROW * 5, half, "Target brackets: " + onOff(p.targetBrackets), p.targetBrackets, mouseX, mouseY,
                 () -> { p.targetBrackets = !p.targetBrackets; changed(); });
         button(g, x, y + ROW * 6, half, "Hit markers: " + onOff(p.hitMarkers), p.hitMarkers, mouseX, mouseY,
                 () -> { p.hitMarkers = !p.hitMarkers; changed(); });
-        swatch(g, right, y + ROW * 6, half, "Marker colour", p.hitMarkerColor, v -> p.hitMarkerColor = v, mouseX, mouseY);
+        swatch(g, right, y + ROW * 6, half, "Marker color", p.hitMarkerColor, v -> p.hitMarkerColor = v, mouseX, mouseY);
         button(g, x, y + ROW * 7, half, "TNT timers: " + onOff(p.tntTimers), p.tntTimers, mouseX, mouseY,
                 () -> { p.tntTimers = !p.tntTimers; changed(); });
         button(g, right, y + ROW * 7, half, "Teammate markers: " + onOff(p.teamMarkers), p.teamMarkers, mouseX, mouseY,

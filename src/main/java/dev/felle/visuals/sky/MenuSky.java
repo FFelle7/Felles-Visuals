@@ -36,8 +36,13 @@ public final class MenuSky {
             var device = RenderSystem.getDevice();
             texture = device.createTexture("FellesVisuals menu sky", GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING,
                 GpuFormat.RGBA8_UNORM, width, height, 1, 1);
-            textureView = device.createTextureView(texture);
-            sampler = RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE, FilterMode.LINEAR, FilterMode.LINEAR, false);
+            try {
+                textureView = device.createTextureView(texture);
+                sampler = RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE, FilterMode.LINEAR, FilterMode.LINEAR, false);
+            } catch (RuntimeException error) {
+                close();
+                throw error;
+            }
         }
 
         @Override public void close() {

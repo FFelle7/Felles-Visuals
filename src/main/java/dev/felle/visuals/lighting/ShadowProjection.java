@@ -13,7 +13,8 @@ import org.joml.Matrix4f;
  */
 final class ShadowProjection {
     private static final double TURN_COS = Math.cos(Math.toRadians(27)), TURN_SIN = Math.sin(Math.toRadians(27));
-    private Vec3 last;
+    private Vec3 anchor;
+    private int gridRadius, gridResolution;
     private double uOffset, vOffset;
 
     Matrix4f next(Vec3 camera, double angle, int radius, int resolution) {
@@ -22,16 +23,25 @@ final class ShadowProjection {
         // World directions of the map's two axes: the sun's sideways axis (c,s,0) and (0,0,-1), turned together.
         double ux = TURN_COS * c, uy = TURN_COS * s, uz = -TURN_SIN;
         double vx = -TURN_SIN * c, vy = -TURN_SIN * s, vz = -TURN_COS;
-        if (last != null) {
-            double x = camera.x - last.x, y = camera.y - last.y, z = camera.z - last.z;
-            uOffset = wrap(uOffset + x * ux + y * uy + z * uz, texel);
-            vOffset = wrap(vOffset + x * vx + y * vy + z * vz, texel);
+        // A bounded local origin avoids integrating roundoff and avoids rotating around world zero.
+        if (anchor == null || gridRadius != radius || gridResolution != resolution) {
+            anchor = camera;
+            gridRadius = radius;
+            gridResolution = resolution;
+            uOffset = vOffset = 0;
         }
-        last = camera;
+        double x = camera.x - anchor.x, y = camera.y - anchor.y, z = camera.z - anchor.z;
+        double u = wrap(uOffset + x * ux + y * uy + z * uz, texel);
+        double v = wrap(vOffset + x * vx + y * vy + z * vz, texel);
+        if (x*x + y*y + z*z > 16.0) {
+            anchor = camera;
+            uOffset = u;
+            vOffset = v;
+        }
         // Depth increases toward the sun, matching Minecraft's reversed depth test.
         return new Matrix4f().zero()
-            .m00((float)(ux/radius)).m10((float)(uy/radius)).m20((float)(uz/radius)).m30((float)(uOffset/radius))
-            .m01((float)(vx/radius)).m11((float)(vy/radius)).m21((float)(vz/radius)).m31((float)(vOffset/radius))
+            .m00((float)(ux/radius)).m10((float)(uy/radius)).m20((float)(uz/radius)).m30((float)(u/radius))
+            .m01((float)(vx/radius)).m11((float)(vy/radius)).m21((float)(vz/radius)).m31((float)(v/radius))
             .m02((float)(-s/(4*radius))).m12((float)(c/(4*radius))).m32(0.5f).m33(1);
     }
 

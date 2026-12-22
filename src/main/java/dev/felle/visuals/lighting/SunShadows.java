@@ -167,8 +167,8 @@ public final class SunShadows {
             var camera = state.cameraRenderState.pos;
             uniforms.endFrame();
             long now = System.nanoTime();
-            if (lastCamera != null && now - lastMapTime < 33_333_333L && lastCamera.distanceToSqr(camera) < 4
-                    && Math.abs(lastAngle-angle) < 0.003) {
+            if (lastCamera != null && now - lastMapTime < 33_333_333L && lastCamera.distanceToSqr(camera) < 0.25
+                    && Math.abs(lastAngle-angle) < 0.5 / quality.resolution) {
                 var relative = new Matrix4f(lastProjection).translate((float)(camera.x-lastCamera.x),
                         (float)(camera.y-lastCamera.y),(float)(camera.z-lastCamera.z));
                 buffer = uniforms.writeData(new Data(relative,strength,quality.radius));

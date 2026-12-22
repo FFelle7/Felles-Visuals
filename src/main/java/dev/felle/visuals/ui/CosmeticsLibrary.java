@@ -48,7 +48,7 @@ final class CosmeticsLibrary {
     private static final List<String> WIDE_WINGS = List.of("AURORA", "NEON", "GALAXY");
     private static final float HIDE_WIDTH = 26f;
 
-    enum Kind { SET, WINGS, HEADBAND, HAT, AURA, THEME_CAPE, BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE, SHIELD, BACK_WEAPON }
+    enum Kind { SET, WINGS, HEADBAND, HAT, AURA, THEME_CAPE, BUILTIN_CAPE, CUSTOM_CAPE, SHIELD, BACK_WEAPON }
 
     enum Filter {
         CAPES("Capes"), WINGS("Wings"), BACK("Back"), HATS("Headwear"), AURAS("Auras"), SETS("Sets"), ALL("All"), CLOTH("Cloth Physics"), TOOLS("Tools");
@@ -97,7 +97,7 @@ final class CosmeticsLibrary {
 
     enum CapeSource {
         ALL("All", null), STYLES("Styles", Kind.THEME_CAPE), INCLUDED("Included", Kind.BUILTIN_CAPE),
-        MOJANG("Mojang", Kind.MOJANG_CAPE), CUSTOM("Custom", Kind.CUSTOM_CAPE);
+        CUSTOM("Custom", Kind.CUSTOM_CAPE);
         final String label;
         final Kind kind;
         CapeSource(String label, Kind kind) { this.label = label; this.kind = kind; }
@@ -110,7 +110,7 @@ final class CosmeticsLibrary {
             case HEADBAND -> CosmeticCategory.HEADBAND;
             case HAT -> CosmeticCategory.HAT;
             case AURA -> CosmeticCategory.AURA;
-            case THEME_CAPE, BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> CosmeticCategory.CAPE;
+            case THEME_CAPE, BUILTIN_CAPE, CUSTOM_CAPE -> CosmeticCategory.CAPE;
             case SHIELD -> CosmeticCategory.SHIELD;
             case BACK_WEAPON -> CosmeticCategory.BACK_WEAPON;
         };
@@ -135,7 +135,7 @@ final class CosmeticsLibrary {
             return !imageCape() && RECOLOURABLE.contains(value);
         }
 
-        boolean imageCape() { return kind == Kind.BUILTIN_CAPE || kind == Kind.MOJANG_CAPE || kind == Kind.CUSTOM_CAPE; }
+        boolean imageCape() { return kind == Kind.BUILTIN_CAPE || kind == Kind.CUSTOM_CAPE; }
         CosmeticCategory category() { return CosmeticsLibrary.category(kind); }
         boolean cape() { return kind == Kind.THEME_CAPE || imageCape(); }
     }
@@ -210,14 +210,14 @@ final class CosmeticsLibrary {
         return visible;
     }
 
-    /** Held back by "Enable Imperfection" being off, or by the Mojang capes section being hidden. */
+    /** Held back by "Enable Imperfection" being off. */
     private static boolean concealed(Entry e, SkySettings s) {
         if (FounderEffects.special(e.value())) return !FounderEffects.allowed();
         return switch (e.kind()) {
             case SET, HEADBAND, THEME_CAPE -> CosmeticCatalog.concealedSet(s, e.value());
             case WINGS -> CosmeticCatalog.concealedWing(s, e.value());
             case HAT -> CosmeticCatalog.concealedHat(s, e.value());
-            case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> CosmeticCatalog.concealedCapeFile(s, e.value());
+            case BUILTIN_CAPE, CUSTOM_CAPE -> CosmeticCatalog.concealedCapeFile(s, e.value());
             case AURA, SHIELD, BACK_WEAPON -> false;
         };
     }
@@ -355,7 +355,6 @@ final class CosmeticsLibrary {
         for (PortalSettings.Look look : PortalSettings.Look.values()) if (!CosmeticCatalog.retiredCapeTheme(Portals.CAPE_PREFIX + look.name()))
             out.add(new Entry(Kind.THEME_CAPE, Portals.CAPE_PREFIX + look.name(), "Portal " + look.label));
         for (String file : CapeManager.includedNames()) out.add(new Entry(Kind.BUILTIN_CAPE, file, stripExtension(file)));
-        for (String file : CosmeticCatalog.mojangCapes()) out.add(new Entry(Kind.MOJANG_CAPE, file, CosmeticCatalog.mojangCapeName(file)));
         for (String file : CapeManager.available()) if (!CapeManager.isIncluded(file)) out.add(new Entry(Kind.CUSTOM_CAPE, file, stripExtension(file)));
         return out;
     }
@@ -370,7 +369,6 @@ final class CosmeticsLibrary {
             case HAT -> "HATS";
             case AURA -> "AURA";
             case THEME_CAPE, BUILTIN_CAPE -> "CAPES";
-            case MOJANG_CAPE -> "MOJANG CAPES";
             case CUSTOM_CAPE -> "YOUR CAPES";
             case SHIELD -> "BACK SHIELDS";
             case BACK_WEAPON -> "BACK WEAPONS";
@@ -404,7 +402,7 @@ final class CosmeticsLibrary {
             case HAT -> Hats.settings().enabled && e.value().equals(Hats.settings().selected);
             case AURA -> s.auraEnabled && !SkyCollection.piece(s.collectionAura) && !FounderEffects.special(s.collectionAura) && look(e).color() == s.auraColor && look(e).color2() == s.auraColor2;
             case THEME_CAPE -> s.capeEnabled && e.value().equals(s.capeTheme);
-            case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> s.capeEnabled && s.capeTheme.isEmpty() && e.value().equals(s.capeName);
+            case BUILTIN_CAPE, CUSTOM_CAPE -> s.capeEnabled && s.capeTheme.isEmpty() && e.value().equals(s.capeName);
             case SHIELD -> !e.locked() && s.shieldEnabled && e.value().equals(s.shieldStyle);
             case BACK_WEAPON -> !e.locked() && s.weaponEnabled && e.value().equals(s.weaponStyle);
         };
@@ -453,7 +451,7 @@ final class CosmeticsLibrary {
             }
             case AURA -> { s.collectionAura = ""; s.auraEnabled = true; s.auraColor = look(e).color(); s.auraColor2 = look(e).color2(); }
             case THEME_CAPE -> { s.wearOnBack(CosmeticCategory.CAPE); s.selectCosmeticStyle(CosmeticCategory.CAPE, e.value()); }
-            case BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> { s.wearOnBack(CosmeticCategory.CAPE); s.capeTheme = ""; s.capeName = e.value(); }
+            case BUILTIN_CAPE, CUSTOM_CAPE -> { s.wearOnBack(CosmeticCategory.CAPE); s.capeTheme = ""; s.capeName = e.value(); }
             case SHIELD -> { if (!e.locked()) { s.wearOnBack(CosmeticCategory.SHIELD); s.shieldStyle = e.value(); } }
             case BACK_WEAPON -> { if (!e.locked()) { s.wearOnBack(CosmeticCategory.BACK_WEAPON); s.weaponStyle = e.value(); } }
         }
@@ -475,7 +473,7 @@ final class CosmeticsLibrary {
                 Hats.save();
             }
             case AURA -> s.auraEnabled = false;
-            case THEME_CAPE, BUILTIN_CAPE, MOJANG_CAPE, CUSTOM_CAPE -> s.capeEnabled = false;
+            case THEME_CAPE, BUILTIN_CAPE, CUSTOM_CAPE -> s.capeEnabled = false;
             case SHIELD -> s.shieldEnabled = false;
             case BACK_WEAPON -> s.weaponEnabled = false;
         }
@@ -599,7 +597,6 @@ final class CosmeticsLibrary {
                 index = 0;
                 ui.text(header(shown), x + 4, y + 3, UiContext.TEXT_FAINT);
                 if (newCategory && e.category() != null) categoryButton(ui, e.category(), true, x + w - HIDE_WIDTH, y, mouseX, mouseY, inView);
-                else if (shown == Kind.MOJANG_CAPE) mojangButton(ui, true, x + w - HIDE_WIDTH, y, mouseX, mouseY, inView);
                 y += HEADER;
             }
             float tx = x + (index % cols) * (tw + GAP), ty = y + (index / cols) * (tileH + GAP);
@@ -611,7 +608,7 @@ final class CosmeticsLibrary {
                     : FounderEffects.special(e.value()) ? "Wear the Founder bandana, wings and aura together."
                     : "Click to take everything off and wear this set: wings, headband and cape.";
             else if (over) hoverHint = worn(e, s) ? "Click to take it off."
-                    : e.colourable() ? "Click to wear it · right-click to change its colour." : "Click to wear it in place of what is worn in its slot.";
+                    : e.colourable() ? "Click to wear it · right-click to change its color." : "Click to wear it in place of what is worn in its slot.";
             if (over && family(e) != null) {
                 Family family = family(e);
                 hoverHint = family.name + " · " + family.label(e.value()) + " · Right-click for styles";
@@ -638,19 +635,12 @@ final class CosmeticsLibrary {
     private float drawHidden(UiContext ui, SkySettings s, Filter filter, float x, float y, float w, int mouseX, int mouseY, boolean inView) {
         List<CosmeticCategory> hidden = java.util.Arrays.stream(CosmeticCategory.values())
                 .filter(filter::includesSlot).filter(c -> c.hidden(s)).toList();
-        // Hiding all capes already covers the Mojang ones.
-        boolean mojang = filter.includesSlot(CosmeticCategory.CAPE) && s.hideMojangCapes && !s.hideCapes;
-        if (hidden.isEmpty() && !mojang) return y;
+        if (hidden.isEmpty()) return y;
         ui.text("HIDDEN", x + 4, y + 3, UiContext.TEXT_FAINT);
         y += HEADER;
         for (CosmeticCategory category : hidden) {
             ui.text(category.label, x + 4, y + 2, UiContext.TEXT_DIM);
             categoryButton(ui, category, false, x + 4 + ui.font().width(category.label) + 10, y, mouseX, mouseY, inView);
-            y += 14;
-        }
-        if (mojang) {
-            ui.text("Mojang capes", x + 4, y + 2, UiContext.TEXT_DIM);
-            mojangButton(ui, false, x + 4 + ui.font().width("Mojang capes") + 10, y, mouseX, mouseY, inView);
             y += 14;
         }
         return y + 4;
@@ -659,10 +649,6 @@ final class CosmeticsLibrary {
     private void categoryButton(UiContext ui, CosmeticCategory category, boolean hide, float x, float y, int mouseX, int mouseY, boolean inView) {
         if (category == null) return;
         hideButton(ui, category.label.toLowerCase(Locale.ROOT), s -> category.setHidden(s, hide), hide, x, y, mouseX, mouseY, inView);
-    }
-
-    private void mojangButton(UiContext ui, boolean hide, float x, float y, int mouseX, int mouseY, boolean inView) {
-        hideButton(ui, "Mojang capes", s -> s.hideMojangCapes = hide, hide, x, y, mouseX, mouseY, inView);
     }
 
     private void hideButton(UiContext ui, String what, Consumer<SkySettings> apply, boolean hide, float x, float y, int mouseX, int mouseY, boolean inView) {

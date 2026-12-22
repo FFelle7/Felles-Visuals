@@ -645,7 +645,7 @@ vec3 caustics(vec3 rd, float footprint, float time) {
     float nearG=pow(causticLines(q,t),sharp);
     float nearB=pow(causticLines(q-disp,t),sharp);
     float far=pow(causticLines(q*1.85+vec2(3.1,7.7),t*1.25),sharpFine);
-    float micro=pow(causticLines(q*3.4+vec2(9.2,-4.1),t*1.65),sharpFine*0.85)*smoothstep(0.18,0.03,pixel);
+    float micro=pow(causticLines(q*3.4+vec2(9.2,-4.1),t*1.65),sharpFine*0.85)*(1.0 - smoothstep(0.03, 0.18, pixel));
     float y=max(rd.y+0.02,0.0);
     // Abyssal pelagic blue-teal at the horizon rising into luminous tropical cerulean overhead.
     vec3 sky=mix(vec3(0.002,0.024,0.056),vec3(0.008,0.095,0.145),smoothstep(0.0,0.85,y));
@@ -774,7 +774,7 @@ vec3 lightning(vec3 rd, float footprint, float time) {
     // Delicate distant filament web tucked inside charged cloud breaks so the sky stays alive everywhere.
     vec2 wq=p*1.15+vec2(w1-0.5,w2-0.5)*1.45;
     float crack=abs(noise3(vec3(wq*1.6,time*0.09))-0.5);
-    float veinFade=smoothstep(0.05,0.22,rd.y)*smoothstep(0.18,0.03,pixel);
+    float veinFade=smoothstep(0.05,0.22,rd.y)*(1.0 - smoothstep(0.03, 0.18, pixel));
     float fineVein=exp(-crack/max(0.009,pixel*1.6))*pocket*0.36*veinFade;
     arcs+=vec3(0.50,0.34,1.0)*fineVein+vec3(0.88,0.94,1.0)*exp(-crack/max(0.003,pixel))*pocket*0.40*veinFade;
 
@@ -1440,7 +1440,7 @@ vec3 lightningBolt(vec3 rd, float footprint) {
     float u=azimuth*cos(elevation);
     vec3 glowAround=vec3(0.55,0.62,0.85)*flash*exp(-length(vec2(u,elevation-top*0.6))*4.5)*mix(0.22,0.04,dayFactor());
     // The bolt and its bloom fade out smoothly at the edges of their box, so the glow never ends in a straight cut.
-    float window=smoothstep(top+0.10,top-0.02,elevation)*(1.0-smoothstep(top*0.9+0.04,top*0.9+0.22,abs(u)));
+    float window=(1.0 - smoothstep(top-0.02, top+0.10, elevation))*(1.0-smoothstep(top*0.9+0.04,top*0.9+0.22,abs(u)));
     if (window<=0.001 || elevation<-0.03) return glowAround;
     float t=clamp((top-elevation)/max(top,0.02),0.0,1.0);
     float seed=Weather.z;
@@ -1466,7 +1466,7 @@ vec3 lightningBolt(vec3 rd, float footprint) {
         light+=exp(-square(abs(u-x2)/(width*0.6)))*0.9*fade2*fade*strength;
     }
     // The channel begins where the cloud does; it does not run on up into it as a straight line.
-    float fromCloud=smoothstep(top+0.012,top-0.008,elevation);
+    float fromCloud=(1.0 - smoothstep(top-0.008, top+0.012, elevation));
     return vec3(0.82,0.88,1.0)*light*flash*7.0*smoothstep(-0.03,0.0,elevation)*window*fromCloud+glowAround;
 }
 

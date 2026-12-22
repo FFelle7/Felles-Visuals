@@ -27,7 +27,7 @@ public final class UiSettings {
 
         /** Filtering belongs only to our detailed monochrome typefaces, never Minecraft's bitmap font. */
         public static boolean smoothAtlas(String atlas, boolean colored) {
-            return !colored && (atlas.startsWith(INTER.id + "_") || atlas.startsWith(NUNITO.id + "_"));
+            return !colored && (atlas.startsWith("fellesvisuals:ui_inter_") || atlas.startsWith("fellesvisuals:ui_nunito_"));
         }
     }
 

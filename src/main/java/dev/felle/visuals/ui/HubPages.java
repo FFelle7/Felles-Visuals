@@ -99,7 +99,7 @@ final class HubPages {
                                         new SliderControl(0.25, 3, 0.05, () -> s.starDensity, v -> s.starDensity = (float) v, v -> fmt("%.2f×", v))),
                                 new Row("Brightness", "How bright the stars shine.",
                                         new SliderControl(0.25, 3, 0.05, () -> s.starBrightness, v -> s.starBrightness = (float) v, v -> fmt("%.2f×", v))),
-                                new Row("Colour variation", "From pure white stars to blue, gold and orange ones.",
+                                new Row("Color variation", "From pure white stars to blue, gold and orange ones.",
                                         new SliderControl(0, 2, 0.05, () -> s.starColor, v -> s.starColor = (float) v, v -> pct(v))),
                                 new Row("Twinkle", "How much the stars flicker.",
                                         new SliderControl(0, 1, 0.05, () -> s.starTwinkle, v -> s.starTwinkle = (float) v, v -> pct(v)))),
@@ -110,7 +110,7 @@ final class HubPages {
                                         new SliderControl(0.05, 0.6, 0.01, () -> s.meteorLength, v -> s.meteorLength = (float) v, v -> fmt("%.0fdeg", Math.toDegrees(v))), () -> s.meteorFrequency > 0),
                                 new Row("Speed", "How fast they streak across the sky.",
                                         new SliderControl(0.2, 2, 0.05, () -> s.meteorSpeed, v -> s.meteorSpeed = (float) v, v -> fmt("%.2f×", v / 0.6)), () -> s.meteorFrequency > 0),
-                                new Row("Colour", "White, ice blue, gold, green, pink or violet tails.",
+                                new Row("Color", "White, ice blue, gold, green, pink or violet tails.",
                                         new SwatchControl(new int[][] {{0x9AA4B5, 0xEEF2FF}, {0xFFFFFF, 0x8CC8FF}, {0xFFFFFF, 0xFFC86B}, {0xFFFFFF, 0x72FF9E}, {0xFFFFFF, 0xFF8CD2}, {0xFFFFFF, 0xB88CFF}},
                                                 () -> Math.round(s.meteorColor), i -> s.meteorColor = i), () -> s.meteorFrequency > 0)),
                         new Section("Quality",
@@ -169,11 +169,11 @@ final class HubPages {
                                         })),
                                 new Row("Hide blue splashes", "Removes vanilla blue rain impacts. Arena shader rings remain visible.",
                                         toggle(() -> s.neutralRainSplashes, v -> s.neutralRainSplashes = v)),
-                                new Row("Rain splashes", "Grey drops spring up where rain hits the ground and bounce off the heads and shoulders of players and mobs standing in it.",
+                                new Row("Rain splashes", "Gray drops spring up where rain hits the ground and bounce off the heads and shoulders of players and mobs standing in it.",
                                         toggle(() -> s.rainSplashes, v -> s.rainSplashes = v)),
                                 new Row("Splashes on entities", "Drops bouncing off players and mobs.",
                                         toggle(() -> s.rainOnEntities, v -> s.rainOnEntities = v), () -> s.rainSplashes),
-                                new Row("Rain tint", "Neutral grey rain, or a cool blue cast.",
+                                new Row("Rain tint", "Neutral gray rain, or a cool blue cast.",
                                         new SliderControl(0, 1, 0.05, () -> s.rainTint, v -> s.rainTint = (float) v, v -> pct(v)), () -> s.premiumPrecipitation),
                                 new Row("Rain opacity", "From a subtle silver veil to stronger visible streaks.",
                                         new SliderControl(0.1, 1, 0.05, () -> s.rainStreakOpacity, v -> s.rainStreakOpacity = (float) v, v -> pct(v)), () -> s.premiumPrecipitation),
@@ -251,14 +251,14 @@ final class HubPages {
                         + (dev.felle.visuals.pvp.IronArena.presence() > 0.3f ? " | active here" : ""),
                 () -> List.of(new Section("Material presets",
                         new Row("", "Select a finish. Reflections follow your sky and the tint you choose.", SceneGallery.ground(s), () -> s.ironArena)),
-                        new Section("Material & Colour",
+                        new Section("Material & Color",
                         new Row("Blocks", "Choose several block types, or every solid floor. Their exposed tops and visible sides change.",
                                 new ButtonControl("Choose blocks", true, () -> Minecraft.getInstance().gui.setScreen(new ArenaBlockPickerScreen(hub))), () -> s.ironArena),
                         new Row("Floor material", "Borealis puts the northern lights under glass. Kintsugi sets fine gold seams into dark porcelain. Cycle through all twelve finishes.",
                                 new CycleControl<>(List.of(dev.felle.visuals.pvp.ArenaStyle.values()), style -> style.label, () -> s.arenaStyle, v -> s.arenaStyle = v), () -> s.ironArena),
-                        new Row("Tint", "Recolour the material while preserving its light and surface detail.",
+                        new Row("Tint", "Recolor the material while preserving its light and surface detail.",
                                 new dev.felle.visuals.ui.control.ColorWheelControl(() -> s.arenaTint, v -> s.arenaTint = v), () -> s.ironArena),
-                        new Row("Tint strength", "Zero keeps the material's own colours.",
+                        new Row("Tint strength", "Zero keeps the material's own colors.",
                                 new SliderControl(0, 1, 0.05, () -> s.arenaTintStrength, v -> s.arenaTintStrength = (float) v, v -> pct(v)), () -> s.ironArena)),
                         new Section("Physics & Reflection",
                         new Row("Reflection strength", "How strongly the material mirrors the sky and reflected entities.",
@@ -321,8 +321,8 @@ final class HubPages {
 
     private static Section auraSection(SkySettings s) {
         return Section.switched("Player aura", () -> s.auraEnabled, v -> s.auraEnabled = v,
-                new Row("Main colour", "The outer colour of the outline.", new dev.felle.visuals.ui.control.ColorWheelControl(() -> s.auraColor, c -> s.auraColor = c)),
-                new Row("Hot colour", "The colour at the inner edge and in the sparks.", new dev.felle.visuals.ui.control.ColorWheelControl(() -> s.auraColor2, c -> s.auraColor2 = c)),
+                new Row("Main color", "The outer color of the outline.", new dev.felle.visuals.ui.control.ColorWheelControl(() -> s.auraColor, c -> s.auraColor = c)),
+                new Row("Hot color", "The color at the inner edge and in the sparks.", new dev.felle.visuals.ui.control.ColorWheelControl(() -> s.auraColor2, c -> s.auraColor2 = c)),
                 new Row("Size", "How far the glow reaches from the body.", new SliderControl(0.5, 2, 0.05, () -> s.auraSize, v -> s.auraSize = (float) v, HubPages::pct)),
                 new Row("Intensity", "How bright the outline burns.", new SliderControl(0.2, 2, 0.05, () -> s.auraIntensity, v -> s.auraIntensity = (float) v, HubPages::pct)),
                 new Row("Flames", "Tongues of fire licking up the outline.", toggle(() -> s.auraFlames, v -> s.auraFlames = v)),
@@ -353,7 +353,7 @@ final class HubPages {
         return new Section("Cape tools",
                 new Row("Animate GIF / video", "Play the GIF or video on your cape, on loop, with its own timing. Off shows the first frame.",
                         toggle(() -> s.capeAnimate, v -> s.capeAnimate = v), dev.felle.visuals.cosmetics.CapeManager::selectedIsGif),
-                new Row("Cape library", "All your capes as thumbnails: search, favourites, rename, and a trash you can restore from.",
+                new Row("Cape library", "All your capes as thumbnails: search, favorites, rename, and a trash you can restore from.",
                         new ButtonControl("Open library", true,
                                 () -> net.minecraft.client.Minecraft.getInstance().gui.setScreen(new dev.felle.visuals.cosmetics.CapeLibraryScreen(hub)))),
                 new Row("Add a cape", "Any picture is stretched onto the cape; real 64x32 cape textures are used as drawn. "
@@ -452,12 +452,12 @@ final class HubPages {
                                                     MusicVisualizerClient.applyConfig();
                                                     MusicVisualizerClient.repositionLyrics();
                                                 }), () -> c.showLyrics && c.worldLyrics && c.lyricsMode == LyricsMode.STUDIO),
-                                new Row("Portrait framing", "Place new words within the centre 9 × 16 crop for vertical clips.",
+                                new Row("Portrait framing", "Place new words within the center 9 × 16 crop for vertical clips.",
                                         music(() -> c.portraitFraming, v -> {
                                             c.portraitFraming = v;
                                             MusicVisualizerClient.repositionLyrics();
                                         }), () -> c.showLyrics && c.worldLyrics && c.lyricsMode == LyricsMode.STUDIO && c.lyricsLayout != LyricsLayout.FIXED),
-                                new Row("Reveal", "Single replaces each word. Build keeps earlier words visible. Highlight colours the current word. Line shows the whole phrase.",
+                                new Row("Reveal", "Single replaces each word. Build keeps earlier words visible. Highlight colors the current word. Line shows the whole phrase.",
                                         new SegmentedControl<>(List.of(LyricsReveal.values()), reveal -> reveal.label,
                                                 () -> c.lyricsReveal, v -> { c.lyricsReveal = v; MusicVisualizerClient.applyConfig(); }), () -> c.showLyrics && (c.worldLyrics || c.showHud)),
                                 new Row("Style", "Float, Kinetic or Slow fade motion.",
@@ -466,7 +466,7 @@ final class HubPages {
                                 new Row("Font", "Duet switches to handwriting on held words and endings. Inter keeps a consistent typeface.",
                                         new CycleControl<>(List.of(LyricsFontStyle.values()), font -> font.label,
                                                 () -> c.fontStyle, v -> { c.fontStyle = v; MusicVisualizerClient.applyConfig(); })),
-                                new Row("Colors", "Text and accent colour theme.",
+                                new Row("Colors", "Text and accent color theme.",
                                         new SwatchControl(themes, () -> themeIndex(c), i -> {
                                             c.textColor = hex(MusicVisualizerConfig.THEMES.get(i).text());
                                             c.accentColor = hex(MusicVisualizerConfig.THEMES.get(i).accent());
@@ -544,13 +544,13 @@ final class HubPages {
                 .map(t -> new int[] {0xFFFFFF, t == SkyTint.ORIGINAL ? ownSwatch : t.swatch}).toArray(int[][]::new);
         BooleanSupplier shown = () -> s.style == style;
         return new Row[] {
-                new Row(style.label + " colour", "Original, Gray, Pink, Red, Amber, Green, Blue, Violet or Turquoise. Fine-tune with Hue below.",
+                new Row(style.label + " color", "Original, Gray, Pink, Red, Amber, Green, Blue, Violet or Turquoise. Fine-tune with Hue below.",
                         new SwatchControl(swatches, () -> SkyTint.matching((float) hue.getAsDouble(), (float) saturation.getAsDouble(), base), i -> {
                             SkyTint tint = SkyTint.values()[i];
                             setHue.accept(tint.hueFor(base));
                             setSaturation.accept(tint.saturation);
                         }), shown),
-                new Row("Hue", "Any colour: drag along the rainbow.",
+                new Row("Hue", "Any color: drag along the rainbow.",
                         new SliderControl(0, 360, 1, hue, setHue, v -> fmt("%.0fdeg", v))
                                 .track(t -> net.minecraft.util.Mth.hsvToRgb((float) t, 0.75f, 1f) & 0xFFFFFF), shown),
                 new Row("Saturation", "Zero is a calm gray sky; above 1 is extra vivid.",
@@ -564,7 +564,7 @@ final class HubPages {
             var presets = SkyPalette.of(style);
             if (presets.size() < 2) continue;
             int[][] swatches = presets.stream().map(p -> new int[] {p.core, p.glow}).toArray(int[][]::new);
-            out.add(new Row(style.label + " colours",
+            out.add(new Row(style.label + " colors",
                     presets.stream().map(p -> p.label).collect(java.util.stream.Collectors.joining(", ")) + ".",
                     new SwatchControl(swatches, () -> presets.indexOf(s.palette(style)), i -> s.setPalette(presets.get(i))),
                     () -> s.style == style));

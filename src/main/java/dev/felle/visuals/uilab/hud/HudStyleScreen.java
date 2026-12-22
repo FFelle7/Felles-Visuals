@@ -120,13 +120,13 @@ public final class HudStyleScreen extends LabShell<String> {
         }
         layout.add(new Row("Start from", "Choose a style and tune it below.", new CycleControl<>(HudProfile.THEMES, n -> n,
                 () -> look().name, this::applyTheme)));
-        layout.add(new Row("Match the interface", "Takes the colours, corners and font of your interface style.",
+        layout.add(new Row("Match the interface", "Takes the colors, corners and font of your interface style.",
                 new ButtonControl("Copy it", false, this::copyInterface)));
 
         layout.add(new Header("Panel"));
         layout.add(choice("Made of", "Glass, Minecraft's own panel texture, or nothing.", HudProfile.Surface.values(), v -> v.label,
                 () -> look().surface, v -> edit().surface = v, on));
-        layout.add(colour("Colour", "The panel's colour.", () -> look().background, v -> edit().background = v, glass));
+        layout.add(colour("Color", "The panel's color.", () -> look().background, v -> edit().background = v, glass));
         layout.add(colour("Texture tint", "Multiplies Minecraft's texture. White leaves it as it is.", () -> look().vanillaTint,
                 v -> edit().vanillaTint = v, vanilla));
         layout.add(slider("Opacity", "How solid the panel is.", 0, 1, 0.05, () -> look().opacity, v -> edit().opacity = (float) v, HudStyleScreen::pct, panel));
@@ -138,24 +138,24 @@ public final class HudStyleScreen extends LabShell<String> {
         layout.add(toggle("Outline", "A hairline edge.", () -> look().outline, v -> edit().outline = v, glass));
         layout.add(slider("Outline strength", "How clearly the edge shows.", 0, 1, 0.05, () -> look().outlineStrength,
                 v -> edit().outlineStrength = (float) v, HudStyleScreen::pct, () -> glass.getAsBoolean() && look().outline));
-        layout.add(colour("Outline colour", "The edge's colour.", () -> look().outlineColor, v -> edit().outlineColor = v,
+        layout.add(colour("Outline color", "The edge's color.", () -> look().outlineColor, v -> edit().outlineColor = v,
                 () -> glass.getAsBoolean() && look().outline));
-        layout.add(toggle("Edge glow", "The top edge catches the accent colour.", () -> look().edgeGlow, v -> edit().edgeGlow = v,
+        layout.add(toggle("Edge glow", "The top edge catches the accent color.", () -> look().edgeGlow, v -> edit().edgeGlow = v,
                 () -> glass.getAsBoolean() && look().outline));
         layout.add(slider("Shadow", "A soft shadow under the panel.", 0, 1, 0.05, () -> look().panelShadow,
                 v -> edit().panelShadow = (float) v, HudStyleScreen::pct, panel));
         layout.add(slider("Padding", "Space between the panel's edge and what is in it.", 0, 12, 1, () -> look().padding,
                 v -> edit().padding = (float) v, HudStyleScreen::px, on));
 
-        layout.add(new Header("Text and colour"));
-        layout.add(colour("Text colour", "The main text.", () -> look().text, v -> edit().text = v, () -> !look().rainbowText));
-        layout.add(toggle("Rainbow text", "The text cycles through the colours.", () -> look().rainbowText, v -> edit().rainbowText = v, on));
-        layout.add(colour("Accent colour", "Highlights: pressed keys, compass marks, effect times.", () -> look().accent, v -> edit().accent = v,
+        layout.add(new Header("Text and color"));
+        layout.add(colour("Text color", "The main text.", () -> look().text, v -> edit().text = v, () -> !look().rainbowText));
+        layout.add(toggle("Rainbow text", "The text cycles through the colors.", () -> look().rainbowText, v -> edit().rainbowText = v, on));
+        layout.add(colour("Accent color", "Highlights: pressed keys, compass marks, effect times.", () -> look().accent, v -> edit().accent = v,
                 () -> !look().rainbowAccent));
-        layout.add(toggle("Rainbow accent", "The accent cycles through the colours.", () -> look().rainbowAccent, v -> edit().rainbowAccent = v, on));
-        layout.add(toggle("Own secondary colour", "Off uses the accent for effect times and the like.", () -> look().labelColor >= 0,
+        layout.add(toggle("Rainbow accent", "The accent cycles through the colors.", () -> look().rainbowAccent, v -> edit().rainbowAccent = v, on));
+        layout.add(toggle("Own secondary color", "Off uses the accent for effect times and the like.", () -> look().labelColor >= 0,
                 v -> edit().labelColor = v ? look().accent : -1, on));
-        layout.add(colour("Secondary colour", "Effect times and similar.", () -> Math.max(0, look().labelColor), v -> edit().labelColor = v,
+        layout.add(colour("Secondary color", "Effect times and similar.", () -> Math.max(0, look().labelColor), v -> edit().labelColor = v,
                 () -> look().labelColor >= 0));
         layout.add(choice("Font", "Interface uses whatever the interface is set to.", HudProfile.Typeface.values(), v -> v.label,
                 () -> look().font, v -> edit().font = v, on));
@@ -172,8 +172,8 @@ public final class HudStyleScreen extends LabShell<String> {
                 () -> type != HudProfile.Type.KEYSTROKES));
         layout.add(new Row("Show", "When the widget is on screen.", new CycleControl<>(List.of(HudProfile.Rule.values()), v -> v.label,
                 () -> w.rule, v -> w.rule = v), always));
-        layout.add(toggle("Own text colour", "Overrides the look's text colour.", () -> w.color >= 0, v -> w.color = v ? 0xFFFFFF : -1, always));
-        layout.add(colour("Widget text colour", "This widget's text.", () -> Math.max(0, w.color), v -> w.color = v, () -> w.color >= 0));
+        layout.add(toggle("Own text color", "Overrides the look's text color.", () -> w.color >= 0, v -> w.color = v ? 0xFFFFFF : -1, always));
+        layout.add(colour("Widget text color", "This widget's text.", () -> Math.max(0, w.color), v -> w.color = v, () -> w.color >= 0));
         if (type == HudProfile.Type.TEXT || type == HudProfile.Type.ALERTS || type == HudProfile.Type.TARGET || type == HudProfile.Type.INVENTORY
                 || type == HudProfile.Type.SCOREBOARD) {
             layout.add(choice("Align", "Where lines sit across the widget.", HudProfile.Align.values(), v -> v.label, () -> w.align, v -> w.align = v, always));
@@ -205,9 +205,9 @@ public final class HudStyleScreen extends LabShell<String> {
             case WEATHER -> layout.add(toggle("Wind dial", "The arrow points downwind relative to your view.", () -> w.labels, v -> w.labels = v, always));
             case TARGET -> layout.add(toggle("Health bar", "A bar between the name and the numbers.", () -> w.healthBar, v -> w.healthBar = v, always));
             case ALERTS -> {
-                layout.add(colour("Warning colour", "The colour warnings flash in.", () -> w.alertColor, v -> w.alertColor = v, always));
+                layout.add(colour("Warning color", "The color warnings flash in.", () -> w.alertColor, v -> w.alertColor = v, always));
                 layout.add(toggle("Pulse", "Warnings gently pulse.", () -> w.pulse, v -> w.pulse = v, always));
-                layout.add(slider("Armour below", "Warn when a piece falls under this.", 1, 90, 1, () -> w.threshold,
+                layout.add(slider("Armor below", "Warn when a piece falls under this.", 1, 90, 1, () -> w.threshold,
                         v -> w.threshold = (int) Math.round(v), v -> Math.round(v) + "%", always));
                 layout.add(slider("Health at or below", "Health points, absorption included. 0 turns it off.", 0, 20, 1, () -> w.healthThreshold,
                         v -> w.healthThreshold = (int) Math.round(v), v -> Math.round(v) == 0 ? "Off" : Math.round(v) + " HP", always));

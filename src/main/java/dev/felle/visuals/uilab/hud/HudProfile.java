@@ -36,7 +36,7 @@ public final class HudProfile {
     }
 
     public enum Align {
-        LEFT("Left"), CENTER("Centre"), RIGHT("Right");
+        LEFT("Left"), CENTER("Center"), RIGHT("Right");
         public final String label;
         Align(String label) { this.label = label; }
     }
