@@ -127,7 +127,7 @@ public final class KillLabScreen extends LabShell<KillLabScreen.State> {
             new CycleControl<>(() -> settings.all().stream().map(p -> p.name).toList(), n -> n, () -> settings.playerPreset, v -> settings.playerPreset = v)));
         layout.add(new Row("All mobs", "Preset for every mob without its own entry below.",
             new CycleControl<>(() -> settings.all().stream().map(p -> p.name).toList(), n -> n, () -> settings.mobPreset, v -> settings.mobPreset = v)));
-        mobField = new TextFieldControl(font, "zombie, creeper, ...", 64, 130);
+        mobField = new TextFieldControl(font, "zombie, creeper", 64, 130);
         layout.add(new Row("Mob", "Type a mob id (e.g. zombie or minecraft:creeper).", mobField));
         layout.add(new Row("Give it this preset", "Assign the preset you are editing to the mob typed above.", new ButtonControl("Assign", true, this::assignMob)));
         for (var entry : settings.mobOverrides.entrySet()) {

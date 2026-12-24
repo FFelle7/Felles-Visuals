@@ -20,6 +20,7 @@ abstract class SodiumShadowPipelineMixin {
     private void fellesvisuals$shadowPipeline(TerrainRenderPass pass, OitStage oit, CallbackInfoReturnable<RenderPipeline> ci) {
         if (oit == null && !pass.isTranslucent() && SunShadows.receiving())
             ci.setReturnValue(SodiumSunShadows.pipeline(pass.supportsFragmentDiscard()));
+        else if (oit == null && pass.isTranslucent()) fellesvisuals$water(false, ci);
     }
 
     @Group(name = "fellesvisuals$shadowCompiler", min = 1, max = 1)
@@ -28,5 +29,12 @@ abstract class SodiumShadowPipelineMixin {
             @Coerce Object parameters, CallbackInfoReturnable<RenderPipeline> ci) {
         if (oit == null && !pass.isTranslucent() && SunShadows.receiving())
             ci.setReturnValue(SodiumSunShadows.pipeline(pass.supportsFragmentDiscard(), parameters));
+        else if (oit == null && pass.isTranslucent()) fellesvisuals$water(SodiumSunShadows.sphericalFog(parameters), ci);
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private static void fellesvisuals$water(boolean spherical, CallbackInfoReturnable<RenderPipeline> ci) {
+        var water = dev.felle.visuals.nativeshader.NativeSodiumWater.pipeline(spherical);
+        if (water != null) ci.setReturnValue(water);
     }
 }

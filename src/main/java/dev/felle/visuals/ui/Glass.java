@@ -18,7 +18,11 @@ public final class Glass {
             ICON_SPARKLE = texture("icon_sparkle"), ICON_PVP = texture("icon_pvp"), ICON_CAPE = texture("icon_cape"), ICON_KILLLAB = texture("icon_killlab"), ICON_AMBIENCE = texture("icon_ambience"), ICON_LIGHTS = texture("icon_lights"),
             ICON_GRID = texture("icon_grid"), ICON_SEARCH = texture("icon_search"), ICON_GEAR = texture("icon_gear"), ICON_MONITOR = texture("icon_monitor"),
             ICON_PLAY = texture("icon_play"), ICON_GLOBE = texture("icon_globe"), ICON_POWER = texture("icon_power"), ICON_BACK = texture("icon_back"), ICON_STAR = texture("icon_star"),
-            ICON_CLOUD = texture("icon_cloud"), ICON_WIND = texture("icon_wind"), ICON_DROP = texture("icon_drop"), ICON_PALETTE = texture("icon_palette");
+            ICON_CLOUD = texture("icon_cloud"), ICON_WIND = texture("icon_wind"), ICON_DROP = texture("icon_drop"), ICON_PALETTE = texture("icon_palette"),
+            ICON_KEYS = texture("icon_keys"), ICON_PROFILES = texture("icon_profiles"), ICON_LAYOUT = texture("icon_layout"), ICON_CHAT = texture("icon_chat"),
+            ICON_CLOCK = texture("icon_clock"), ICON_EYE = texture("icon_eye"), ICON_USER = texture("icon_user"), ICON_CAMERA = texture("icon_camera"),
+            ICON_BAG = texture("icon_bag"), ICON_GAUGE = texture("icon_gauge"), ICON_SHIELD = texture("icon_shield"), ICON_TARGET = texture("icon_target"),
+            ICON_PIN = texture("icon_pin"), ICON_TAG = texture("icon_tag"), ICON_FRIENDS = texture("icon_friends");
     public static final Identifier LOGO = Identifier.fromNamespaceAndPath("fellesvisuals", "icon.png");
     private static final int MASK = 64, HALF = 32;
 
@@ -51,6 +55,17 @@ public final class Glass {
             float blend = top == bottom ? 0f : Math.clamp(2f * R / H - 0.5f, 0f, 0.5f);
             int upper = blend == 0 ? top : lerp(top, bottom, blend);
             int lower = blend == 0 ? bottom : lerp(top, bottom, 1f - blend);
+            if (top == bottom && H == 2 * R) {
+                // A pill or a dot: one cap for each end instead of four corners.
+                if (W == H) g.blit(RenderPipelines.GUI_TEXTURED, CIRCLE, X, Y, 0, 0, W, H, MASK, MASK, MASK, MASK, top);
+                else {
+                    g.blit(RenderPipelines.GUI_TEXTURED, CIRCLE, X, Y, 0, 0, R, H, HALF, MASK, MASK, MASK, top);
+                    g.blit(RenderPipelines.GUI_TEXTURED, CIRCLE, X + W - R, Y, HALF, 0, R, H, HALF, MASK, MASK, MASK, top);
+                    g.fill(X + R, Y, X + W - R, Y + H, top);
+                }
+                g.pose().popMatrix();
+                return;
+            }
             corner(g, CIRCLE, X, Y, R, 0, 0, upper);
             corner(g, CIRCLE, X + W - R, Y, R, HALF, 0, upper);
             corner(g, CIRCLE, X, Y + H - R, R, 0, HALF, lower);
@@ -183,8 +198,9 @@ public final class Glass {
         return out;
     }
 
-    /** Frame-rate independent exponential approach. */
+    /** Frame-rate independent exponential approach; at once with Reduced motion. */
     public static float approach(float value, float target, float dt, float speed) {
+        if (Motion.still) return target;
         return target + (value - target) * (float) Math.exp(-speed * dt);
     }
 }

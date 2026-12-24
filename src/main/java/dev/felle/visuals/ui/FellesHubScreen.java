@@ -27,17 +27,20 @@ import net.minecraft.network.chat.Component;
 /** In-game settings hub. Controls apply live and settings are saved when the hub closes. */
 public final class FellesHubScreen extends Screen {
     private enum Tab {
-        MODULES("Modules", Glass.ICON_GRID), COSMETICS("Cosmetics", Glass.ICON_CAPE), SETTINGS("Settings", Glass.ICON_GEAR);
+        MODULES("Mods", "Search modules", Glass.ICON_GRID), COSMETICS("Locker", "Search cosmetics", Glass.ICON_CAPE),
+        FRIENDS("Friends", "Search friends", Glass.ICON_FRIENDS), PROFILES("Profiles", "Search modules", Glass.ICON_PROFILES), KEYS("Keys", "Search keys", Glass.ICON_KEYS),
+        SETTINGS("Settings", "Search settings", Glass.ICON_GEAR);
+        static final Tab[] ALL = values();
         final String label, prompt;
         final net.minecraft.resources.Identifier icon;
-        Tab(String label, net.minecraft.resources.Identifier icon) {
+        Tab(String label, String prompt, net.minecraft.resources.Identifier icon) {
             this.label = label;
             this.icon = icon;
-            this.prompt = "Search " + label.toLowerCase(Locale.ROOT) + "...";
+            this.prompt = prompt;
         }
     }
 
-    static final int BRAND = 0x7FA8FF;
+    static final int BRAND = UiContext.BRAND & 0xFFFFFF;
     private static final float ROW = 22, TOP = 34;
     private static final Map<String, Float> SCROLL = new HashMap<>();
     private static Tab lastTab = Tab.MODULES;
@@ -57,7 +60,15 @@ public final class FellesHubScreen extends Screen {
     private final Screen parent;
     private List<HubPage> pages;
     private HubPage settingsPage;
-    private int cosmeticsIndex = -1;
+    private int cosmeticsIndex = -1, profilesIndex = -1, keysIndex = -1, fitsIndex = -1;
+    /** The locker shows saved outfits instead of the catalog. */
+    private boolean lockerFits;
+    /** The pages of the Friends tab, in the order of its rail, and the one that is open. */
+    private List<HubPage> friendsPages = List.of();
+    private int friendsAt;
+    private static int lastFriends;
+    /** The page whose groups the Settings tab was opened at, until the player goes elsewhere. */
+    private String openedAt;
     private Tab tab = Tab.MODULES;
     /** Page index open in the Modules tab, or -1 for the card grid. */
     private int detail = -1;
@@ -66,9 +77,11 @@ public final class FellesHubScreen extends Screen {
     private EditBox search;
     private boolean swallowSlash, layoutReady, draggingScroll;
     private float scrollGrab;
-    private float open, viewFade = 1, scroll, scrollTarget, contentHeight, closeHover;
+    private float open, viewFade = 1, scroll, scrollTarget, contentHeight, closeHover, searchGlow;
+    /** Frames drawn since the window was laid out. */
+    private int warm;
     private float tabX = Float.NaN, tabW;
-    private final float[] tabHover = new float[Tab.values().length];
+    private final float[] tabHover = new float[Tab.ALL.length];
     private long lastFrame;
     private GlassControl dragging;
     private int dragButton;
@@ -109,10 +122,17 @@ public final class FellesHubScreen extends Screen {
         releaseDrag();
         layoutReady = false;
         lastFrame = 0;
+        warm = 0;
+        if (leaving == this) leaving = null;
         if (pages == null) {
             pages = HubPages.build(this);
             cards = new ModuleCards(pages.size());
             cosmeticsIndex = indexOf("cosmetics");
+            profilesIndex = indexOf("interface/profiles");
+            keysIndex = indexOf("interface/bindings");
+            fitsIndex = indexOf("interface/fits");
+            friendsPages = pages.stream().filter(page -> HubPlaces.of(page.id()) == HubPlaces.FRIENDS).toList();
+            friendsAt = Math.min(lastFriends, Math.max(0, friendsPages.size() - 1));
             restore(requestedPage);
             requestedPage = null;
         }
@@ -133,12 +153,48 @@ public final class FellesHubScreen extends Screen {
         else if (target.equals("home") || target.equals("modules")) tab = Tab.MODULES;
         else if (target.equals("cosmetics")) tab = Tab.COSMETICS;
         else if (target.equals("settings")) tab = Tab.SETTINGS;
-        else if (indexOf(target) > 0) {
-            tab = Tab.MODULES;
-            detail = indexOf(target);
-            if (!category.contains(pages.get(detail))) category = HubCategory.ALL;
-        } else tab = Tab.MODULES;
+        else if (target.equals("friends") && !friendsPages.isEmpty()) tab = Tab.FRIENDS;
+        else if (indexOf(target) > 0) land(indexOf(target));
+        else tab = Tab.MODULES;
         scroll = scrollTarget = SCROLL.getOrDefault(viewKey(), 0f);
+    }
+
+    /** Goes to where a page lives: its card's page, its tab, the locker or its groups on the Settings tab. */
+    private void land(int index) {
+        HubPage page = pages.get(index);
+        openedAt = null;
+        switch (HubPlaces.of(page.id())) {
+            case PROFILES -> tab = Tab.PROFILES;
+            case KEYS -> tab = Tab.KEYS;
+            case FRIENDS -> {
+                tab = Tab.FRIENDS;
+                friendsAt = friendsPages.indexOf(page);
+            }
+            case LOCKER -> {
+                tab = Tab.COSMETICS;
+                lockerFits = true;
+            }
+            case SETTINGS -> {
+                tab = Tab.SETTINGS;
+                openedAt = page.id();
+                if (!page.sections().isEmpty() && !page.sections().getFirst().rows().isEmpty()) show(page.sections().getFirst().rows().getFirst());
+            }
+            default -> {
+                tab = Tab.MODULES;
+                detail = index;
+                if (!category.contains(page)) category = HubCategory.ALL;
+            }
+        }
+    }
+
+    /** Scrolls the open page to {@code row}, unfolds its group and marks it for a moment. */
+    private void show(Row row) {
+        HubPage current = detailPage();
+        if (current == null) return;
+        for (Section section : current.sections())
+            if (section.rows().contains(row) && HubUiState.folded(current.id(), section.title())) HubUiState.toggle(current.id(), section.title());
+        pendingRow = flashRow = row;
+        flash = 1.8f;
     }
 
     private int indexOf(String id) {
@@ -154,15 +210,28 @@ public final class FellesHubScreen extends Screen {
             else super.extractBackground(g, mouseX, mouseY, a);
             return;
         }
+        Motion.backdrop(open);
         if (HubLook.get().blur) extractBlurredBackground(g);
+        dim(g);
+    }
+
+    /** The game steps back a little, so the window in front of it holds the eye. */
+    private void dim(GuiGraphicsExtractor g) {
+        g.fillGradient(0, 0, width, height, Glass.fade(0x2405040A, open), Glass.fade(0x5405040A, open));
     }
 
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float a) {
         long now = System.nanoTime();
         float dt = lastFrame == 0 ? 0 : Math.min(0.25f, (now - lastFrame) / 1e9f);
         lastFrame = now;
-        open = HubLook.get().openingFade ? Glass.approach(open, 1f, dt, 12f) : 1f;
-        viewFade = 1f;
+        // Building the first page can take longer than the whole opening, so its first frames count as short ones.
+        if (warm < 2) {
+            warm++;
+            dt = Math.min(dt, .034f);
+        }
+        if (leaving != this) open = Motion.opening(open, dt);
+        viewFade = Motion.settle(viewFade, 1, dt, Motion.ARRIVE);
+        turn = Motion.settle(turn, 1, dt, Motion.ARRIVE);
         scroll = Glass.approach(scroll, scrollTarget, dt, 18f);
         if (Math.abs(scroll - scrollTarget) < .05f) scroll = scrollTarget;
         layout(dt);
@@ -172,37 +241,100 @@ public final class FellesHubScreen extends Screen {
         cards.begin();
         hint = "";
 
+        Motion.push(g, wx + ww / 2, wy + wh / 2, open);
         UiContext base = new UiContext(g, font, mouseX, mouseY, dt, accent, open, true);
         drawWindow(base);
         drawTopBar(base, mouseX, mouseY, dt);
-        UiContext view = base.withFade(open * viewFade);
-        switch (tab) {
+        UiContext view = viewFade == 1 ? base : base.withFade(open * viewFade);
+        // The locker's previews are released as it closes, so only its window fades out.
+        if (leaving != this || tab != Tab.COSMETICS) switch (tab) {
             case MODULES -> {
                 if (detail >= 0) drawDetail(base, pages.get(detail), false, mouseX, mouseY, dt);
                 else drawGrid(view, mouseX, mouseY);
             }
             case COSMETICS -> drawCosmetics(base, mouseX, mouseY, dt);
-            case SETTINGS -> drawDetail(base, settingsPage(), false, mouseX, mouseY, dt);
+            case FRIENDS -> {
+                friendsRail(base);
+                drawDetail(base, detailPage(), false, mouseX, mouseY, dt);
+            }
+            case PROFILES, KEYS, SETTINGS -> drawDetail(base, detailPage(), false, mouseX, mouseY, dt);
         }
         layoutReady = true;
         if (getFocused() instanceof EditBox box && !box.visible) setFocused(null);
         if (hint.isEmpty()) hint = cards.hint;
         drawHintBar(base);
-        super.extractRenderState(g, mouseX, mouseY, a);
+        // Vanilla text boxes cannot fade, so they go at once when the window closes.
+        if (leaving != this) {
+            super.extractRenderState(g, mouseX, mouseY, a);
+        }
+        g.pose().popMatrix();
     }
 
     private HubPage settingsPage() {
-        if (settingsPage == null) settingsPage = SettingsPage.create();
+        if (settingsPage == null) settingsPage = withClientGroups(SettingsPage.create());
         return settingsPage;
+    }
+
+    /** The settings of pages that are not modules, as groups of the Settings tab; the rows are the pages' own. */
+    private HubPage withClientGroups(HubPage own) {
+        List<Section> sections = new ArrayList<>(own.sections());
+        int at = Math.min(2, sections.size());
+        for (HubPage page : pages) {
+            if (HubPlaces.of(page.id()) != HubPlaces.SETTINGS) continue;
+            for (int i = 0; i < page.sections().size(); i++) {
+                Section section = page.sections().get(i);
+                sections.add(at++, i > 0 ? new Section(page.title() + " · " + section.title(), section.toggle(), section.enabled(), section.rows())
+                        : page.master() instanceof dev.felle.visuals.ui.control.ToggleControl toggle
+                        ? new Section(page.title(), toggle, toggle::value, section.rows()) : new Section(page.title(), section.rows()));
+            }
+        }
+        return new HubPage(own.id(), own.title(), own.subtitle(), own.icon(), own.accent(), own.master(), own.status(), List.copyOf(sections));
     }
 
     private int accent() {
         return HubLook.get().accent(switch (tab) {
             case MODULES -> detail >= 0 ? pages.get(detail).accent() : BRAND;
             case COSMETICS -> cosmeticsIndex >= 0 ? pages.get(cosmeticsIndex).accent() : BRAND;
-            case SETTINGS -> settingsPage().accent();
+            case FRIENDS, PROFILES, KEYS, SETTINGS -> detailPage().accent();
         });
     }
+
+    /** FClient's own color, or the player's: tabs, choices, focus and the pointer's highlights. */
+    private static int brand() { return HubLook.get().accent(BRAND); }
+
+    private boolean available(Tab t) {
+        return switch (t) {
+            case FRIENDS -> !friendsPages.isEmpty();
+            case PROFILES -> profilesIndex > 0;
+            case KEYS -> keysIndex > 0;
+            default -> true;
+        };
+    }
+
+    /** Draws the list of the Friends tab's pages and leaves the rest of the window to the open one. */
+    private void friendsRail(UiContext ui) {}
+
+    /** Opens a page of the Friends tab. What was searched on the last one is over. */
+    private void openFriends(int index) {
+        if (index == friendsAt) return;
+        remember();
+        friendsAt = index;
+        tabQueries.remove(Tab.FRIENDS);
+        updateSearchBox();
+        changedView();
+    }
+
+    /** What is typed on the Friends tab; its lists look for names themselves. */
+    String friendsQuery() { return tabQueries.getOrDefault(Tab.FRIENDS, ""); }
+
+    /** Whether typing narrows the open page down to the settings that match. */
+    private boolean filtersRows() { return tab == Tab.SETTINGS || tab == Tab.FRIENDS && detailPage().id().equals("friends/privacy"); }
+
+    /** The locker's catalog is open, rather than its saved outfits. */
+    private boolean library() { return tab == Tab.COSMETICS && !lockerFits; }
+
+    /** Typing in these tabs searches all modules; the others search themselves. */
+    private boolean findsModules() { return tab == Tab.MODULES || tab == Tab.PROFILES; }
 
     private void layout(float dt) {
         float scale = HubLook.get().windowScale;
@@ -230,7 +362,7 @@ public final class FellesHubScreen extends Screen {
         float brandRight = wx + 16 + font.width("FELLESVISUALS") + 8;
         String version = FabricLoader.getInstance().getModContainer("fellesvisuals").map(c -> "v" + c.getMetadata().getVersion().getFriendlyString()).orElse("");
 
-        Tab[] all = Tab.values();
+        Tab[] all = java.util.Arrays.stream(Tab.ALL).filter(this::available).toArray(Tab[]::new);
         boolean labels = ww >= 530;
         float[] widths = new float[all.length];
         float total = 0;
@@ -295,9 +427,13 @@ public final class FellesHubScreen extends Screen {
     private static boolean hitTest(double mx, double my, float x, float y, float w, float h) { return mx >= x && mx < x + w && my >= y && my < y + h; }
 
     private void drawSearch(UiContext ui, float x, float y, float w) {
-        Glass.rect(ui.g(), x, y, w, 18, 5, ui.c(0x16FFFFFF));
-        Glass.outline(ui.g(), x, y, w, 18, 5, ui.c(search.isFocused() ? 0xA075E9FF : 0x40FFFFFF), ui.c(0x18FFFFFF));
-        Glass.image(ui.g(), Glass.ICON_SEARCH, x + 7, y + 5, 8, 8, ui.c(UiContext.TEXT_DIM));
+        boolean over = hitTest(ui.mouseX(), ui.mouseY(), x, y, w, 18);
+        searchGlow = Motion.settle(searchGlow, search.isFocused() ? 1 : over ? .35f : 0, ui.dt(), Motion.HOVER);
+        int lit = brand() | 0xFF000000;
+        if (searchGlow > .5f) Glass.glow(ui.g(), x, y, w, 18, 5, ui.c(Glass.withAlpha(lit, Math.round(60 * searchGlow))));
+        Glass.rect(ui.g(), x, y, w, 18, 5, ui.c(0x8C08080F));
+        Glass.outline(ui.g(), x, y, w, 18, 5, ui.c(Glass.lerp(0x34FFFFFF, Glass.withAlpha(lit, 0xD0), searchGlow)), ui.c(Glass.lerp(0x16FFFFFF, Glass.withAlpha(lit, 0x80), searchGlow)));
+        Glass.image(ui.g(), Glass.ICON_SEARCH, x + 7, y + 5, 8, 8, ui.c(Glass.lerp(UiContext.TEXT_DIM, UiContext.TEXT, searchGlow)));
         search.setX(Math.round(x + 20));
         search.setY(Math.round(y + 5));
         int fieldWidth = Math.max(1, Math.round(w - 24));
@@ -311,8 +447,7 @@ public final class FellesHubScreen extends Screen {
             ui.text(font.width(tab.prompt) <= w - 24 ? tab.prompt : ui.fit("Search", w - 24),
                     x + 20, y + 5, UiContext.TEXT_DIM);
         }
-        if (hitTest(ui.mouseX(), ui.mouseY(), x, y, w, 18))
-            hint = "Focus search with / or Ctrl+F.";
+        if (over) hint = "Focus search with / or Ctrl+F.";
     }
 
     private float drawCategories(UiContext ui) {
@@ -363,15 +498,97 @@ public final class FellesHubScreen extends Screen {
         long start = System.nanoTime();
         while (nextSearchPage < pages.size()) {
             int index = nextSearchPage++;
-            if (!listed(index) || pages.get(index).sectionsReady()) continue;
+            if (!searchable(index) || pages.get(index).sectionsReady()) continue;
             pages.get(index).prepareSections();
             if (System.nanoTime() - start >= 1_000_000L) break;
         }
         return nextSearchPage >= pages.size();
     }
 
-    /** Cosmetics has a tab of its own, so it is not also listed as a module. */
-    private boolean listed(int index) { return index > 0 && index != cosmeticsIndex; }
+    /** Whether a page is a module with a card. Cosmetics, profiles, keys and other client pages have places of their own. */
+    private boolean listed(int index) { return searchable(index) && HubPlaces.of(pages.get(index).id()) == HubPlaces.GRID; }
+
+    /** Settings are found wherever their page lives. */
+    private boolean searchable(int index) { return index > 0 && index != cosmeticsIndex; }
+
+    /** A page or window that is not a module, offered above the cards when a search names it. */
+    private record Place(String label, String about, net.minecraft.resources.Identifier icon, String words, Runnable open) {}
+
+    private List<Place> places;
+    private List<Place> found = List.of();
+    private String foundFor = "";
+    private boolean foundExactly;
+    private float placesHeight;
+
+    private List<Place> places() {
+        if (places != null) return places;
+        List<Place> all = new ArrayList<>();
+        for (int i = 1; i < pages.size(); i++) {
+            HubPage page = pages.get(i);
+            int index = i;
+            if (searchable(i) && HubPlaces.of(page.id()) != HubPlaces.GRID)
+                all.add(new Place(page.title(), page.subtitle(), page.icon(), HubPlaces.words(page.id()), () -> openModule(index)));
+        }
+        all.add(new Place("HUD Editor", "Move and restyle what is on screen", Glass.ICON_LAYOUT, "hud editor|edit hud|hud|arrange widgets|move hud", this::editHud));
+        all.add(new Place("Locker", "Capes, wings, hats and auras", Glass.ICON_CAPE, "locker|cosmetics|capes|wings|headwear|auras", () -> {
+            lockerFits = false;
+            selectTab(Tab.COSMETICS);
+        }));
+        all.add(new Place("Settings", "Appearance, motion and main menu", Glass.ICON_GEAR,
+                "settings|options|appearance|reduced motion|accent color|main menu|menu background|window size", () -> selectTab(Tab.SETTINGS)));
+        return places = List.copyOf(all);
+    }
+
+    /** The places {@code text} names, the best first; worked out once per search. */
+    private List<Place> placesFor(String text) {
+        if (text.equals(foundFor)) return found;
+        foundFor = text;
+        String needle = text.toLowerCase(Locale.ROOT);
+        List<Place> exact = new ArrayList<>(), near = new ArrayList<>();
+        for (Place place : places()) {
+            int match = HubPlaces.match(place.words(), needle);
+            if (match == 2) exact.add(place);
+            else if (match == 1) near.add(place);
+        }
+        foundExactly = !exact.isEmpty();
+        exact.addAll(near);
+        return found = exact.size() > 4 ? List.copyOf(exact.subList(0, 4)) : List.copyOf(exact);
+    }
+
+    /** Leaves the search behind and goes to {@code place}. */
+    private void go(Place place) {
+        search.setFocused(false);
+        setFocused(null);
+        query = "";
+        updateSearchBox();
+        place.open().run();
+    }
+
+    private float drawPlaces(UiContext ui, List<Place> list, float y) {
+        ui.text("GO TO", cx + 2, y, UiContext.TEXT_DIM);
+        y += 12;
+        float rowH = 24;
+        for (int i = 0; i < list.size(); i++) {
+            Place place = list.get(i);
+            float ry = y + i * (rowH + 3);
+            boolean over = ui.interactive() && hitTest(ui.mouseX(), ui.mouseY(), cx, ry, cw, rowH);
+            int lit = brand() | 0xFF000000;
+            ui.card(cx, ry, cw, rowH);
+            Glass.rect(ui.g(), cx, ry, cw, rowH, UiContext.CARD_RADIUS, ui.c(Glass.withAlpha(lit, over ? 0x3C : 0x1E)));
+            if (place == keyFocus) focusRing(ui, cx + 1, ry + 1, cw - 2, rowH - 2);
+            Glass.image(ui.g(), place.icon(), cx + 9, ry + 6, 12, 12, ui.c(lit));
+            ui.text(place.label(), cx + 28, ry + 8, UiContext.TEXT);
+            float at = cx + 28 + font.width(place.label()) + 10;
+            if (at + font.width(place.about()) < cx + cw - 24) ui.text(place.about(), at, ry + 8, UiContext.TEXT_DIM);
+            Glass.image(ui.g(), Glass.ICON_RIGHT, cx + cw - 18, ry + 7, 9, 9, ui.c(over ? UiContext.TEXT : UiContext.TEXT_DIM));
+            float top = Math.max(ry, viewTop), bottom = Math.min(ry + rowH, viewBottom);
+            if (bottom > top) hits.add(new Hit(cx, top, cw, bottom - top, () -> go(place)));
+            if (over) hint = place.about() + ".";
+        }
+        return y + list.size() * (rowH + 3) + 7;
+    }
+
+    private void editHud() { minecraft.gui.setScreen(new dev.felle.visuals.uilab.hud.HudEditorScreen(this)); }
 
     // ---- module grid
 
@@ -396,20 +613,31 @@ public final class FellesHubScreen extends Screen {
         ui.g().enableScissor(Math.round(cx - 4), Math.round(viewTop), Math.round(cx + cw + 4), Math.round(viewBottom));
         float y = viewTop + 2 - scroll;
         float start = y;
-        if (!shown.isEmpty()) y += cards.draw(inner, pages, shown, cx, y, cw, viewTop, viewBottom) + 14;
+        List<Place> named = q.isEmpty() ? List.of() : placesFor(q);
+        if (!named.isEmpty()) y = drawPlaces(inner, named, y);
+        placesHeight = y - start;
+        if (!shown.isEmpty()) y += cards.draw(inner, pages, shown, cx, y, cw, viewTop, viewBottom, viewFade) + 14;
+        if (keyFocus instanceof Integer page) {
+            ModuleCards.Hit card = cards.of(page);
+            if (card != null) focusRing(ui, card.x() + 1, card.y() + 1, card.w() - 2, card.h() - 2);
+        }
+        gridShown = shown;
         if (!settings.isEmpty()) y = drawSettingHits(inner, settings, y, mouseX, mouseY);
         contentHeight = y - start + 6;
         if (!q.isEmpty() && nextSearchPage < pages.size()) {
-            if (shown.isEmpty()) ui.centered("Searching settings…", cx + cw / 2, viewTop + 40, UiContext.TEXT_FAINT);
+            if (shown.isEmpty() && named.isEmpty()) ui.centered("Searching settings…", cx + cw / 2, viewTop + 40, UiContext.TEXT_DIM);
             else if (hint.isEmpty()) hint = "Searching settings…";
-        } else if (shown.isEmpty() && settings.isEmpty()) {
-            String empty = q.isEmpty() ? "No modules match these filters" : "Nothing matches \"" + q + "\"";
-            ui.centered(ui.fit(empty, cw), cx + cw / 2, viewTop + 40, UiContext.TEXT_FAINT);
+        } else if (shown.isEmpty() && settings.isEmpty() && named.isEmpty()) {
+            if (q.isEmpty()) drawEmpty(ui, "No modules match these filters", "Every module here is hidden by a filter.", "Show all", this::showAll);
+            else drawEmpty(ui, "Nothing matches \"" + q + "\"", "Try a shorter word, or clear the search.", "Clear search", CLEAR_SEARCH);
         }
         ui.g().disableScissor();
         clampScroll();
         scrollFades(ui);
     }
+
+    /** Clears whatever filters the grid has. */
+    private void showAll() { resetResults(); }
 
     /** One setting found by search: which module, which group, which row. */
     private record SettingHit(int page, Section section, Row row) {
@@ -421,7 +649,9 @@ public final class FellesHubScreen extends Screen {
         String needle = q.toLowerCase(Locale.ROOT);
         List<SettingHit> byName = new ArrayList<>(), byHint = new ArrayList<>();
         for (int i = 1; i < pages.size(); i++) {
-            if (!listed(i)) continue;
+            if (!searchable(i)) continue;
+            // The other Friends pages hold players, not settings.
+            if (HubPlaces.of(pages.get(i).id()) == HubPlaces.FRIENDS && !pages.get(i).id().equals("friends/privacy")) continue;
             for (Section section : pages.get(i).sections()) {
                 for (Row row : section.rows()) {
                     if (row.label().toLowerCase(Locale.ROOT).contains(needle)) byName.add(new SettingHit(i, section, row));
@@ -435,11 +665,10 @@ public final class FellesHubScreen extends Screen {
 
     /** The "Settings" part of search results; a click opens the module at that setting. */
     private float drawSettingHits(UiContext ui, List<SettingHit> found, float y, int mouseX, int mouseY) {
-        ui.text("SETTINGS", cx + 2, y, UiContext.TEXT_FAINT);
+        ui.text("SETTINGS", cx + 2, y, UiContext.TEXT_DIM);
         y += 13;
         float rowH = 22;
-        Glass.gradient(ui.g(), cx, y, cw, found.size() * rowH + 4, 10, ui.c(0x16FFFFFF), ui.c(0x0EFFFFFF));
-        Glass.outline(ui.g(), cx, y, cw, found.size() * rowH + 4, 10, ui.c(0x24FFFFFF), ui.c(0x0AFFFFFF));
+        ui.card(cx, y, cw, found.size() * rowH + 4);
         y += 2;
         for (int i = 0; i < found.size(); i++) {
             SettingHit hit = found.get(i);
@@ -448,16 +677,23 @@ public final class FellesHubScreen extends Screen {
             if (ry + rowH < viewTop || ry > viewBottom) continue;
             boolean over = ui.interactive() && hitTest(mouseX, mouseY, cx, ry, cw, rowH) && mouseY >= viewTop && mouseY < viewBottom;
             if (over) {
-                Glass.rect(ui.g(), cx + 3, ry + 1, cw - 6, rowH - 2, 8, ui.c(0x14FFFFFF));
+                Glass.rect(ui.g(), cx + 3, ry + 1, cw - 6, rowH - 2, UiContext.BUTTON_RADIUS, ui.c(0x14FFFFFF));
                 hint = hit.row().hint();
             }
             if (i > 0) Glass.rect(ui.g(), cx + 12, ry, cw - 24, 1f / Glass.scale(), 0, ui.c(0x12FFFFFF));
             Glass.image(ui.g(), page.icon(), cx + 10, ry + 4, 14, 14, ui.c(0xFF000000 | page.accent()));
             String path = page.title() + "  ›  " + hit.section().title();
-            float pathW = Math.min(font.width(path), cw * 0.45f);
+            float pathW = font.width(path);
             String label = hit.row().label().isBlank() ? hit.row().hint() : hit.row().label();
-            ui.text(ui.fit(label, cw - pathW - 60), cx + 32, ry + 7, UiContext.TEXT);
-            ui.text(ui.fit(path, pathW), cx + cw - 26 - pathW, ry + 7, UiContext.TEXT_FAINT);
+            if (font.width(label) + pathW + 66 <= cw) {
+                ui.text(label, cx + 32, ry + 7, UiContext.TEXT);
+                ui.text(path, cx + cw - 26 - pathW, ry + 7, UiContext.TEXT_FAINT);
+            } else {
+                // Too narrow for both side by side: where it lives goes under what it is.
+                ui.text(ui.fit(label, cw - 58), cx + 32, ry + 2, UiContext.TEXT);
+                if (pathW > cw - 58) path = page.title();
+                ui.text(ui.fit(path, cw - 58), cx + 32, ry + 11, UiContext.TEXT_FAINT);
+            }
             Glass.image(ui.g(), Glass.ICON_RIGHT, cx + cw - 18, ry + 6, 9, 9, ui.c(over ? UiContext.TEXT : UiContext.TEXT_FAINT));
             float top = Math.max(ry, viewTop), bottom = Math.min(ry + rowH, viewBottom);
             if (bottom > top) hits.add(new Hit(cx, top, cw, bottom - top, () -> jumpTo(hit)));
@@ -467,19 +703,26 @@ public final class FellesHubScreen extends Screen {
 
     /** Opens the setting's module, unfolds its group and scrolls the row into view with a brief highlight. */
     private void jumpTo(SettingHit hit) {
-        HubPage page = pages.get(hit.page());
-        if (HubUiState.folded(page.id(), hit.section().title())) HubUiState.toggle(page.id(), hit.section().title());
         openModule(hit.page());
-        pendingRow = hit.row();
-        flashRow = hit.row();
-        flash = 1.8f;
+        show(hit.row());
     }
 
-    private void heading(UiContext ui, String text, float x, float y) {
+    /** A page's title, half as large again where it fits, always on whole pixels; {@code y} is the middle of the line. */
+    private void heading(UiContext ui, String text, float x, float y, float room) {
+        float pixel = Glass.scale(), size = Math.max(1, (float) Math.floor(Math.min(1.5f, room / Math.max(1, font.width(text))) * pixel) / pixel);
         ui.g().pose().pushMatrix();
-        ui.g().pose().translate(x, y);
-        ui.g().pose().scale(1.5f, 1.5f);
-        ui.text(text, 0, 0, UiContext.TEXT);
+        ui.g().pose().translate(Math.round(x), Math.round(y - 4 * size));
+        ui.g().pose().scale(size, size);
+        ui.text(size == 1 ? ui.fit(text, room) : text, 0, 0, UiContext.TEXT);
+        ui.g().pose().popMatrix();
+    }
+
+    /** Points right while a group is folded and down when it is open. */
+    private static void chevron(UiContext ui, float centerX, float centerY, float down, int color) {
+        ui.g().pose().pushMatrix();
+        ui.g().pose().translate(centerX, centerY);
+        ui.g().pose().rotate((float) Math.PI / 2 * down);
+        Glass.image(ui.g(), Glass.ICON_RIGHT, -4, -4, 8, 8, ui.c(color));
         ui.g().pose().popMatrix();
     }
 
@@ -512,13 +755,12 @@ public final class FellesHubScreen extends Screen {
         base.text("3D PLAYER PREVIEW", px + 2, bodyTop, UiContext.TEXT_DIM);
         cx = px + pw + 12;
         cw = wx + ww - 16 - cx;
-        base.text(cosmeticsFilter.catalog() ? "COSMETICS CATALOG" : cosmeticsFilter.label.toUpperCase(Locale.ROOT),
+        base.text(cosmeticsFilter.catalog() && !lockerFits ? "Catalog" : lockerFits ? "Saved outfits" : cosmeticsFilter.label,
                 cx + 2, bodyTop, UiContext.TEXT_DIM);
         bodyTop += 14;
         HubLook look = HubLook.get();
         float controlsY = bodyBottom - 48;
-        Glass.gradient(base.g(), px, bodyTop, pw, bodyBottom - bodyTop, 9, base.c(0x21FFFFFF), base.c(0x12070D12));
-        Glass.outline(base.g(), px, bodyTop, pw, bodyBottom - bodyTop, 9, base.c(0x4CFFFFFF), base.c(0x24FFFFFF));
+        base.card(px, bodyTop, pw, bodyBottom - bodyTop);
         String worn = CosmeticsLibrary.activeName(FellesVisualsClient.settings());
         String equipped = worn.equals("Nothing worn") ? worn : "Equipped · " + worn;
         String caption = base.fit(equipped, pw - 22);
@@ -530,7 +772,7 @@ public final class FellesHubScreen extends Screen {
             cosmeticsLibrary.drawWornPreview(base, px + 4, bodyTop + 23, px + pw - 4, controlsY + 20);
         float rowY = controlsY + 24;
         Glass.rect(base.g(), px + 6, rowY - 3, pw - 12, 1f / Glass.scale(), 0, base.c(0x30FFFFFF));
-        base.text(base.fit("Tiles per row: " + look.cosmeticsPerRow, pw - 52), px + 7, rowY + 5, UiContext.TEXT_DIM);
+        base.text(TILES[Math.clamp(look.cosmeticsPerRow, 2, 8)], px + 7, rowY + 5, UiContext.TEXT_DIM);
         cosmeticsButton(base, "-", px + pw - 44, rowY, 18, () -> {
             look.cosmeticsPerRow = Math.max(2, look.cosmeticsPerRow - 1); HubLook.save();
         });
@@ -541,7 +783,7 @@ public final class FellesHubScreen extends Screen {
             hint = "Hold and drag in any direction to rotate the player.";
         if (hitTest(mouseX, mouseY, px, bodyTop + 5, pw, 18)) hint = equipped;
         viewTop = bodyTop;
-        if (cosmeticsFilter == CosmeticsLibrary.Filter.CAPES) {
+        if (library() && cosmeticsFilter == CosmeticsLibrary.Filter.CAPES) {
             float x = cx;
             for (var source : CosmeticsLibrary.CapeSource.values()) {
                 float w = font.width(source.label) + 12;
@@ -549,6 +791,7 @@ public final class FellesHubScreen extends Screen {
                 cosmeticsChip(base, source.label, x, viewTop, w, capeSource == source, () -> {
                     capeSource = source;
                     scroll = scrollTarget = 0;
+                    viewFade = 0;
                 });
                 x += w + 4;
             }
@@ -563,22 +806,22 @@ public final class FellesHubScreen extends Screen {
                         default -> false;
                     }).toList();
         }
-        boolean showCloth = cosmeticsFilter == CosmeticsLibrary.Filter.CAPES && !FellesVisualsClient.settings().hideCapes
+        boolean showCloth = library() && cosmeticsFilter == CosmeticsLibrary.Filter.CAPES && !FellesVisualsClient.settings().hideCapes
                 && !clothShortcuts.isEmpty() && cw >= 300 && viewBottom - viewTop >= 150 && search.getValue().isBlank();
         if (showCloth) viewBottom -= 47;
-        if (cosmeticsIndex >= 0) drawSections(base, pages.get(cosmeticsIndex), true, mouseX, mouseY, dt);
-        if (showCloth) drawClothShortcuts(base.withAccent(HubLook.get().accent(0x55DAE9)));
+        if (lockerFits) drawSections(base, pages.get(fitsIndex), false, mouseX, mouseY, dt);
+        else if (cosmeticsIndex >= 0) drawSections(base, pages.get(cosmeticsIndex), true, mouseX, mouseY, dt);
+        if (showCloth) drawClothShortcuts(base);
     }
 
     private void drawClothShortcuts(UiContext ui) {
         float top = viewBottom + 5;
-        Glass.rect(ui.g(), cx, top, cw, bodyBottom - top, 7, ui.c(0x21FFFFFF));
-        Glass.outline(ui.g(), cx, top, cw, bodyBottom - top, 7, ui.c(0x47FFFFFF), ui.c(0x28FFFFFF));
-        ui.text("CLOTH PHYSICS", cx + 7, top + 5, UiContext.TEXT_DIM);
+        ui.card(cx, top, cw, bodyBottom - top);
+        ui.text("Cloth physics", cx + 7, top + 5, UiContext.TEXT_DIM);
         float x = cx + 7, width = (cw - 14) / clothShortcuts.size();
         for (Row row : clothShortcuts) {
             if (row.visible().getAsBoolean()) {
-                ui.text(row.label(), x, top + 17, UiContext.TEXT);
+                ui.text(ui.fit(clothLabel(row.label(), width - 5), width - 5), x, top + 17, UiContext.TEXT);
                 GlassControl control = row.control();
                 control.at(x, top + 27, Math.min(width - 5, control.preferredWidth(font)), 12).render(ui);
                 pinnedControls.add(control);
@@ -588,15 +831,32 @@ public final class FellesHubScreen extends Screen {
         }
     }
 
+    /** The first or last word says enough where four settings share a narrow strip. */
+    private String clothLabel(String label, float width) {
+        if (font.width(label) <= width) return label;
+        return switch (label) {
+            case "Cloth cloak" -> "Cloth";
+            case "Fabric weight" -> "Weight";
+            case "Wind response" -> "Wind";
+            default -> label;
+        };
+    }
+
     private void cosmeticsChip(UiContext ui, String label, float x, float y, float w, boolean selected, Runnable action) {
-        Glass.rect(ui.g(), x, y, w, 17, 8, ui.c(selected ? 0x5854BBCD : 0x1EFFFFFF));
-        Glass.outline(ui.g(), x, y, w, 17, 8, ui.c(selected ? 0xE17CEEF5 : 0x45FFFFFF), ui.c(selected ? 0xA65BCEDC : 0x21FFFFFF));
+        int lit = brand() | 0xFF000000;
+        boolean over = hitTest(ui.mouseX(), ui.mouseY(), x, y, w, 17);
+        Glass.rect(ui.g(), x, y, w, 17, 5, ui.c(selected ? Glass.withAlpha(lit, 0x4C) : over ? 0x30FFFFFF : 0x18FFFFFF));
+        Glass.outline(ui.g(), x, y, w, 17, 5, ui.c(selected ? Glass.withAlpha(lit, 0xD0) : 0x34FFFFFF), ui.c(selected ? Glass.withAlpha(lit, 0x70) : 0x14FFFFFF));
         ui.centered(label, x + w / 2, y + 4, selected ? UiContext.TEXT : UiContext.TEXT_DIM);
         hits.add(new Hit(x, y, w, 17, action));
     }
 
+    private static final String[] TILES = {"", "", "Per row: 2", "Per row: 3", "Per row: 4", "Per row: 5", "Per row: 6", "Per row: 7", "Per row: 8"};
+    private final ButtonControl fewer = new ButtonControl("-", false, () -> {}), more = new ButtonControl("+", false, () -> {});
+
     private void cosmeticsButton(UiContext ui, String label, float x, float y, float width, Runnable action) {
-        new ButtonControl(ui.fit(label, width - 4), false, action).at(x, y, width, 18).render(ui);
+        ButtonControl button = label.equals("-") ? fewer : more;
+        button.at(x, y, width, 18).render(ui);
         hits.add(new Hit(x, y, width, 18, action));
     }
 
@@ -610,29 +870,110 @@ public final class FellesHubScreen extends Screen {
     private void drawHeader(UiContext ui, HubPage current, int mouseX, int mouseY) {
         float hy = bodyTop + (1 - viewFade) * 4;
         float x = cx;
-        if (tab != Tab.COSMETICS) {
-            String back = tab == Tab.SETTINGS ? "Settings" : "Modules";
-            Glass.image(ui.g(), Glass.ICON_BACK, x, hy + 5, 10, 10, ui.c(UiContext.TEXT_DIM));
-            ui.text(back + " /", x + 16, hy + 6, UiContext.TEXT_DIM);
-            float backWidth = font.width(back + " /") + 22;
-            hits.add(new Hit(x, hy, backWidth, 20, tab == Tab.SETTINGS ? () -> selectTab(Tab.MODULES) : this::backToGrid));
-            x += backWidth;
+        if (tab == Tab.MODULES) {
+            boolean over = hitTest(mouseX, mouseY, x, hy, 20, 20);
+            Glass.rect(ui.g(), x, hy + 1, 18, 18, 5, ui.c(over ? 0x38FFFFFF : 0x18FFFFFF));
+            Glass.outline(ui.g(), x, hy + 1, 18, 18, 5, ui.c(over ? 0x80FFFFFF : 0x34FFFFFF), ui.c(0x14FFFFFF));
+            Glass.image(ui.g(), Glass.ICON_BACK, x + 4, hy + 5, 10, 10, ui.c(over ? UiContext.TEXT : UiContext.TEXT_DIM));
+            hits.add(new Hit(x, hy, 20, 20, this::backToGrid));
+            if (over) hint = "Back to all modules · Esc";
+            x += 26;
         }
-        String title = tab == Tab.SETTINGS ? "Appearance & General" : current.title();
+        String title = current.title();
         float textWidth = cx + cw - x - (current.master() == null ? 0 : 38);
-        ui.text(ui.fit(title, textWidth), x, hy + 6, UiContext.TEXT);
-        ui.text(ui.fit(current.status().get(), textWidth), x, hy + 19, UiContext.TEXT_DIM);
+        heading(ui, title, x, hy + 10, textWidth - 4);
         if (current.master() != null) {
             current.master().at(cx + cw - 26, hy + 4, 26, 14).render(ui);
             if (current.master().contains(mouseX, mouseY)) hint = "Turn the whole module on or off.";
         }
-        Glass.rect(ui.g(), cx, hy + 32, cw, 1f / Glass.scale(), 0, ui.c(0x26FFFFFF));
-        viewTop = hy + 40;
+        // The description may take three lines. The status follows it, or gets a line once it no longer fits;
+        // it then stays there, so a changing number never moves the page.
+        String about = current.subtitle(), status = current.status().get();
+        float ly = hy + 24, end = 0;
+        for (String line : TextLines.of(font, about, cw, 3)) {
+            ui.text(line, cx, ly, UiContext.TEXT_DIM);
+            end = font.width(line);
+            ly += 10;
+        }
+        if (statusPage != current || statusWidth != cw) { statusPage = current; statusWidth = cw; statusBelow = false; }
+        if (!status.isEmpty()) {
+            if (end + 14 + font.width(status) > cw) statusBelow = true;
+            if (statusBelow) {
+                ui.text(ui.fit(status, cw), cx, ly, UiContext.TEXT);
+                ly += 10;
+            } else {
+                Glass.circle(ui.g(), cx + end + 7, ly - 6, 1, ui.c(UiContext.TEXT_DIM));
+                ui.text(status, cx + end + 14, ly - 10, UiContext.TEXT);
+            }
+        }
+        Glass.rect(ui.g(), cx, ly + 3, cw, 1f / Glass.scale(), 0, ui.c(0x26FFFFFF));
+        viewTop = ly + 11;
         viewBottom = bodyBottom;
     }
 
+    private HubPage statusPage;
+    private float statusWidth;
+    private boolean statusBelow;
+
+    /** How a row's label and control share the card; kept until the width, the font or the control's size changes. */
+    private static final class RowFit {
+        float width = -1, preferred, control;
+        int font;
+        boolean changed, stacked;
+        String[] label;
+    }
+
+    private final Map<Row, RowFit> rowFits = new java.util.IdentityHashMap<>();
+
+    /** Whether the row is offered its own reset button. */
+    private static boolean changed(GlassControl control) { return false; }
+
+    /** Why a listed setting cannot do anything yet, or null when it can. */
+    private static String unavailable(Row row) { return null; }
+
+    /**
+     * The label comes first: the control gives up its spare width, then the label takes two lines, and only then
+     * does the control move to a line of its own. Rows out of view reuse what was worked out before.
+     */
+    private RowFit fit(Row row, float width, boolean live) {
+        RowFit fit = rowFits.computeIfAbsent(row, key -> new RowFit());
+        int revision = TextLines.revision(font);
+        if (!live && fit.width == width && fit.font == revision) return fit;
+        GlassControl control = row.control();
+        float preferred = control.preferredWidth(font);
+        boolean changed = changed(control);
+        if (fit.width == width && fit.font == revision && fit.preferred == preferred && fit.changed == changed) return fit;
+        fit.width = width;
+        fit.font = revision;
+        fit.preferred = preferred;
+        fit.changed = changed;
+        fit.stacked = false;
+        if (row.label().isEmpty()) {
+            fit.control = width - 20;
+            return fit;
+        }
+        float space = width - 34 - (changed ? 42 : 0), label = font.width(row.label());
+        float least = Math.min(preferred, control.minimumWidth(font));
+        fit.control = Math.max(least, Math.min(preferred, space - label));
+        int lines = 1;
+        if (label > space - fit.control) {
+            lines = 2;
+            // Two lines of label leave the control more of the width it asked for.
+            fit.control = Math.max(least, Math.min(preferred, space - label * .6f - 8));
+            if (!TextLines.fits(font, row.label(), space - fit.control, 2)) fit.control = least;
+            if (!TextLines.fits(font, row.label(), space - fit.control, 2)) {
+                fit.stacked = true;
+                fit.control = Math.min(preferred, width - 22);
+            }
+        }
+        fit.label = TextLines.of(font, row.label(), fit.stacked ? width - 24 - (changed ? 42 : 0) : space - fit.control, fit.stacked ? 1 : lines);
+        return fit;
+    }
+
     /** Rows are the standard height unless their control needs more (a colour wheel). */
-    private static float rowHeight(Row row) { return Math.max(ROW, row.control().preferredHeight() + 8); }
+    private float rowHeight(Row row, float width) {
+        return Math.max(ROW, row.control().preferredHeight(font, width - 20) + 8) + (fit(row, width, false).stacked ? 13 : 0);
+    }
 
     private void drawSections(UiContext base, HubPage current, boolean library, int mouseX, int mouseY, float dt) {
         boolean inView = mouseY >= viewTop && mouseY < viewBottom;
@@ -646,20 +987,25 @@ public final class FellesHubScreen extends Screen {
             if (!cosmeticsLibrary.hoverHint.isEmpty()) hint = cosmeticsLibrary.hoverHint;
         }
         headers.clear();
+        Row hovered = null;
         visibleControls.clear();
-        String filter = tab == Tab.SETTINGS || library ? search.getValue().strip().toLowerCase(Locale.ROOT) : "";
-        int columns = library || cw < 520 ? 1 : current.id().equals("weather") && cw >= 735 ? 3 : 2;
+        String filter = filtersRows() || library ? search.getValue().strip().toLowerCase(Locale.ROOT) : "";
+        int columns = library || cw < 520 || tab == Tab.FRIENDS ? 1 : current.id().equals("weather") && cw >= 735 ? 3 : 2;
         float[] columnY = new float[columns];
         java.util.Arrays.fill(columnY, y);
         for (Section section : current.sections()) {
             if (library && !cosmeticsFilter.showsSection(section.title())) continue;
-            boolean sectionMatches = section.title().toLowerCase(Locale.ROOT).contains(filter);
+            // A group without a title stands on its own: no heading, nothing to fold, and always there.
+            boolean bare = section.title().isEmpty();
+            boolean sectionMatches = bare || section.title().toLowerCase(Locale.ROOT).contains(filter);
             List<Row> rows = section.rows().stream().filter(row -> row.visible().getAsBoolean())
                     .filter(row -> sectionMatches || row.label().toLowerCase(Locale.ROOT).contains(filter)
                             || row.hint().toLowerCase(Locale.ROOT).contains(filter)).toList();
             boolean folded = isFolded(current, section);
             // A switched-off group still shows its header, or its own switch would vanish with its rows.
             if (rows.isEmpty() && !(sectionMatches && section.toggle() != null && folded)) continue;
+            // A group that was just folded or unfolded glides to its new height; its rows show as far as they fit.
+            float shown = section == turning ? folded ? 1 - turn : turn : folded ? 0 : 1;
             boolean fullWidth = rows.stream().anyMatch(row -> row.control() instanceof dev.felle.visuals.ui.control.PresetCards<?>);
             int column = 0;
             for (int i = 1; i < columns; i++) {
@@ -668,60 +1014,148 @@ public final class FellesHubScreen extends Screen {
             width = fullWidth ? cw : (cw - (columns - 1) * 10) / columns;
             left = fullWidth ? cx : cx + column * (width + 10);
             y = fullWidth ? tallest(columnY) : columnY[column];
-            float cardH = 26;
-            if (!folded) for (Row row : rows) cardH += rowHeight(row);
-            Glass.gradient(ui.g(), left, y, width, cardH, 8, ui.c(0x22FFFFFF), ui.c(0x0FFFFFFF));
-            Glass.outline(ui.g(), left, y, width, cardH, 8, ui.c(0x39FFFFFF), ui.c(0x12FFFFFF));
+            float cardH = bare ? 8 : 26;
+            if (shown > 0) for (Row row : rows) cardH += rowHeight(row, width) * shown;
+            if (folded && pendingRow != null && section.rows().contains(pendingRow)) {
+                // Switched off, so the setting itself cannot show; its group's switch can.
+                scroll = scrollTarget = Math.max(0, y - (viewTop - scroll) - 20);
+                pendingRow = null;
+            }
+            ui.card(left, y, width, cardH);
+            float cardBottom = y + cardH;
             if (fullWidth) java.util.Arrays.fill(columnY, y + cardH + 10);
             else columnY[column] = y + cardH + 10;
-            y += 8;
-            boolean headerOver = inView && mouseX >= left && mouseX < left + width && mouseY >= y - 3 && mouseY < y + 11;
-            String heading = (folded ? "+  " : "-  ") + section.title().toUpperCase(Locale.ROOT);
-            ui.text(ui.fit(heading, width - (section.toggle() == null ? 8 : 40)), left + 4, y, headerOver ? UiContext.TEXT_DIM : UiContext.TEXT_FAINT);
+            y += bare ? -10 : 8;
+            boolean headerOver = !bare && inView && mouseX >= left && mouseX < left + width && mouseY >= y - 3 && mouseY < y + 11;
+            if (revealFocus && section == keyFocus) {
+                if (y < viewTop + 6 || y > viewBottom - 40) scrollTarget = Math.max(0, scroll + y - viewTop - 20);
+                revealFocus = false;
+            }
+            int titleColor = headerOver ? 0xFFFFFFFF : 0xFFE4E5EE;
+            if (!bare) {
+                chevron(ui, left + 11, y + 4, shown, headerOver ? UiContext.TEXT : UiContext.TEXT_DIM);
+                ui.text(ui.fit(section.title(), width - (section.toggle() == null ? 26 : 58)), left + 20, y, titleColor);
+            }
+            if (section == keyFocus) focusRing(ui, left + 1, y - 4, width - 2, 15);
             if (section.toggle() != null) section.toggle().at(left + width - 32, y - 3, 26, 14).render(ui);
-            headers.add(new Header(section, left, y - 3, width));
+            if (!bare) headers.add(new Header(section, left, y - 3, width));
             if (headerOver && section.toggle() != null && section.toggle().contains(mouseX, mouseY)) hint = "Turn " + section.title().toLowerCase(Locale.ROOT) + " on or off.";
             else if (headerOver) hint = folded ? "Click to show these settings." : "Click to fold these settings away.";
-            if (folded) continue;
+            if (shown == 0) continue;
             float ry = y + 14;
             for (int i = 0; i < rows.size(); i++) {
                 Row row = rows.get(i);
-                float rh = rowHeight(row);
-                if (i > 0) ry += rowHeight(rows.get(i - 1));
+                float rh = rowHeight(row, width);
+                if (i > 0) ry += rowHeight(rows.get(i - 1), width);
                 boolean over = inView && mouseX >= left && mouseX < left + width && mouseY >= ry && mouseY < ry + rh;
                 if (row == pendingRow) {
                     scroll = scrollTarget = Math.max(0, ry - (viewTop - scroll) - 40);
                     pendingRow = null;
                 }
+                if (revealFocus && row == keyFocus) {
+                    float room = Math.min(40, (viewBottom - viewTop - rh) / 2);
+                    if (ry < viewTop + room) scrollTarget = Math.max(0, scroll + ry - viewTop - room);
+                    else if (ry + rh > viewBottom - room) scrollTarget = scroll + ry + rh - viewBottom + room;
+                    revealFocus = false;
+                }
                 // Long pages such as key bindings have hundreds of rows. Only paint and register
                 // controls inside the scissor, but still measure every row for jumps and scrolling.
                 if (ry + rh <= viewTop || ry >= viewBottom) continue;
+                if (shown < 1 && ry + rh > cardBottom) continue;
                 if (row == flashRow && flash > 0) {
                     flash -= dt;
-                    float pulse = Math.min(1, flash) * (0.6f + 0.4f * (float) Math.sin(flash * 9));
-                    Glass.rect(ui.g(), left + 3, ry + 1, width - 6, rh - 2, 8, ui.c(Glass.withAlpha(HubLook.get().accent(current.accent()), Math.round(70 * pulse))));
-                    Glass.outline(ui.g(), left + 3, ry + 1, width - 6, rh - 2, 8, ui.c(Glass.withAlpha(HubLook.get().accent(current.accent()), Math.round(200 * pulse))), ui.c(Glass.withAlpha(HubLook.get().accent(current.accent()), Math.round(90 * pulse))));
+                    float pulse = Math.min(1, flash) * (Motion.reduced() ? .8f : 0.6f + 0.4f * (float) Math.sin(flash * 9));
+                    Glass.rect(ui.g(), left + 3, ry + 1, width - 6, rh - 2, UiContext.BUTTON_RADIUS, ui.c(Glass.withAlpha(HubLook.get().accent(current.accent()), Math.round(70 * pulse))));
+                    Glass.outline(ui.g(), left + 3, ry + 1, width - 6, rh - 2, UiContext.BUTTON_RADIUS, ui.c(Glass.withAlpha(HubLook.get().accent(current.accent()), Math.round(200 * pulse))), ui.c(Glass.withAlpha(HubLook.get().accent(current.accent()), Math.round(90 * pulse))));
                 }
-                if (over) {
-                    Glass.rect(ui.g(), left + 3, ry + 1, width - 6, rh - 2, 8, ui.c(0x0FFFFFFF));
+                if (over || row == keyFocus) {
+                    if (over) hovered = row;
+                    if (row != hoverRow && over) {
+                        hoverRow = row;
+                        hoverGlow = 0;
+                    }
+                    if (row == hoverRow) hoverGlow = Motion.settle(hoverGlow, 1, dt, Motion.HOVER);
+                    int alpha = Math.round(0x15 * (row == hoverRow ? hoverGlow : 1));
+                    Glass.rect(ui.g(), left + 3, ry + 1, width - 6, rh - 2, UiContext.BUTTON_RADIUS, ui.c(Glass.withAlpha(0xFFFFFF, alpha)));
                     hint = row.hint();
                 }
                 if (i > 0) Glass.rect(ui.g(), left + 12, ry, width - 24, 1f / Glass.scale(), 0, ui.c(0x14FFFFFF));
                 GlassControl control = row.control();
                 // A row without a label (a preview strip) uses the full card width.
                 boolean wide = row.label().isEmpty();
-                float pw = wide ? width - 20 : Math.min(control.preferredWidth(font), width * 0.6f);
-                if (!wide) ui.text(ui.fit(row.label(), width - pw - 34), left + 12, ry + (ROW - 8) / 2, UiContext.TEXT);
+                control.focused = row == keyFocus;
+                RowFit fit = fit(row, width, true);
+                float pw = fit.control, controlY = fit.stacked ? ry + 11 : ry, controlH = fit.stacked ? rh - 11 : rh;
+                if (row == keyFocus) focusRing(ui, left + 2, ry + 1, width - 4, rh - 2);
+                String missing = unavailable(row);
+                if (missing != null) {
+                    if (over || row == keyFocus) hint = missing;
+                    rowLabel(ui, fit, left + 12, ry, UiContext.TEXT_FAINT);
+                    control.at(left + width - 10 - pw, controlY, pw, controlH).render(ui.withFade(ui.fade() * UiContext.UNAVAILABLE));
+                    continue;
+                }
+                if (!wide) rowLabel(ui, fit, left + 12, ry, UiContext.TEXT);
                 visibleControls.add(control);
-                control.at(left + width - 10 - pw, ry + (wide ? 4 : 0), pw, wide ? rh - 8 : rh).render(ui);
+                control.at(left + width - 10 - pw, controlY + (wide ? 4 : 0), pw, wide ? rh - 8 : controlH).render(ui);
+                if ((over || row == keyFocus) && !control.hint().isEmpty()) hint = control.hint();
             }
         }
+        if (hovered == null) hoverRow = null;
         contentHeight = tallest(columnY) - start;
-        if (contentHeight == 0 && !filter.isEmpty()) ui.text("No matching settings", cx + 8, viewTop + 6, UiContext.TEXT_DIM);
+        if (contentHeight == 0 && (!filter.isEmpty() || tab == Tab.KEYS && !keyQuery.isEmpty()))
+            drawEmpty(base, "No settings match", "Try a shorter word, or clear the search.", "Clear search", CLEAR_SEARCH);
         base.g().disableScissor();
         clampScroll();
         scrollFades(base);
         if (library) cosmeticsLibrary.drawPopup(ui, viewTop, viewBottom);
+    }
+
+    private static void rowLabel(UiContext ui, RowFit fit, float x, float y, int color) {
+        float ly = fit.stacked ? y + 4 : y + ROW / 2 - (fit.label.length > 1 ? 9 : 4);
+        for (String line : fit.label) {
+            ui.text(line, x, ly, color);
+            ly += 9;
+        }
+    }
+
+    /** The row under the pointer, and how far its highlight has come up. */
+    private Row hoverRow;
+    private float hoverGlow;
+    /** The group that was folded or unfolded last, and how far it has got. */
+    private Section turning;
+    private float turn = 1;
+
+    private void fold(HubPage page, Section section) {
+        HubUiState.toggle(page.id(), section.title());
+        turning = section;
+        turn = 0;
+    }
+
+    private static void focusRing(UiContext ui, float x, float y, float w, float h) {
+        int color = brand() | 0xFF000000;
+        Glass.outline(ui.g(), x, y, w, h, UiContext.BUTTON_RADIUS, ui.c(color), ui.c(color));
+    }
+
+    private final Runnable CLEAR_SEARCH = () -> search.setValue("");
+    private ButtonControl emptyButton;
+    private String emptyLabel = "";
+
+    /** What an empty page says, why it is empty, and the way out. */
+    private void drawEmpty(UiContext ui, String title, String why, String label, Runnable action) {
+        float center = cx + cw / 2, y = viewTop + Math.clamp((viewBottom - viewTop - 74) / 3, 6, 60);
+        Glass.image(ui.g(), Glass.ICON_SEARCH, center - 8, y, 16, 16, ui.c(UiContext.TEXT_FAINT));
+        y += 22;
+        for (String line : TextLines.of(font, title, cw - 16, 2)) { ui.centered(line, center, y, UiContext.TEXT); y += 10; }
+        y += 2;
+        for (String line : TextLines.of(font, why, cw - 16, 2)) { ui.centered(line, center, y, UiContext.TEXT_DIM); y += 10; }
+        if (!label.equals(emptyLabel)) {
+            emptyLabel = label;
+            emptyButton = new ButtonControl(label, false, () -> {});
+        }
+        float w = emptyButton.preferredWidth(font);
+        if (y + 22 > viewBottom) return;
+        emptyButton.at(center - w / 2, y + 4, w, 16).render(ui);
+        hits.add(new Hit(center - w / 2, y + 4, w, 16, action));
     }
 
     private static float tallest(float[] positions) {
@@ -766,8 +1200,8 @@ public final class FellesHubScreen extends Screen {
     private void scrollFades(UiContext ui) {
         if (maxScroll() > 0 && viewBottom - viewTop > 12) {
             boolean hover = draggingScroll || overScrollbar(ui.mouseX(), ui.mouseY());
-            Glass.rect(ui.g(), cx + cw + 3, viewTop, 3, viewBottom - viewTop, 1, ui.c(0x15FFFFFF));
-            Glass.rect(ui.g(), cx + cw + 3, thumbTop(), 3, thumbHeight(), 1, ui.c(hover ? 0xC0FFFFFF : 0x70FFFFFF));
+            Glass.rect(ui.g(), cx + cw + 3, viewTop, 3, viewBottom - viewTop, 1, ui.c(0x12FFFFFF));
+            Glass.rect(ui.g(), cx + cw + 3, thumbTop(), 3, thumbHeight(), 1, ui.c(draggingScroll ? brand() | 0xFF000000 : hover ? 0xC0FFFFFF : 0x60FFFFFF));
         }
         if (scroll > 1) ui.g().fillGradient(Math.round(cx - 6), Math.round(viewTop), Math.round(cx + cw + 6), Math.round(viewTop + 10), ui.c(0x400A0C14), 0);
         if (contentHeight - scroll > viewBottom - viewTop + 1)
@@ -783,8 +1217,7 @@ public final class FellesHubScreen extends Screen {
         if (hint.isEmpty()) return;
         float y = wy + wh - 19, left = wx + 16, w = ww - 32;
         Glass.rect(ui.g(), left, y - 3, w, 1f / Glass.scale(), 0, ui.c(0x12FFFFFF));
-        String text = hint;
-        ui.text(ui.fit(text, w), left, y + 2, hint.isEmpty() ? UiContext.TEXT_FAINT : UiContext.TEXT_DIM);
+        HintBar.draw(ui, hint, left, y + 2, w);
     }
 
     // ------------------------------------------------------------------ navigation
@@ -796,6 +1229,7 @@ public final class FellesHubScreen extends Screen {
         }
         remember();
         tab = target;
+        openedAt = null;
         search.setFocused(false);
         updateSearchBox();
         changedView();
@@ -809,7 +1243,21 @@ public final class FellesHubScreen extends Screen {
         changedView();
     }
 
+    /** Follows a link from one page to another. */
+    static void openPage(String id) {
+        if (net.minecraft.client.Minecraft.getInstance().gui.screen() instanceof FellesHubScreen hub && hub.indexOf(id) >= 0) hub.openModule(hub.indexOf(id));
+    }
+
     private void openModule(int index) {
+        HubPlaces place = HubPlaces.of(pages.get(index).id());
+        if (place != HubPlaces.GRID && place != HubPlaces.NESTED) {
+            remember();
+            changedView();
+            land(index);
+            updateSearchBox();
+            if (openedAt == null) scroll = scrollTarget = SCROLL.getOrDefault(viewKey(), 0f);
+            return;
+        }
         if (tab == Tab.MODULES && detail == index) return;
         remember();
         tab = Tab.MODULES;
@@ -827,14 +1275,17 @@ public final class FellesHubScreen extends Screen {
 
     private void updateSearchBox() {
         switchingSearch = true;
-        search.setValue(tab == Tab.MODULES ? query : tabQueries.getOrDefault(tab, ""));
+        search.setValue(findsModules() ? query : tabQueries.getOrDefault(tab, ""));
         switchingSearch = false;
     }
 
     private void onSearch(String value) {
         if (switchingSearch) return;
-        if (tab != Tab.MODULES) {
+        if (!findsModules()) {
             tabQueries.put(tab, value);
+            if (tab == Tab.KEYS) keyQuery = value.strip().toLowerCase(Locale.ROOT);
+            // Saved outfits are few; what is typed here looks through the catalog.
+            if (lockerFits && !value.isBlank()) lockerFits = false;
             resetResults();
             return;
         }
@@ -858,18 +1309,27 @@ public final class FellesHubScreen extends Screen {
         releaseDrag();
         layoutReady = false;
         viewFade = 0;
+        cards.refresh();
+        turning = null;
         pendingRow = null;
+        keyFocus = null;
         scroll = scrollTarget = SCROLL.getOrDefault(viewKey(), 0f);
     }
 
     private String viewKey() {
-        return tab + ":" + (tab == Tab.MODULES ? (detail >= 0 ? pages.get(detail).id() : category.name()) : "");
+        return tab + ":" + (tab == Tab.MODULES ? (detail >= 0 ? pages.get(detail).id() : category.name()) : tab == Tab.FRIENDS ? friendsPages.get(friendsAt).id() : lockerFits && tab == Tab.COSMETICS ? "fits" : "");
     }
 
     private void remember() {
         if (pages == null) return;
         SCROLL.put(viewKey(), scrollTarget);
+        if (tab == Tab.MODULES && detail >= 0) {
+            boolean changed = false;
+            for (Section section : pages.get(detail).sections()) for (Row row : section.rows()) changed |= changed(row.control());
+            HubUiState.configured(pages.get(detail).id(), changed);
+        }
         lastTab = tab;
+        lastFriends = friendsAt;
         lastDetail = detail >= 0 ? pages.get(detail).id() : null;
         lastCategory = category;
     }
@@ -923,7 +1383,7 @@ public final class FellesHubScreen extends Screen {
             if (mx < header.x() || mx >= header.x() + header.w() || my < header.y() || my >= header.y() + 14) continue;
             Section section = header.section();
             if (section.toggle() != null && section.toggle().contains(mx, my)) return section.toggle().mouseClicked(mx, my);
-            HubUiState.toggle(current.id(), section.title());
+            fold(current, section);
             return true;
         }
         return pressControl(visibleControls, mx, my);
@@ -950,7 +1410,10 @@ public final class FellesHubScreen extends Screen {
     private HubPage detailPage() {
         return switch (tab) {
             case MODULES -> detail >= 0 ? pages.get(detail) : null;
-            case COSMETICS -> cosmeticsIndex >= 0 ? pages.get(cosmeticsIndex) : null;
+            case COSMETICS -> lockerFits ? pages.get(fitsIndex) : cosmeticsIndex >= 0 ? pages.get(cosmeticsIndex) : null;
+            case FRIENDS -> friendsPages.get(friendsAt);
+            case PROFILES -> pages.get(profilesIndex);
+            case KEYS -> pages.get(keysIndex);
             case SETTINGS -> settingsPage();
         };
     }
@@ -997,8 +1460,25 @@ public final class FellesHubScreen extends Screen {
                 setFocused(null);
                 return true;
             }
+            // Enter goes straight to a place named in full, such as "profiles", or to the only thing found.
+            if (enter(event) && tab == Tab.MODULES && detail < 0 && !query.isBlank()) {
+                List<Place> named = placesFor(query.trim());
+                if (!named.isEmpty() && (foundExactly || gridShown.isEmpty())) {
+                    go(named.getFirst());
+                    sound();
+                    return true;
+                }
+            }
+            // Down, Tab or Enter leaves the box for the first result.
+            if (event.key() == InputConstants.KEY_DOWN || event.key() == InputConstants.KEY_TAB || enter(event)) {
+                search.setFocused(false);
+                setFocused(null);
+                keyFocus = null;
+                return moveFocus(1, 0);
+            }
             return super.keyPressed(event);
         }
+        if (navigate(event)) return true;
         boolean ctrlF = event.key() == InputConstants.KEY_F && event.hasControlDownWithQuirk();
         if (event.key() == InputConstants.KEY_SLASH || ctrlF) {
             focusSearch();
@@ -1011,6 +1491,147 @@ public final class FellesHubScreen extends Screen {
         }
         return super.keyPressed(event);
     }
+
+    // ---- keyboard: Tab and the arrows move, Enter or Space uses, Esc goes back
+
+    /** What the keyboard is on: a {@link Row} or {@link Section} of the open page, or a page number on the grid. */
+    private Object keyFocus;
+    private List<Integer> gridShown = List.of();
+
+    private static boolean enter(KeyEvent event) {
+        return event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER;
+    }
+
+    private boolean navigate(KeyEvent event) {
+        boolean page = detailPage() != null;
+        int key = event.key();
+        if (event.hasControlDownWithQuirk()) {
+            if (key != InputConstants.KEY_TAB) return false;
+            int step = event.hasShiftDown() ? -1 : 1, next = tab.ordinal();
+            do next = Math.floorMod(next + step, Tab.ALL.length); while (!available(Tab.ALL[next]));
+            selectTab(Tab.ALL[next]);
+            return true;
+        }
+        if (key == InputConstants.KEY_TAB) return moveFocus(event.hasShiftDown() ? -1 : 1, 0);
+        if (key == InputConstants.KEY_DOWN) return moveFocus(1, 1);
+        if (key == InputConstants.KEY_UP) return moveFocus(-1, 1);
+        if (key == InputConstants.KEY_PAGEDOWN || key == InputConstants.KEY_PAGEUP) {
+            scrollTarget = Math.clamp(scrollTarget + (key == InputConstants.KEY_PAGEDOWN ? 1 : -1) * (viewBottom - viewTop - 24), 0, maxScroll());
+            return true;
+        }
+        if (key == InputConstants.KEY_LEFT || key == InputConstants.KEY_RIGHT) {
+            int direction = key == InputConstants.KEY_LEFT ? -1 : 1;
+            if (library() || !page) return moveFocus(direction, 0);
+            return keyFocus instanceof Row row && unavailable(row) == null && row.control().step(direction);
+        }
+        if (!enter(event) && key != InputConstants.KEY_SPACE) return false;
+        return useFocus(key == InputConstants.KEY_SPACE, event.hasShiftDown());
+    }
+
+    /** Moves by {@code direction} items, or by whole rows of tiles when {@code rows} is 1. */
+    private boolean moveFocus(int direction, int rows) {
+        if (library() && cosmeticsLibrary.move(direction, rows == 1)) {
+            float[] tile = cosmeticsLibrary.focused();
+            if (tile[0] < viewTop) scrollTarget = Math.max(0, scroll + tile[0] - viewTop - 20);
+            else if (tile[1] > viewBottom) scrollTarget = Math.min(maxScroll(), scroll + tile[1] - viewBottom + 6);
+            return true;
+        }
+        HubPage current = detailPage();
+        if (current == null) {
+            // Places a search names come first, one to a line, then the cards.
+            List<Place> named = query.isBlank() ? List.of() : placesFor(query.trim());
+            int before = named.size(), total = before + gridShown.size();
+            if (total == 0) return true;
+            int cols = Math.max(1, cards.columns);
+            int at = keyFocus instanceof Place place ? named.indexOf(place) : keyFocus instanceof Integer page ? gridShown.indexOf(page) : -1;
+            if (at >= 0 && keyFocus instanceof Integer) at += before;
+            int next = at < 0 ? 0 : at + direction;
+            if (at >= before && rows == 1) {
+                next = at + direction * cols;
+                if (next < before) next = before > 0 ? before - 1 : at;
+            }
+            if (next < 0 || next >= total) next = rows == 1 ? at : Math.floorMod(next, total);
+            if (next < before) {
+                keyFocus = named.get(next);
+                scrollTarget = 0;
+                return true;
+            }
+            keyFocus = gridShown.get(next - before);
+            float top = placesHeight + (next - before) / cols * (ModuleCards.CARD_H + ModuleCards.GAP), view = viewBottom - viewTop;
+            if (top < scrollTarget) scrollTarget = top;
+            else if (top + ModuleCards.CARD_H + 6 > scrollTarget + view) scrollTarget = top + ModuleCards.CARD_H + 6 - view;
+            return true;
+        }
+        List<Object> stops = stops(current);
+        if (stops.isEmpty()) return true;
+        int at = stops.indexOf(keyFocus);
+        keyFocus = stops.get(at < 0 ? (direction > 0 ? 0 : stops.size() - 1) : Math.floorMod(at + direction, stops.size()));
+        revealFocus = true;
+        return true;
+    }
+
+    private boolean revealFocus;
+
+    /** Every group and setting of the page in reading order. */
+    private List<Object> stops(HubPage page) {
+        String filter = !filtersRows() && !library() ? "" : search.getValue().strip().toLowerCase(Locale.ROOT);
+        List<Object> out = new ArrayList<>();
+        for (Section section : page.sections()) {
+            if (library() && !cosmeticsFilter.showsSection(section.title())) continue;
+            boolean bare = section.title().isEmpty();
+            boolean all = bare || section.title().toLowerCase(Locale.ROOT).contains(filter);
+            List<Row> rows = section.rows().stream().filter(row -> row.visible().getAsBoolean())
+                    .filter(row -> all || row.label().toLowerCase(Locale.ROOT).contains(filter) || row.hint().toLowerCase(Locale.ROOT).contains(filter)).toList();
+            boolean folded = isFolded(page, section);
+            if (rows.isEmpty() && !(all && section.toggle() != null && folded)) continue;
+            if (!bare) out.add(section);
+            if (!folded) out.addAll(rows);
+        }
+        if (tab == Tab.FRIENDS) out.addAll(friendsPages);
+        return out;
+    }
+
+    private boolean useFocus(boolean space, boolean options) {
+        if (library() && cosmeticsLibrary.use(options)) return true;
+        HubPage current = detailPage();
+        if (current == null) {
+            if (keyFocus instanceof Place place) {
+                go(place);
+                sound();
+                return true;
+            }
+            if (!(keyFocus instanceof Integer index) || !gridShown.contains(index)) return false;
+            GlassControl master = pages.get(index).master();
+            if (space && master != null) master.press();
+            else openModule(index);
+            sound();
+            return true;
+        }
+        if (keyFocus instanceof HubPage page) {
+            openFriends(friendsPages.indexOf(page));
+            keyFocus = page;
+            sound();
+            return true;
+        }
+        if (keyFocus instanceof Section section) {
+            if (section.toggle() != null) section.toggle().press();
+            else fold(current, section);
+            sound();
+            return true;
+        }
+        if (!(keyFocus instanceof Row row) || unavailable(row) != null) return false;
+        if (textBox(row.control()) instanceof EditBox box) {
+            setFocused(box);
+            box.setFocused(true);
+        } else if (!row.control().press()) return false;
+        sound();
+        return true;
+    }
+
+    private static void sound() {}
+
+    /** The typing box of a control that has one. */
+    private static EditBox textBox(GlassControl control) { return null; }
 
     @Override public boolean charTyped(CharacterEvent event) {
         if (swallowSlash && event.codepoint() == '/') {
@@ -1036,12 +1657,17 @@ public final class FellesHubScreen extends Screen {
     /** Types {@code text} into the search box; used by the in-game smoke test. */
     public void searchFor(String text) { search.setValue(text); }
 
-    /** Current page id ("home", "cosmetics", "settings" or the open module); used by the in-game smoke test. */
+    /** What is typed on the Keys tab, in lower case; its rows filter themselves by action and key. */
+    String keyQuery() { return keyQuery; }
+    private String keyQuery = "";
+
+    /** The id of the open page, or "home", "cosmetics" or "settings"; used by the in-game smoke test. */
     public String currentPageId() {
         return switch (tab) {
             case MODULES -> detail >= 0 ? pages.get(detail).id() : "home";
-            case COSMETICS -> "cosmetics";
-            case SETTINGS -> "settings";
+            case COSMETICS -> lockerFits ? "interface/fits" : "cosmetics";
+            case FRIENDS, PROFILES, KEYS -> detailPage().id();
+            case SETTINGS -> openedAt != null ? openedAt : "settings";
         };
     }
 
@@ -1071,7 +1697,7 @@ public final class FellesHubScreen extends Screen {
 
     /** A press in the cosmetics list or its open colour wheel; the wheel then takes the drag. */
     private boolean cosmeticsPress(double mx, double my, boolean right) {
-        if (tab != Tab.COSMETICS || my < viewTop || my >= viewBottom) return false;
+        if (!library() || my < viewTop || my >= viewBottom) return false;
         if (!cosmeticsLibrary.press(mx, my, right)) return false;
         dragging = cosmeticsLibrary.takeDrag();
         return true;
@@ -1079,8 +1705,33 @@ public final class FellesHubScreen extends Screen {
 
     // ------------------------------------------------------------------ lifecycle
 
+    private static final long LEAVE = 110_000_000L;
+    private static FellesHubScreen leaving;
+    private static long leftAt;
+
+    /** Whether a closed hub is still fading out over the game. */
+    public static boolean leaving() { return leaving != null && System.nanoTime() - leftAt < LEAVE; }
+
+    /** The window fades out as part of the HUD, so the player has the controls back from the moment it closes. */
+    public static void drawLeaving(GuiGraphicsExtractor g) {
+        FellesHubScreen hub = leaving;
+        if (hub == null) return;
+        float left = 1 - (System.nanoTime() - leftAt) / (float) LEAVE;
+        if (left <= 0 || hub.minecraft.gui.screen() != null || hub.width != g.guiWidth() || hub.height != g.guiHeight()) {
+            leaving = null;
+            return;
+        }
+        hub.open = left * left;
+        hub.dim(g);
+        hub.extractRenderState(g, -1, -1, 0);
+    }
+
     @Override public void onClose() {
         save();
+        if (parent == null && minecraft.level != null && open == 1 && HubLook.get().openingMotion && !Motion.reduced()) {
+            leaving = this;
+            leftAt = System.nanoTime();
+        }
         minecraft.gui.setScreen(parent);
     }
 

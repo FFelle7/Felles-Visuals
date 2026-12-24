@@ -123,8 +123,10 @@ final class SettingsPage {
                         new SliderControl(2, 8, 1, () -> look.cosmeticsPerRow, v -> { look.cosmeticsPerRow = (int) Math.round(v); HubLook.save(); }, v -> String.valueOf(Math.round(v)))),
                 new Row("Spin player preview", "Only the large character showing your equipped cosmetics. Off lets you drag that character sideways; library tiles keep their own views.",
                         new ToggleControl(() -> look.spinPreviews, v -> { look.setSpinPreviews(v); HubLook.save(); })),
-                new Row("Opening fade", "Fade windows in when you open them.",
-                        new ToggleControl(() -> look.openingFade, v -> { look.openingFade = v; HubLook.save(); }))));
+                new Row("Reduced motion", "Nothing in FClient's menus slides, fades or glides; every change shows at once.",
+                        new ToggleControl(() -> look.reducedMotion, v -> { look.reducedMotion = v; HubLook.save(); })),
+                new Row("Opening animation", "Windows grow and fade in, and the menu fades out over the game when it closes. You have the controls back at once.",
+                        new ToggleControl(() -> look.openingMotion, v -> { look.openingMotion = v; HubLook.save(); }), () -> !look.reducedMotion)));
         return new HubPage("settings", "Settings", "Appearance, main menu and cosmetics", Glass.ICON_GEAR, ACCENT, null,
                 () -> !graphicsMessage.isEmpty() ? graphicsMessage : lunar ? "Running in Lunar Client · its own main menu is kept"
                         : m.customMenu ? "Main menu: " + m.theme.label + " · " + m.activeEffect().label.toLowerCase(Locale.ROOT) : "Vanilla main menu",

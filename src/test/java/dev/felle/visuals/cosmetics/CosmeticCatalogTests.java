@@ -26,7 +26,10 @@ public final class CosmeticCatalogTests {
             check(!WingsRenderer.isSculpted(style), "Original frame " + style);
         }
         var unpaired = java.util.EnumSet.complementOf(art);
-        check(unpaired.equals(java.util.EnumSet.of(dev.felle.visuals.SkyArt.NEBULA, dev.felle.visuals.SkyArt.ASH, dev.felle.visuals.SkyArt.CRIMSON)),
+        var unpairedHere = java.util.EnumSet.of(dev.felle.visuals.SkyArt.NEBULA, dev.felle.visuals.SkyArt.ASH);
+        // FClient keeps Red Requiem as an account-managed piece, so the Crimson sky still has its set there.
+        if (!FCLIENT) unpairedHere.add(dev.felle.visuals.SkyArt.CRIMSON);
+        check(unpaired.equals(unpairedHere),
                 "Retired sets leave their skies without a cosmetic pairing");
         Path dir = Files.createTempDirectory(Path.of("build"), "cosmetic-catalog-");
         try {
@@ -66,9 +69,15 @@ public final class CosmeticCatalogTests {
             rose.wingsPattern = rose.bandanaPattern = rose.capeTheme = rose.capeThemeChoice = "THORNROSE"; rose.normalize();
             check(!rose.wingsEnabled && !rose.bandanaEnabled && rose.capeEnabled && rose.capeTheme.equals("THORNROSE"), "Thornrose keeps only its cape");
             for (String file : List.of("Black Velvet.png", "Mire Rune.png",
-            "Glowberry Vine.gif", "Midnight Petal.gif",
+            "Glowberry Vine.gif",
             "Moonlit Road.png"))
                 check(CosmeticCatalog.bundledCapes().contains(file), "Builtin available: " + file);
+            // FClient removed Midnight Petal. A removed cape has to be retired too, or a saved one stays "on" with no picture.
+            String petal = "Midnight Petal.gif";
+            check(CosmeticCatalog.bundledCapes().contains(petal) != FCLIENT, "Midnight Petal ships only outside FClient");
+            check(CosmeticCatalog.retiredCapeFile(petal) == FCLIENT, "Midnight Petal is retired where it no longer ships");
+            SkySettings saved = new SkySettings(); saved.capeEnabled = true; saved.capeName = petal; saved.normalize();
+            check(saved.capeEnabled != FCLIENT && saved.capeName.isEmpty() == FCLIENT, "A saved Midnight Petal comes off cleanly where it is gone");
             SkySettings imperfect = new SkySettings();
             for (String graduated : List.of("FIRE", "STORM", "DIVINE_GOLD", "PRISMATIC", "CELESTIAL_DIAMOND",
                     "SPECTRAL_SILVER", "DARKNESS", "ROSE_QUARTZ")) {
@@ -97,6 +106,8 @@ public final class CosmeticCatalogTests {
             try (var paths = Files.walk(dir)) { for (Path p : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(p); }
         }
     }
+    private static final boolean FCLIENT = dev.felle.visuals.Combined.FCLIENT;
+
     private static void wornImage() {
         SkySettings s = new SkySettings();
         s.capeName = "Snow Leopard.gif";
@@ -115,7 +126,7 @@ public final class CosmeticCatalogTests {
         check(CosmeticCatalog.wornImage(s).isEmpty(), "a concealed image has no texture");
         s.enableImperfection = true;
         check(CosmeticCatalog.wornImage(s).isEmpty(), "retired pieces cannot return through Imperfection");
-        for (String id : List.of("MOONLIT_OCEAN", "ASHEN_OATH", "PELAGIC", "RED_REQUIEM")) {
+        for (String id : FCLIENT ? List.of("MOONLIT_OCEAN", "ASHEN_OATH", "PELAGIC", "QUICKSILVER") : List.of("MOONLIT_OCEAN", "ASHEN_OATH", "PELAGIC", "RED_REQUIEM")) {
             SkySettings old = new SkySettings();
             old.wingsEnabled = old.bandanaEnabled = old.capeEnabled = true;
             old.wingsPattern = old.bandanaPattern = old.capeTheme = id;

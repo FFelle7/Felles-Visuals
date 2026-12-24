@@ -1,6 +1,8 @@
 package dev.felle.visuals.ui.control;
 
 import dev.felle.visuals.ui.Glass;
+import dev.felle.visuals.ui.HubLook;
+import dev.felle.visuals.ui.Motion;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.Font;
@@ -22,16 +24,21 @@ public final class ToggleControl extends GlassControl {
 
     @Override protected void draw(UiContext ui) {
         boolean value = get.getAsBoolean();
-        on = on < 0 ? (value ? 1 : 0) : Glass.approach(on, value ? 1 : 0, ui.dt(), 18f);
+        on = on < 0 ? (value ? 1 : 0) : Motion.settle(on, value ? 1 : 0, ui.dt(), 16f);
         float th = 14, ty = y + (h - th) / 2;
-        int off = Glass.lerp(0x30FFFFFF, 0x44FFFFFF, hover);
-        int track = Glass.lerp(off, ui.accent() | 0xFF000000, on);
-        if (on > 0.02f) Glass.glow(ui.g(), x, ty, w, th, 5, ui.c(Glass.withAlpha(ui.accent(), (int) (60 * on * (0.6f + 0.4f * hover)))));
-        Glass.rect(ui.g(), x, ty, w, th, th / 2, ui.c(track));
-        Glass.outline(ui.g(), x, ty, w, th, th / 2, ui.c(0x30FFFFFF), ui.c(0x10FFFFFF));
-        float knob = 5f + press * 0.6f, cx = x + 7 + (w - 14) * on;
-        Glass.circle(ui.g(), cx, ty + th / 2 + 0.6f, knob + 0.8f, ui.c(0x40000000));
-        Glass.circle(ui.g(), cx, ty + th / 2, knob, ui.c(0xFFFFFFFF));
+        paint(ui, x, ty, on, hover, press);
+    }
+
+    /** The one switch every screen draws, 26 x 14: {@code on} glides from 0 to 1. */
+    public static void paint(UiContext ui, float x, float y, float on, float hover, float press) {
+        int lit = HubLook.get().accent(UiContext.ON) | 0xFF000000;
+        int track = Glass.lerp(Glass.lerp(UiContext.OFF, 0xFF667084, hover), Glass.lerp(lit, 0xFFFFFFFF, .18f * hover), on);
+        Glass.rect(ui.g(), x, y, 26, 14, 7, ui.c(track));
+        if (hover > .01f) Glass.outline(ui.g(), x, y, 26, 14, 7, ui.c(Glass.withAlpha(0xFFFFFF, Math.round(110 * hover))), ui.c(Glass.withAlpha(0xFFFFFF, Math.round(50 * hover))));
+        // A dark knob on the bright track and a light one on the dark track: the state reads without the color.
+        // It stretches along the way and is round again when it arrives.
+        float knob = 10 + press * .8f, reach = 5 * 4 * on * (1 - on), wide = knob + reach;
+        Glass.rect(ui.g(), x + 7 + 12 * on - wide / 2, y + 7 - knob / 2, wide, knob, knob / 2, ui.c(Glass.lerp(0xFFE6EBF4, 0xFF162A2C, on)));
     }
 
     @Override public boolean mouseClicked(double mx, double my) {

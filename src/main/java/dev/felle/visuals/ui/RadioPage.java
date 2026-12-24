@@ -52,7 +52,7 @@ final class RadioPage {
                         new ToggleControl(() -> s.pauseGameMusic, v -> { s.pauseGameMusic = v; Radio.save(); }))));
         sections.add(new Section("Your music",
                 new Row("Add songs", "MP3, WAV, FLAC, OGG, OPUS, M4A, AAC, WMA or AIFF. Songs stay where they are.",
-                        new ButtonControl("Add songs...", true, Radio::addFiles)),
+                        new ButtonControl("Add songs", true, Radio::addFiles)),
                 new Row("Music folder", "Anything you put in this folder is in the library too.",
                         new ButtonControl("Open folder", false, Radio::openFolder)),
                 new Row("Forget added songs", "Removes songs added from other folders from the list; the files are untouched.",

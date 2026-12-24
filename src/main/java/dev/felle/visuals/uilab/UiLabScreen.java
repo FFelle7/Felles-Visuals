@@ -304,7 +304,7 @@ public final class UiLabScreen extends LabShell<UiLabScreen.State> {
         boolean typing = over(x, y + 26, 120, 20);
         GlassUi.field(ui.g(), x, y + 26, 120, 20, typing);
         String text = typing ? "glass" + ((System.nanoTime() / 500_000_000L) % 2 == 0 ? "_" : "") : "Search...";
-        ui.text(text, x + 6, y + 32, typing ? 0xFFE0E0E0 : 0xFF808890);
+        ui.text(text, x + 6, y + 32, typing ? 0xFFE0E0E0 : 0xFFA4ACB4);
     }
 
     /** The main inventory (its three rows of your items) on a glass panel, as a container screen would draw it. */

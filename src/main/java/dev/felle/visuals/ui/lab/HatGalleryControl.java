@@ -63,7 +63,7 @@ final class HatGalleryControl extends GlassControl {
         Glass.rect(ui.g(), tx, ty, tw, TILE_H, 9, ui.c(over ? 0x22FFFFFF : 0x0CFFFFFF));
         Glass.outline(ui.g(), tx, ty, tw, TILE_H, 9, ui.c(over ? 0x60FFFFFF : 0x30FFFFFF), ui.c(0x10FFFFFF));
         ui.centered("+ Upload", tx + tw / 2, ty + 6, over ? UiContext.TEXT : UiContext.TEXT_DIM);
-        ui.centered(ui.fit("your own model", tw - 6), tx + tw / 2, ty + 17, UiContext.TEXT_FAINT);
+        ui.centered(ui.fit("a model", tw - 6), tx + tw / 2, ty + 17, UiContext.TEXT_FAINT);
     }
 
     @Override public boolean mouseClicked(double mx, double my) {

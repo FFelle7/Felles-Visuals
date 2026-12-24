@@ -36,7 +36,7 @@ import net.minecraft.client.Minecraft;
 
 /** Builds the hub's pages from the sky, weather and music settings. Changes apply live. */
 final class HubPages {
-    static final int SKY_ACCENT = 0x70D8DC, WEATHER_ACCENT = 0x8AB4FF, MUSIC_ACCENT = 0xC79BFF, HOME_ACCENT = 0xEDEDED, PVP_ACCENT = 0xB8C4D2, COSMETICS_ACCENT = 0xE6C27A;
+    static final int SKY_ACCENT = 0x70D8DC, WEATHER_ACCENT = 0x8AB4FF, MUSIC_ACCENT = 0xC79BFF, HOME_ACCENT = 0xEDEDED, PVP_ACCENT = 0xB8C4D2, COSMETICS_ACCENT = 0xA99BFF;
 
     private HubPages() {}
 
@@ -44,6 +44,7 @@ final class HubPages {
         var pages = new java.util.ArrayList<HubPage>();
         pages.add(home());
         pages.add(sky());
+        pages.add(NativeShaderPage.create());
         pages.add(weather());
         // Color Correction and HDR Tuning are not listed (see RetiredModules).
         pages.addAll(List.of(StretchPage.create(),
@@ -62,7 +63,7 @@ final class HubPages {
         SkySettings s = FellesVisualsClient.settings();
         return new HubPage("sky", "Sky & Atmosphere", "Sky, stars and the moon", Glass.ICON_SKY, SKY_ACCENT,
                 toggle(() -> s.enabled, v -> s.enabled = v),
-                () -> s.betterShadows ? dev.felle.visuals.lighting.SunShadows.status() : !s.enabled ? "Vanilla sky (custom sky is off)"
+                () -> !s.enabled ? "Vanilla sky (custom sky is off)"
                         : s.style.label + " · " + s.quality.label + " · " + PremiumSkyRenderer.effectiveResolutionScale() + "× resolution"
                           + (s.fixedTime && !s.style.nightOnly() ? " · " + clock(s.skyHour) : ""),
                 () -> List.of(
@@ -90,10 +91,9 @@ final class HubPages {
                                         new SliderControl(0.3, 1.8, 0.05, () -> s.brightness, v -> s.brightness = (float) v, v -> fmt("%.2f", v))),
                                 new Row("Motion", "Speed of drifting clouds, aurora and twinkle. Zero freezes the sky.",
                                         new SliderControl(0, 2, 0.05, () -> s.animationSpeed, v -> s.animationSpeed = (float) v, v -> fmt("%.2f×", v))))),
-                        Section.switched("Better Shadows", () -> s.betterShadows, v -> s.betterShadows = v,
-                                new Row("Quality", "Resolution and distance of directional sunlight shadows.",
-                                        new SegmentedControl<>(List.of(dev.felle.visuals.lighting.ShadowQuality.values()), q -> q.label,
-                                                () -> s.shadowQuality, v -> s.shadowQuality = v))),
+                        new Section("Shadows",
+                                new Row("Shadows moved to FClient Shaders", "Better Shadows and their quality are now with the other lighting settings.",
+                                        new ButtonControl("Open", false, () -> FellesHubScreen.openPage("shaders")))),
                         new Section("Stars",
                                 new Row("Density", "How many stars fill the night sky.",
                                         new SliderControl(0.25, 3, 0.05, () -> s.starDensity, v -> s.starDensity = (float) v, v -> fmt("%.2f×", v))),
@@ -107,7 +107,7 @@ final class HubPages {
                                 new Row("Frequency", "Shooting stars per minute at night. Zero turns them off.",
                                         new SliderControl(0, 30, 0.5, () -> s.meteorFrequency, v -> s.meteorFrequency = (float) v, v -> v <= 0 ? "Off" : fmt("%.1f / min", v))),
                                 new Row("Length", "How long the glowing tail is.",
-                                        new SliderControl(0.05, 0.6, 0.01, () -> s.meteorLength, v -> s.meteorLength = (float) v, v -> fmt("%.0fdeg", Math.toDegrees(v))), () -> s.meteorFrequency > 0),
+                                        new SliderControl(0.05, 0.6, 0.01, () -> s.meteorLength, v -> s.meteorLength = (float) v, v -> fmt("%.0f°", Math.toDegrees(v))), () -> s.meteorFrequency > 0),
                                 new Row("Speed", "How fast they streak across the sky.",
                                         new SliderControl(0.2, 2, 0.05, () -> s.meteorSpeed, v -> s.meteorSpeed = (float) v, v -> fmt("%.2f×", v / 0.6)), () -> s.meteorFrequency > 0),
                                 new Row("Color", "White, ice blue, gold, green, pink or violet tails.",
@@ -358,7 +358,7 @@ final class HubPages {
                                 () -> net.minecraft.client.Minecraft.getInstance().gui.setScreen(new dev.felle.visuals.cosmetics.CapeLibraryScreen(hub)))),
                 new Row("Add a cape", "Any picture is stretched onto the cape; real 64x32 cape textures are used as drawn. "
                         + "MP4, WEBM, MOV and MKV videos play on the cape, cropped to its shape (first 12 seconds, up to 20 fps).",
-                        new ButtonControl("Choose image or video...", true, dev.felle.visuals.cosmetics.CapeManager::pickFile)),
+                        new ButtonControl("Choose file", true, dev.felle.visuals.cosmetics.CapeManager::pickFile)),
                 new Row("Capes folder", "Open the folder; any picture or video you put there shows up in the list.",
                         new ButtonControl("Open folder", false, dev.felle.visuals.cosmetics.CapeManager::openFolder)),
                 new Row("Also on elytra", "Use the cape's art on your elytra too, like real capes.",
@@ -551,7 +551,7 @@ final class HubPages {
                             setSaturation.accept(tint.saturation);
                         }), shown),
                 new Row("Hue", "Any color: drag along the rainbow.",
-                        new SliderControl(0, 360, 1, hue, setHue, v -> fmt("%.0fdeg", v))
+                        new SliderControl(0, 360, 1, hue, setHue, v -> fmt("%.0f°", v))
                                 .track(t -> net.minecraft.util.Mth.hsvToRgb((float) t, 0.75f, 1f) & 0xFFFFFF), shown),
                 new Row("Saturation", "Zero is a calm gray sky; above 1 is extra vivid.",
                         new SliderControl(0, 1.5, 0.05, saturation, setSaturation, v -> fmt("%.2f", v)), shown)};

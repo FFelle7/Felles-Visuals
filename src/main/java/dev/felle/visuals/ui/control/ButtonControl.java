@@ -28,7 +28,7 @@ public final class ButtonControl extends GlassControl {
             ui.centered(label, x + w / 2, py + 4 - lift, UiContext.INK);
         } else {
             Glass.rect(ui.g(), x, py - lift, w, ph, ph / 2, ui.c(Glass.lerp(0x24FFFFFF, 0x3AFFFFFF, hover)));
-            Glass.outline(ui.g(), x, py - lift, w, ph, ph / 2, ui.c(0x30FFFFFF), ui.c(0x10FFFFFF));
+            Glass.outline(ui.g(), x, py - lift, w, ph, ph / 2, ui.c(Glass.lerp(0x3CFFFFFF, 0x90FFFFFF, hover)), ui.c(0x10FFFFFF));
             ui.centered(label, x + w / 2, py + 4 - lift, UiContext.TEXT);
         }
     }

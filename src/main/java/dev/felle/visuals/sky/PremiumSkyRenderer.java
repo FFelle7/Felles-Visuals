@@ -226,6 +226,9 @@ public final class PremiumSkyRenderer {
 
     public static Matrix4f arenaProjectionCopy() { return hasArenaProjection ? new Matrix4f(arenaProjection) : null; }
 
+    /** Copies this frame's world projection into {@code into}, or {@code fallback} before the first one. */
+    public static void arenaProjection(Matrix4f into, org.joml.Matrix4fc fallback) { into.set(hasArenaProjection ? arenaProjection : fallback); }
+
     public static void captureArenaProjection(Matrix4f projection) {
         arenaProjection.set(projection);
         hasArenaProjection = true;

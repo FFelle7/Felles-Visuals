@@ -43,7 +43,7 @@ final class SodiumCasters {
                     .withVertexBinding(0,ChunkMeshFormats.getCurrent().getVertexFormat());
             if (i == 1) {
                 builder.withShaderDefine("CUTOUT");
-                layout.withUniform("Atlas",UniformType.COMBINED_IMAGE_SAMPLER);
+                layout.withUniform("Atlas",UniformType.COMBINED_IMAGE_SAMPLER).withUniform("NativeShaderData",UniformType.UNIFORM_BUFFER);
             }
             pipelines[i] = builder.withBindGroupLayout(layout.build()).build();
             RenderPipelines.registerOptional(pipelines[i]);

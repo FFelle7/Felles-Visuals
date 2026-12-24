@@ -28,6 +28,7 @@ public final class FellesVisualsClient implements ClientModInitializer {
     /** Hand the GPU variants to the resource loader before its initial shader compilation. */
     private static void registerVisualPipelines() {
         dev.felle.visuals.lighting.SunShadows.registerPipelines();
+        dev.felle.visuals.nativeshader.NativeShaders.registerPipelines();
         PremiumSkyRenderer.registerPipelines();
         dev.felle.visuals.cosmetics.CosmeticPipelines.registerPipelines();
         dev.felle.visuals.pvp.IronArena.registerPipelines();
@@ -47,6 +48,7 @@ public final class FellesVisualsClient implements ClientModInitializer {
     private static void resetWorldPasses() {
         dev.felle.visuals.ambience.AmbiencePost.reset();
         dev.felle.visuals.pvp.EntityReflections.reset();
+        dev.felle.visuals.nativeshader.NativeShaders.reset();
         dev.felle.visuals.surface.WetReflections.reset();
     }
 
@@ -71,6 +73,7 @@ public final class FellesVisualsClient implements ClientModInitializer {
             dev.felle.visuals.cosmetics.CosmeticPipelines.prepareAssets(client);
             client.getTextureManager().getTexture(dev.felle.visuals.ui.Glass.LOGO);
         });
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING.register(client -> dev.felle.visuals.nativeshader.NativeShaders.flush());
         dev.felle.visuals.ui.TilePreviews.register();
         ResourceLoader.get(PackType.CLIENT_RESOURCES).registerReloadListener(
                 Identifier.fromNamespaceAndPath("fellesvisuals", "premium_sky"),
@@ -139,6 +142,7 @@ public final class FellesVisualsClient implements ClientModInitializer {
             EffectGuard.WORLD_COLORS.run(client, ignored -> dev.felle.visuals.worldcolor.WorldColors.grade(dev.felle.visuals.ambience.AmbiencePost.TARGET));
             dev.felle.visuals.lighting.ColorLightField.tick(client);
             EffectGuard.DYNAMIC_LIGHT.run(client, dev.felle.visuals.lighting.DynamicLights::tick);
+            dev.felle.visuals.nativeshader.NativeShaders.tick(client);
         });
         // Heat haze and biome grading run once the world is drawn, before the hand and HUD.
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((level, chunk) ->
@@ -148,6 +152,7 @@ public final class FellesVisualsClient implements ClientModInitializer {
         net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents.END_MAIN.register(context -> {
             if (!EffectGuard.WET_REFLECTIONS.run(context, dev.felle.visuals.surface.WetReflections::render,
                     dev.felle.visuals.surface.WetReflections::reset)) return;
+            dev.felle.visuals.nativeshader.NativeShaders.renderPost();
             EffectGuard.POST.run(context, dev.felle.visuals.ambience.AmbiencePost::render,
                 dev.felle.visuals.ambience.AmbiencePost::reset);
         });

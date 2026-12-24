@@ -7,6 +7,8 @@ import net.minecraft.client.gui.Font;
 public abstract class GlassControl {
     public float x, y, w, h;
     protected float hover, press;
+    /** The keyboard is on this control's row. */
+    public boolean focused;
 
     public final GlassControl at(float x, float y, float w, float h) {
         this.x = x;
@@ -21,7 +23,26 @@ public abstract class GlassControl {
     /** Natural width for its content; the row aligns the control to the right. */
     public abstract float preferredWidth(Font font);
 
+    /** The least width that still shows everything; a row gives the control its own line before going below it. */
+    public float minimumWidth(Font font) { return preferredWidth(font); }
+
     public float preferredHeight() { return 14; }
+
+    /** The height for a row this wide; more for a control that wraps its text. */
+    public float preferredHeight(Font font, float width) { return preferredHeight(); }
+
+    /** Help for the part of the control in use, shown instead of its row's; empty when there is none. */
+    public String hint() { return ""; }
+
+    /** Left or right arrow while the keyboard is on this control; true when it changed something or could have. */
+    public boolean step(int direction) { return false; }
+
+    /** Enter while the keyboard is on this control. */
+    public boolean press() {
+        boolean taken = mouseClicked(x + w / 2, y + h / 2);
+        mouseReleased();
+        return taken;
+    }
 
     public void render(UiContext ui) {
         hover = Glass.approach(hover, ui.interactive() && contains(ui.mouseX(), ui.mouseY()) ? 1f : 0f, ui.dt(), 16f);

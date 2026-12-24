@@ -21,7 +21,7 @@ import net.minecraft.network.chat.Component;
  * trash. Click a cape to select it, double-click (or "Wear") to put it on.
  */
 public final class CapeLibraryScreen extends Screen {
-    private static final int ACCENT = 0xE6C27A, CARD_W = 58, CARD_H = 98, GAP = 8, PANEL_W = 176;
+    private static final int ACCENT = 0xA99BFF, CARD_W = 58, CARD_H = 98, GAP = 8, PANEL_W = 176;
     private enum Tab { ALL, FAVORITES, TRASH }
 
     private final Screen parent;
@@ -52,6 +52,8 @@ public final class CapeLibraryScreen extends Screen {
         search = new EditBox(font, 0, 0, 130, 14, Component.literal("Search"));
         search.setHint(Component.literal("Search capes"));
         search.setMaxLength(48);
+        search.setBordered(false);
+        search.setTextColor(UiContext.TEXT);
         addRenderableWidget(search);
         renameBox = new EditBox(font, 0, 0, 150, 14, Component.literal("New name"));
         renameBox.setMaxLength(48);
@@ -100,20 +102,22 @@ public final class CapeLibraryScreen extends Screen {
         layout();
         refresh();
         UiContext ui = new UiContext(g, font, mouseX, mouseY, dt, ACCENT, open, true);
-        Glass.glow(g, wx + 6, wy + 10, ww - 12, wh - 6, 26, ui.c(0x70000000));
-        Glass.gradient(g, wx, wy, ww, wh, 16, ui.c(0x781E1F21), ui.c(0x8A0E0F10));
-        Glass.gradient(g, wx, wy, ww, wh * 0.42f, 16, ui.c(0x1CFFFFFF), ui.c(0x00FFFFFF));
-        Glass.outline(g, wx, wy, ww, wh, 16, ui.c(0x52FFFFFF), ui.c(0x12FFFFFF));
-        ui.text("Cape library", wx + 14, wy + 12, UiContext.TEXT);
-        ui.text("Only you see your cape", wx + 14 + font.width("Cape library") + 8, wy + 12, UiContext.TEXT_FAINT);
+        dev.felle.visuals.ui.HubLook.get().drawWindow(ui, wx, wy, ww, wh);
+        ui.text("Cape library", wx + 14, wy + 14, UiContext.TEXT);
+        // Search sits in the title row, so the tabs always have their own.
+        float titleEnd = wx + 14 + font.width("Cape library") + 10, searchW = Math.min(140, wx + ww - 38 - titleEnd);
+        String note = "Only you see your cape";
+        if (titleEnd + font.width(note) + 12 < wx + ww - 38 - searchW) ui.text(note, titleEnd, wy + 14, UiContext.TEXT_DIM);
         drawClose(ui);
         drawTabs(ui, mouseX, mouseY);
-        search.setX(Math.round(gx + gw - 132)); search.setY(Math.round(wy + 33)); search.setWidth(132);
+        search.setX(Math.round(wx + ww - 29 - searchW)); search.setY(Math.round(wy + 14)); search.setWidth(Math.round(searchW - 14));
+        Glass.rect(g, wx + ww - 36 - searchW, wy + 9, searchW, 18, 5, ui.c(0x780A0F18));
+        Glass.outline(g, wx + ww - 36 - searchW, wy + 9, searchW, 18, 5, ui.c(search.isFocused() ? Glass.withAlpha(ACCENT, 0xA0) : 0x40FFFFFF), ui.c(0x18FFFFFF));
         drawGrid(ui, mouseX, mouseY);
         drawPanel(ui, mouseX, mouseY);
-        String bar = !message.isEmpty() ? message : tab == Tab.TRASH ? "Deleted capes stay here for 30 days · Restore brings them back"
-                : "Click to select · double-click to wear · ★ to favorite · drop images here to add them";
-        ui.text(ui.fit(bar, ww - 28), wx + 14, wy + wh - 16, message.isEmpty() ? UiContext.TEXT_FAINT : UiContext.TEXT_DIM);
+        String bar = !message.isEmpty() ? message : dev.felle.visuals.ui.TextLines.parts(font, tab == Tab.TRASH ? "Deleted capes stay here for 30 days · Restore brings them back"
+                : "Click to select · double-click to wear · drop images here to add them · Delete moves to the trash", ww - 30);
+        dev.felle.visuals.ui.HintBar.draw(ui, bar, wx + 14, wy + wh - 16, ww - 28);
         super.extractRenderState(g, mouseX, mouseY, a);
     }
 
@@ -124,16 +128,20 @@ public final class CapeLibraryScreen extends Screen {
         Glass.image(ui.g(), Glass.ICON_CLOSE, x + 4, y + 4, 10, 10, ui.c(over ? UiContext.TEXT : UiContext.TEXT_DIM));
     }
 
-    private float tabX(int i) { return gx + i * 86; }
+    private final float[] tabX = new float[3], tabW = new float[3];
 
     private void drawTabs(UiContext ui, int mouseX, int mouseY) {
-        String[] labels = {"All", "Favourites", "Trash (" + trashCount + ")"};
+        float x = gx;
         for (int i = 0; i < 3; i++) {
-            float x = tabX(i), y = wy + 33;
-            boolean active = tab.ordinal() == i, over = mouseX >= x && mouseX < x + 80 && mouseY >= y && mouseY < y + 16;
-            Glass.rect(ui.g(), x, y, 80, 16, 8, ui.c(active ? Glass.withAlpha(ACCENT, 0x55) : over ? 0x30FFFFFF : 0x1CFFFFFF));
-            Glass.outline(ui.g(), x, y, 80, 16, 8, ui.c(active ? Glass.withAlpha(ACCENT, 0x90) : 0x22FFFFFF), ui.c(0x08FFFFFF));
-            ui.centered(labels[i], x + 40, y + 4, active ? UiContext.TEXT : UiContext.TEXT_DIM);
+            String label = i == 0 ? "All" : i == 1 ? "Favorites" : "Trash (" + trashCount + ")";
+            float y = wy + 34, w = Math.max(44, font.width(label) + 16);
+            tabX[i] = x;
+            tabW[i] = w;
+            boolean active = tab.ordinal() == i, over = mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + 16;
+            Glass.rect(ui.g(), x, y, w, 16, 8, ui.c(active ? 0xD05C4D2C : over ? 0xB0303948 : 0x90141A24));
+            Glass.outline(ui.g(), x, y, w, 16, 8, ui.c(active ? Glass.withAlpha(ACCENT, 0x90) : 0x22FFFFFF), ui.c(0x08FFFFFF));
+            ui.centered(label, x + w / 2, y + 4, active ? UiContext.TEXT : UiContext.TEXT_DIM);
+            x += w + 5;
         }
     }
 
@@ -141,10 +149,15 @@ public final class CapeLibraryScreen extends Screen {
 
     private void drawGrid(UiContext ui, int mouseX, int mouseY) {
         var g = ui.g();
-        Glass.rect(g, gx, gy, gw, gh, 12, ui.c(0x22000000));
+        ui.card(gx, gy, gw, gh);
         if (visible.isEmpty()) {
-            ui.centered(tab == Tab.TRASH ? "The trash is empty" : tab == Tab.FAVORITES ? "No favorites yet: star a cape"
-                    : search.getValue().isBlank() ? "No capes yet: add an image" : "No capes match your search", gx + gw / 2, gy + gh / 2 - 4, UiContext.TEXT_DIM);
+            boolean searching = !search.getValue().isBlank();
+            String title = searching ? "No capes match" : tab == Tab.TRASH ? "The trash is empty" : tab == Tab.FAVORITES ? "No favorites yet" : "No capes yet";
+            String why = searching ? "Try a shorter word." : tab == Tab.TRASH ? "Deleted capes wait here for 30 days."
+                    : tab == Tab.FAVORITES ? "Click the star on a cape to keep it here." : "Drop an image on this window, or click Add image.";
+            float ey = gy + gh / 2 - 16;
+            ui.centered(title, gx + gw / 2, ey, UiContext.TEXT);
+            for (String line : dev.felle.visuals.ui.TextLines.of(font, why, gw - 12, 3)) { ey += 11; ui.centered(line, gx + gw / 2, ey + 2, UiContext.TEXT_DIM); }
             contentHeight = 0;
             return;
         }
@@ -160,8 +173,8 @@ public final class CapeLibraryScreen extends Screen {
             if (y + CARD_H < gy || y > gy + gh) continue;
             boolean over = mouseX >= x && mouseX < x + CARD_W && mouseY >= y && mouseY < y + CARD_H && mouseY >= gy && mouseY < gy + gh;
             boolean isSelected = name.equals(selected), isEquipped = tab != Tab.TRASH && name.equals(equipped);
-            Glass.gradient(g, x, y, CARD_W, CARD_H, 9, ui.c(over ? 0x2AFFFFFF : 0x18FFFFFF), ui.c(0x0CFFFFFF));
-            Glass.outline(g, x, y, CARD_W, CARD_H, 9, ui.c(isSelected ? Glass.withAlpha(ACCENT, 0xC0) : 0x24FFFFFF), ui.c(isSelected ? Glass.withAlpha(ACCENT, 0x50) : 0x08FFFFFF));
+            Glass.gradient(g, x, y, CARD_W, CARD_H, UiContext.CARD_RADIUS, ui.c(over ? 0x2AFFFFFF : 0x18FFFFFF), ui.c(0x0CFFFFFF));
+            Glass.outline(g, x, y, CARD_W, CARD_H, UiContext.CARD_RADIUS, ui.c(isSelected ? Glass.withAlpha(ACCENT, 0xC0) : 0x24FFFFFF), ui.c(isSelected ? Glass.withAlpha(ACCENT, 0x50) : 0x08FFFFFF));
             thumbnail(ui, tab == Tab.TRASH ? library.trashedFile(name) : library.file(name), x + 9, y + 7, 40, 64);
             ui.centered(ui.fit(base(name), CARD_W - 6), x + CARD_W / 2, y + CARD_H - 22, UiContext.TEXT);
             ui.centered(isEquipped ? "Wearing" : tab == Tab.TRASH ? daysLeft(name) : "", x + CARD_W / 2, y + CARD_H - 12, isEquipped ? ACCENT | 0xFF000000 : UiContext.TEXT_FAINT);
@@ -193,51 +206,84 @@ public final class CapeLibraryScreen extends Screen {
     private void drawPanel(UiContext ui, int mouseX, int mouseY) {
         var g = ui.g();
         float y = gy, w = PANEL_W, h = gh;
-        Glass.gradient(g, px, y, w, h, 12, ui.c(0x16FFFFFF), ui.c(0x0EFFFFFF));
-        Glass.outline(g, px, y, w, h, 12, ui.c(0x24FFFFFF), ui.c(0x0AFFFFFF));
+        ui.card(px, y, w, h);
         buttons.clear();
         actions.clear();
         boolean exists = selected != null && visible.contains(selected);
+        // A short window puts the buttons side by side and shrinks the picture, so nothing runs into anything.
+        compact = h < 270;
+        slot = 0;
+        float footer = tab == Tab.TRASH || compact ? 26 : 46, step = compact ? 40 : 80;
+        float picture = Math.min(112, h - footer - step - 38);
+        float by = y + 10;
         if (exists) {
             java.nio.file.Path file = tab == Tab.TRASH ? library.trashedFile(selected) : library.file(selected);
-            thumbnail(ui, file, px + (w - 70) / 2, y + 10, 70, 112);
             CapeThumbnails.Thumb thumb = CapeThumbnails.get(file);
-            ui.centered(ui.fit(base(selected), w - 16), px + w / 2, y + 130, UiContext.TEXT);
-            ui.centered(thumb == null ? "" : thumb.label(), px + w / 2, y + 141, UiContext.TEXT_FAINT);
+            if (picture >= 24) {
+                thumbnail(ui, file, px + (w - picture * .625f) / 2, by, picture * .625f, picture);
+                by += picture + 6;
+            }
+            ui.centered(ui.fit(base(selected), w - 16), px + w / 2, by, UiContext.TEXT);
+            ui.centered(thumb == null ? "" : thumb.label(), px + w / 2, by + 11, UiContext.TEXT_DIM);
+            by += 24;
         } else {
-            ui.centered("Select a cape", px + w / 2, y + 60, UiContext.TEXT_DIM);
+            ui.centered("Select a cape", px + w / 2, y + Math.min(60, h / 3), UiContext.TEXT_DIM);
         }
-        float by = y + 156;
         renameBox.visible = renaming && exists && tab != Tab.TRASH;
         if (renameBox.visible) {
             renameBox.setX(Math.round(px + 10)); renameBox.setY(Math.round(by)); renameBox.setWidth(Math.round(w - 20));
-            by += 20;
-            button(ui, "Save name", true, by, this::applyRename); by += 20;
-            button(ui, "Cancel", false, by, () -> renaming = false); by += 20;
+            by += 18;
+            button(ui, "Save name", true, by, this::applyRename);
+            button(ui, "Cancel", false, by, () -> renaming = false);
         } else if (exists && tab != Tab.TRASH) {
             String equipped = FellesVisualsClient.settings().capeEnabled ? FellesVisualsClient.settings().capeName : "";
             boolean wearing = selected.equals(equipped);
-            button(ui, wearing ? "Take off" : "Wear", true, by, () -> wear(wearing ? null : selected)); by += 20;
-            button(ui, library.isFavorite(selected) ? "Unfavourite" : "Favourite", false, by, () -> library.setFavorite(selected, !library.isFavorite(selected))); by += 20;
-            button(ui, "Rename", false, by, () -> { renaming = true; renameBox.setValue(base(selected)); setFocused(renameBox); }); by += 20;
-            button(ui, "Delete", false, by, this::deleteSelected); by += 20;
+            button(ui, wearing ? "Take off" : "Wear", true, by, () -> wear(wearing ? null : selected));
+            button(ui, library.isFavorite(selected) ? "Unfavorite" : "Favorite", false, by, () -> library.setFavorite(selected, !library.isFavorite(selected)));
+            button(ui, "Rename", false, by, () -> { renaming = true; renameBox.setValue(base(selected)); setFocused(renameBox); });
+            button(ui, "Delete", false, by, this::deleteSelected);
         } else if (exists) {
-            button(ui, "Restore", true, by, this::restoreSelected); by += 20;
-            button(ui, "Delete forever", false, by, () -> { library.purge(selected); message = "Deleted " + base(selected) + " for good"; selected = null; }); by += 20;
+            button(ui, "Restore", true, by, this::restoreSelected);
+            button(ui, sure("purge") ? "Sure?" : "Delete forever", false, by, () -> {
+                if (!confirm("purge", "Click again to delete " + base(selected) + " for good. This cannot be undone.")) return;
+                library.purge(selected); message = "Deleted " + base(selected) + " for good"; selected = null;
+            });
         }
-        float bottom = y + h - 26;
+        slot = 0;
+        float bottom = y + h - (tab == Tab.TRASH || compact ? 24 : 44);
         if (tab == Tab.TRASH) {
-            if (!library.trashed().isEmpty()) button(ui, "Empty trash", false, bottom, () -> { library.emptyTrash(); selected = null; message = "Trash emptied"; });
+            if (trashCount > 0) button(ui, sure("empty") ? "Sure?" : "Empty trash", false, bottom, () -> {
+                if (!confirm("empty", "Click again to delete everything in the trash. This cannot be undone.")) return;
+                library.emptyTrash(); selected = null; message = "Trash emptied";
+            });
         } else {
-            button(ui, "Add image…", true, bottom - 20, CapeManager::pickFile);
-            button(ui, "Open folder", false, bottom, CapeManager::openFolder);
+            button(ui, "Add image", true, bottom, CapeManager::pickFile);
+            button(ui, compact ? "Folder" : "Open folder", false, bottom, CapeManager::openFolder);
         }
+    }
+
+    private boolean compact;
+    private int slot;
+    private String asked = "";
+    private long askedUntil;
+
+    private boolean sure(String what) { return asked.equals(what) && System.currentTimeMillis() < askedUntil; }
+
+    /** True on the second click within four seconds; the first one only asks. */
+    private boolean confirm(String what, String question) {
+        if (sure(what)) { asked = ""; return true; }
+        asked = what;
+        askedUntil = System.currentTimeMillis() + 4000;
+        message = question;
+        return false;
     }
 
     private void button(UiContext ui, String label, boolean primary, float y, Runnable action) {
         // Cached by label so hover animations carry across frames; actions are run by the screen.
         ButtonControl control = buttonCache.computeIfAbsent(label + primary, k -> new ButtonControl(label, primary, () -> {}));
-        control.at(px + 10, y, PANEL_W - 20, 18).render(ui);
+        float w = compact ? (PANEL_W - 24) / 2f : PANEL_W - 20;
+        control.at(compact ? px + 10 + slot % 2 * (w + 4) : px + 10, y + (compact ? slot / 2 : slot) * 20, w, 18).render(ui);
+        slot++;
         buttons.add(control);
         actions.add(action);
     }
@@ -298,8 +344,8 @@ public final class CapeLibraryScreen extends Screen {
         float size = 18, closeX = wx + ww - size - 10, closeY = wy + 9;
         if (mx >= closeX && mx < closeX + size && my >= closeY && my < closeY + size) { onClose(); return true; }
         for (int i = 0; i < 3; i++) {
-            float x = tabX(i), y = wy + 33;
-            if (mx >= x && mx < x + 80 && my >= y && my < y + 16) { tab = Tab.values()[i]; selected = null; renaming = false; scrollTarget = 0; message = ""; return true; }
+            float x = tabX[i], y = wy + 34;
+            if (mx >= x && mx < x + tabW[i] && my >= y && my < y + 16) { tab = Tab.values()[i]; selected = null; renaming = false; scrollTarget = 0; message = ""; return true; }
         }
         for (int i = 0; i < buttons.size(); i++)
             if (buttons.get(i).contains(mx, my)) { message = ""; actions.get(i).run(); refreshedAt = 0; return true; }
@@ -337,7 +383,35 @@ public final class CapeLibraryScreen extends Screen {
             refreshedAt = 0;
             return true;
         }
+        if (!search.isFocused() && !renaming && navigate(event.key())) return true;
         return super.keyPressed(event);
+    }
+
+    /** Arrows walk the capes, Enter wears or restores, Delete moves to the trash. */
+    private boolean navigate(int key) {
+        int step = switch (key) {
+            case com.mojang.blaze3d.platform.InputConstants.KEY_LEFT -> -1;
+            case com.mojang.blaze3d.platform.InputConstants.KEY_RIGHT -> 1;
+            case com.mojang.blaze3d.platform.InputConstants.KEY_UP -> -columns();
+            case com.mojang.blaze3d.platform.InputConstants.KEY_DOWN -> columns();
+            default -> 0;
+        };
+        if (step != 0) {
+            if (visible.isEmpty()) return true;
+            int at = visible.indexOf(selected), next = at < 0 ? 0 : Math.clamp(at + step, 0, visible.size() - 1);
+            selected = visible.get(next);
+            message = "";
+            float top = next / columns() * (CARD_H + GAP);
+            scrollTarget = Math.clamp(scrollTarget, Math.max(0, top + CARD_H + 2 * GAP - gh), Math.max(0, top));
+            return true;
+        }
+        if (selected == null || !visible.contains(selected)) return false;
+        if (key == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN || key == com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER) {
+            if (tab == Tab.TRASH) restoreSelected(); else wear(selected);
+        } else if (key == com.mojang.blaze3d.platform.InputConstants.KEY_DELETE && tab != Tab.TRASH) deleteSelected();
+        else return false;
+        refreshedAt = 0;
+        return true;
     }
 
     @Override public void onFilesDrop(List<java.nio.file.Path> files) {

@@ -22,7 +22,7 @@ enum HubCategory {
 
     static HubCategory of(HubPage page) {
         return switch (page.id()) {
-            case "sky", "weather" -> ENVIRONMENT;
+            case "sky", "weather", "shaders" -> ENVIRONMENT;
             case "pvp" -> GAMEPLAY;
             case "interface", "hud" -> INTERFACE;
             case "music", "radio" -> AUDIO;

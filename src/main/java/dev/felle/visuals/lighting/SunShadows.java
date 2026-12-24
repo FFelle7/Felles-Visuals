@@ -44,6 +44,8 @@ public final class SunShadows {
     private static ShadowProjection grid = new ShadowProjection();
     private static DynamicGpuDataStorage<Data> uniforms;
     private static GpuBufferSlice buffer;
+    private static DynamicGpuDataStorage<Unlit> unlit;
+    private static boolean flip, sunlit;
     private static long lastMapTime;
     private static Vec3 lastCamera;
     private static double lastAngle;
@@ -58,7 +60,7 @@ public final class SunShadows {
     public static void gammaDeactivated() { restoreGamma = null; }
 
     public static void tick(Minecraft client) {
-        if (client.level == null || !FellesVisualsClient.settings().betterShadows) {
+        if (client.level == null || !(FellesVisualsClient.settings().betterShadows || dev.felle.visuals.nativeshader.NativeShaders.wantsShadows())) {
             if (ready || failed || depth != null || packOwnsLighting) reset();
             packOwnsLighting = false;
             return;
@@ -83,11 +85,18 @@ public final class SunShadows {
     /** True while entities are submitted for the sun's view rather than the camera's. */
     public static boolean castingEntities() { return castingEntities; }
     public static boolean receiving() { return receiving; }
+    /** Whether the map holds this frame's sunlight; {@link #receiving()} alone may only mean that leaves are moving. */
+    public static boolean casting() { return sunlit; }
+    /** The map and its projection for a pass that looks for sunlit air. */
+    public static void bindMap(RenderPass pass) {
+        pass.setUniform("ShadowData", buffer);
+        pass.setUniform("ShadowMap", view, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST));
+    }
     public static String status() { return status; }
-    public static boolean ownsLighting() { return ready && FellesVisualsClient.settings().betterShadows; }
+    public static boolean ownsLighting() { return ready && (FellesVisualsClient.settings().betterShadows || dev.felle.visuals.nativeshader.NativeShaders.wantsShadows()); }
 
     public static void registerPipelines() {
-        if (!FellesVisualsClient.settings().betterShadows && !Boolean.getBoolean("fellesvisuals.eagerPipelines")) {
+        if (!FellesVisualsClient.settings().betterShadows && !(dev.felle.visuals.nativeshader.NativeShaders.PROFILE.enabled() && dev.felle.visuals.nativeshader.NativeShaders.PROFILE.shadows) && !Boolean.getBoolean("fellesvisuals.eagerPipelines")) {
             return;
         }
         registerPipelinesNow();
@@ -103,6 +112,7 @@ public final class SunShadows {
             for (int multi = 0; multi < 2; multi++) {
                 for (int cutout = 0; cutout < 2; cutout++) {
                     var layout = BindGroupLayout.builder().withUniform("ShadowData", UniformType.UNIFORM_BUFFER);
+                    if (caster == 0 || cutout == 1) layout.withUniform("NativeShaderData", UniformType.UNIFORM_BUFFER);
                     var shader = Identifier.fromNamespaceAndPath("fellesvisuals", "core/sun_shadow");
                     var builder = RenderPipeline.builder(multi == 1 ? RenderPipelines.MULTIDRAW_TERRAIN_SNIPPET : RenderPipelines.TERRAIN_SNIPPET)
                         .withLocation(Identifier.fromNamespaceAndPath("fellesvisuals", "pipeline/sun_shadow_" + caster + multi + cutout))
@@ -122,7 +132,8 @@ public final class SunShadows {
     }
 
     public static RenderPipeline pipeline(ChunkSectionLayer layer, boolean multi) {
-        if (sodium || (!casting && !receiving) || layer.translucent()) return layer.pipeline(multi);
+        if (layer.translucent()) return dev.felle.visuals.nativeshader.NativeWater.pipeline(layer, multi);
+        if (sodium || (!casting && !receiving)) return layer.pipeline(multi);
         return variants[casting ? 1 : 0][multi ? 1 : 0][layer == ChunkSectionLayer.CUTOUT ? 1 : 0];
     }
 
@@ -137,13 +148,13 @@ public final class SunShadows {
     }
 
     public static void prepare(LevelRenderer renderer, LevelRenderState state, GpuSampler sampler, ChunkSectionsToRender visible) {
-        receiving = false;
+        receiving = sunlit = false;
         var settings = FellesVisualsClient.settings();
-        if (!settings.betterShadows) {
+        if (!(settings.betterShadows || dev.felle.visuals.nativeshader.NativeShaders.wantsShadows())) {
             if (ready || failed || depth != null) reset();
             return;
         }
-        if (failed || packOwnsLighting) return;
+        if (failed || packOwnsLighting || dev.felle.visuals.nativeshader.NativeShaders.buffer() == null) return;
         boolean initialized = false;
         try {
             if (!sodium && renderer.viewArea() == null) return;
@@ -195,6 +206,7 @@ public final class SunShadows {
                 casting = true;
                 RenderSystem.bindDefaultUniforms(pass);
                 bind(pass);
+                dev.felle.visuals.nativeshader.NativeShaders.bind(pass);
                 var atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
                 if (sodium) SodiumCasters.draw(pass, sampler, atlas);
                 else chunks.renderGroup(ChunkSectionLayerGroup.OPAQUE, pass, sampler, atlas, false);
@@ -216,6 +228,27 @@ public final class SunShadows {
         } finally {
             collecting = casting = castingEntities = false;
             casters.clear();
+            sunlit = receiving;
+            if (ready && !receiving && dev.felle.visuals.nativeshader.NativeShaders.wantsWind()) receiveWithoutSun();
+        }
+    }
+
+    /** Under a grey sky nothing casts a shadow, but the same shader still moves the leaves. */
+    private static void receiveWithoutSun() {
+        try {
+            if (unlit == null) unlit = new DynamicGpuDataStorageMapped<>("No sunlight", 80, GpuBuffer.USAGE_UNIFORM, 2);
+            unlit.endFrame();
+            buffer = unlit.writeData(new Unlit(flip = !flip));
+            receiving = true;
+        } catch (RuntimeException refused) {
+            // Leaves that stand still are no reason to lose the frame.
+            org.slf4j.LoggerFactory.getLogger("FellesVisuals").debug("No wind without sunlight", refused);
+        }
+    }
+
+    private record Unlit(boolean turn) implements DynamicGpuDataStorage.DynamicGpuData {
+        public void write(ByteBuffer bytes) {
+            Std140Builder.intoBuffer(bytes).putMat4f(new Matrix4f()).putVec4(0, 1, RenderSystem.getDevice().getDeviceInfo().isZZeroToOne() ? 1 : 0, 0);
         }
     }
 
@@ -283,7 +316,8 @@ public final class SunShadows {
     }
 
     public static void reset() {
-        receiving = casting = collecting = ready = failed = false;
+        receiving = casting = collecting = ready = failed = sunlit = false;
+        if (unlit != null) { unlit.close(); unlit = null; }
         lastCamera = null;
         grid = new ShadowProjection();
         if (restoreGamma != null) {

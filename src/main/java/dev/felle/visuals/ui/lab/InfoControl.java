@@ -13,8 +13,20 @@ public final class InfoControl extends GlassControl {
 
     @Override public float preferredWidth(Font font) { return font.width(text.get()) + 4; }
 
+    @Override public float minimumWidth(Font font) { return Math.min(preferredWidth(font), 120); }
+
+    private int count = 1;
+
+    @Override public float preferredHeight() { return Math.max(14, count * 9 - 2); }
+
+    /** A long answer takes more lines, and its row grows with it. */
     @Override protected void draw(UiContext ui) {
-        String value = ui.fit(text.get(), w);
-        ui.text(value, x + w - ui.font().width(value), y + (h - 8) / 2f, UiContext.TEXT_DIM);
+        String[] lines = dev.felle.visuals.ui.TextLines.of(ui.font(), text.get(), w, 9);
+        count = lines.length;
+        float ly = y + (h - count * 9 + 1) / 2;
+        for (String line : lines) {
+            ui.text(line, lines.length > 2 ? x : x + w - ui.font().width(line), ly, UiContext.TEXT_DIM);
+            ly += 9;
+        }
     }
 }

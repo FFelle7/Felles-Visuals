@@ -33,6 +33,8 @@ public final class CycleControl<T> extends GlassControl {
         return widest + 40;
     }
 
+    @Override public float minimumWidth(Font font) { return preferredWidth(font) - 5; }
+
     private static <T> Supplier<List<T>> constant(List<T> list) { return () -> list; }
 
     @Override public float preferredHeight() { return 16; }
@@ -50,11 +52,14 @@ public final class CycleControl<T> extends GlassControl {
         ui.centered(text, x + w / 2 + nudge * 3, py + 4, UiContext.TEXT);
     }
 
-    @Override public boolean mouseClicked(double mx, double my) {
+    @Override public boolean press() { return step(1); }
+
+    @Override public boolean mouseClicked(double mx, double my) { return step(mx < x + w / 2 ? -1 : 1); }
+
+    @Override public boolean step(int step) {
         List<T> list = options.get();
         if (list.isEmpty()) return true;
         int index = Math.max(0, list.indexOf(get.get()));
-        int step = mx < x + w / 2 ? -1 : 1;
         set.accept(list.get(Math.floorMod(index + step, list.size())));
         nudge = step;
         press = 1;

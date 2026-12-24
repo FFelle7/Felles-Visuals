@@ -24,6 +24,7 @@ abstract class ShadowLevelMixin {
             net.minecraft.client.renderer.chunk.ChunkSectionsToRender visible,
             net.minecraft.client.renderer.feature.FeatureRenderDispatcher.PreparedFrame features,
             boolean outlines, boolean consistentDepth, CallbackInfo ci) {
+        dev.felle.visuals.nativeshader.NativeShaders.prepare(levelRenderState);
         SunShadows.prepare((LevelRenderer)(Object)this, levelRenderState, chunkLayerSampler, visible);
     }
 
@@ -37,6 +38,7 @@ abstract class ShadowLevelMixin {
     private void fellesvisuals$receive(net.minecraft.client.renderer.chunk.ChunkSectionsToRender chunks,
             net.minecraft.client.renderer.feature.FeatureRenderDispatcher.PreparedFrame features,
             com.mojang.renderpearl.api.commands.RenderPass pass, CallbackInfo ci) {
+        dev.felle.visuals.nativeshader.NativeShaders.bind(pass);
         SunShadows.bind(pass);
     }
 

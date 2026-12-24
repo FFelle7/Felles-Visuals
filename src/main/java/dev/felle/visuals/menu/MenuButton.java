@@ -33,6 +33,8 @@ public final class MenuButton extends GlassControl {
 
     public static MenuButton icon(Identifier icon, Runnable action) { return new MenuButton(() -> "", icon, Style.CHIP, () -> true, action); }
 
+    public boolean enabled() { return active.getAsBoolean(); }
+
     @Override public float preferredWidth(Font font) {
         String text = label.get();
         return text.isEmpty() ? h : font.width(text) + (icon != null ? 30 : 20);

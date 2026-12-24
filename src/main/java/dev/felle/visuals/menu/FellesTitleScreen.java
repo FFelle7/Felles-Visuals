@@ -136,6 +136,11 @@ public final class FellesTitleScreen extends Screen {
         shadowed(ui, "Minecraft " + SharedConstants.getCurrentVersion().name(), 58, height - 24, UiContext.TEXT_DIM);
         shadowed(ui, "Fabric · " + FabricLoader.getInstance().getAllMods().size() + " mods", 58, height - 14, UiContext.TEXT_DIM);
         hoverHints(mouseX, mouseY);
+        if (keyFocus != null) {
+            int ring = 0xFF000000 | theme.accent;
+            Glass.outline(g, keyFocus.x - 2, keyFocus.y - 2, keyFocus.w + 4, keyFocus.h + 4, 4, ui.c(ring), ui.c(ring));
+            if (hint.isEmpty()) hoverHints(Math.round(keyFocus.x + keyFocus.w / 2), Math.round(keyFocus.y + keyFocus.h / 2));
+        }
         hintFade = Glass.approach(hintFade, hint.isEmpty() ? 0 : 1, dt, 12f);
         if (!hint.isEmpty()) ui.withFade(fade * hintFade).centered(hint, width / 2f, previousScene.y - 13, UiContext.TEXT_DIM);
 
@@ -212,6 +217,43 @@ public final class FellesTitleScreen extends Screen {
 
     // ------------------------------------------------------------------ input
 
+    /** The button the keyboard is on. */
+    private MenuButton keyFocus;
+
+    /** Tab and the arrows walk the buttons, Enter or Space uses one. */
+    @Override public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+        int key = event.key();
+        int step = switch (key) {
+            case com.mojang.blaze3d.platform.InputConstants.KEY_TAB -> event.hasShiftDown() ? -1 : 1;
+            case com.mojang.blaze3d.platform.InputConstants.KEY_DOWN, com.mojang.blaze3d.platform.InputConstants.KEY_RIGHT -> 1;
+            case com.mojang.blaze3d.platform.InputConstants.KEY_UP, com.mojang.blaze3d.platform.InputConstants.KEY_LEFT -> -1;
+            default -> 0;
+        };
+        if (step != 0) {
+            int at = keyFocus == null ? step > 0 ? -1 : controls.size() : controls.indexOf(keyFocus);
+            do at += step; while (at >= 0 && at < controls.size() && !controls.get(at).enabled());
+            boolean leaving = at < 0 || at >= controls.size();
+            // Past the last button comes the credits line, which is an ordinary widget.
+            if (leaving && getFocused() == null && key == com.mojang.blaze3d.platform.InputConstants.KEY_TAB) {
+                keyFocus = null;
+                return super.keyPressed(event);
+            }
+            if (leaving) {
+                at = step > 0 ? 0 : controls.size() - 1;
+                while (!controls.get(at).enabled()) at += step;
+            }
+            setFocused(null);
+            keyFocus = controls.get(at);
+            return true;
+        }
+        if (keyFocus != null && (key == com.mojang.blaze3d.platform.InputConstants.KEY_RETURN || key == com.mojang.blaze3d.platform.InputConstants.KEY_NUMPADENTER
+                || key == com.mojang.blaze3d.platform.InputConstants.KEY_SPACE)) {
+            keyFocus.mouseClicked(keyFocus.x, keyFocus.y);
+            return true;
+        }
+        return super.keyPressed(event);
+    }
+
     @Override public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         // A click to skip a dark intro must not also activate an unseen button (including Quit).
         if (intro < 0.5f || open < 0.25f) {
@@ -219,6 +261,7 @@ public final class FellesTitleScreen extends Screen {
             return true;
         }
         if (event.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT) {
+            keyFocus = null;
             for (MenuButton button : controls) {
                 if (button.contains(event.x(), event.y()) && button.mouseClicked(event.x(), event.y())) return true;
             }

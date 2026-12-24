@@ -417,22 +417,23 @@ public final class MusicVisualizerTests {
     private static void cancelWaitingLookup() throws Exception {
         Path directory = tempDir("cancel-wait");
         AtomicLong now = new AtomicLong();
+        // Real-time limits only stop a hang. Two seconds was too short for the worker thread on a busy PC.
         CountDownLatch waiting = new CountDownLatch(1), resume = new CountDownLatch(1);
         FakeTransport transport = new FakeTransport(uri -> new LrclibClient.Response(404, "", 0));
         try (LyricsService service = new LyricsService(new LrclibClient(transport),
                 new LyricsCache(directory, 8, 8, 60_000, now::get), now::get, millis -> {
                     waiting.countDown();
-                    check(resume.await(3, TimeUnit.SECONDS), "Throttle was not released");
+                    check(resume.await(60, TimeUnit.SECONDS), "Throttle was not released");
                     now.addAndGet(millis);
                 })) {
             TrackQuery query = new TrackQuery("Daybreak", "Artist", "", 200_000);
             var pending = service.lookup(query);
-            check(waiting.await(2, TimeUnit.SECONDS), "Expected a throttled follow-up after the first miss");
+            check(waiting.await(30, TimeUnit.SECONDS), "Expected a throttled follow-up after the first miss");
             service.cancelPending();
             resume.countDown();
-            check(pending.get(2, TimeUnit.SECONDS).status() == LyricsResult.Status.CANCELLED, "Cancelled lookup returned a miss");
+            check(pending.get(30, TimeUnit.SECONDS).status() == LyricsResult.Status.CANCELLED, "Cancelled lookup returned a miss");
             check(transport.requests.size() == 1, "A waiting lookup made another request after cancellation");
-            check(service.lookup(query).get(2, TimeUnit.SECONDS).status() == LyricsResult.Status.NOT_FOUND
+            check(service.lookup(query).get(30, TimeUnit.SECONDS).status() == LyricsResult.Status.NOT_FOUND
                     && transport.requests.size() > 1, "Cancellation was cached as a miss");
         } finally {
             resume.countDown();

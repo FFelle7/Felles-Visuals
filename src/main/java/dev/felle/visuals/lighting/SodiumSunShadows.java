@@ -38,11 +38,24 @@ public final class SodiumSunShadows {
 
     private SodiumSunShadows() {}
 
+    /** Newer Sodium moves terrain by a camera offset and chooses the fog shape per draw. */
+    public static boolean modernFog() { return SPHERICAL != null; }
+
+    public static boolean sphericalFog(Object parameters) {
+        if (SPHERICAL == null || parameters == null) return false;
+        try { return (boolean) SPHERICAL.invokeExact(parameters); }
+        catch (Throwable unknown) {
+            if (unknown instanceof VirtualMachineError fatal) throw fatal;
+            return false;
+        }
+    }
+
     static void register() {
         SodiumCasters.register();
         var shader = Identifier.fromNamespaceAndPath("fellesvisuals", "core/sodium_sun_shadow");
         for (int cutout = 0; cutout < variants.length; cutout++) {
-            var layout = BindGroupLayout.builder().withUniform("ShadowData", UniformType.UNIFORM_BUFFER);
+            var layout = BindGroupLayout.builder().withUniform("ShadowData", UniformType.UNIFORM_BUFFER)
+                .withUniform("NativeShaderData", UniformType.UNIFORM_BUFFER);
             var builder = RenderPipeline.builder().withLocation(Identifier.fromNamespaceAndPath("fellesvisuals", "pipeline/sodium_shadow_" + cutout))
                 .withBindGroupLayout(ShaderChunkRenderer.BIND_GROUP).withBindGroupLayout(ShaderChunkRenderer.LIGHT_GROUP)
                 .withPushConstantSize(20).withShaderDefine("USE_FOG").withShaderDefine("USE_VERTEX_COMPRESSION")

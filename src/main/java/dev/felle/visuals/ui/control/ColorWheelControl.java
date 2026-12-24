@@ -66,6 +66,9 @@ public final class ColorWheelControl extends GlassControl {
         set.accept(last);
     }
 
+    /** The wheel is for the pointer; Enter in its middle would only wash the color out. */
+    @Override public boolean press() { return false; }
+
     private static void makeWheel() {
         if (wheelMade) return;
         wheelMade = true;

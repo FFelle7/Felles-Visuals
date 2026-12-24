@@ -62,13 +62,27 @@ public final class HubLookTests {
             copy.opacity = Float.NaN;
             copy.cornerRadius = Float.POSITIVE_INFINITY;
             copy.save(file);
-            assert HubLook.load(file).opacity == 1 && HubLook.load(file).cornerRadius == 14;
+            assert HubLook.load(file).opacity == 1 && HubLook.load(file).cornerRadius == new HubLook().cornerRadius : "An unreadable radius returns to this build's own standard";
             Files.writeString(file, "{ broken");
             assert HubLook.load(file).size == HubLook.Size.NORMAL;
             Files.writeString(file, "null");
             assert HubLook.load(file).blur;
+            Files.writeString(file, "{\"background\":2764601,\"opacity\":0.61,\"cornerRadius\":4.0,\"outlineStrength\":1.0,\"blur\":false}");
+            copy = HubLook.load(file);
+            assert copy.background == new HubLook().background && copy.opacity == new HubLook().opacity && !copy.blur : "The old standard look moves on, other choices stay";
+            assert copy.openingMotion && !copy.reducedMotion : "Files from before these switches get their defaults";
+            Files.writeString(file, "{\"background\":2764601,\"opacity\":0.5,\"cornerRadius\":4.0,\"outlineStrength\":1.0}");
+            assert HubLook.load(file).background == 0x2A2F39 && HubLook.load(file).opacity == .5f : "A look someone chose stays";
+            copy.reducedMotion = true;
+            copy.openingMotion = false;
+            copy.save(file);
+            assert HubLook.load(file).reducedMotion && !HubLook.load(file).openingMotion;
+            copy.reset();
+            assert copy.reducedMotion && copy.openingMotion : "Resetting the look never turns motion back on";
             look.reset();
-            assert look.size == HubLook.Size.NORMAL && look.opacity == .72f && look.accentMode == HubLook.AccentMode.MODULE;
+            HubLook standard = new HubLook();
+            assert look.background == standard.background && look.cornerRadius == standard.cornerRadius && look.cosmeticsPerRow == standard.cosmeticsPerRow;
+            assert look.size == HubLook.Size.NORMAL && look.opacity == (dev.felle.visuals.Combined.FCLIENT ? .66f : .72f) && look.accentMode == HubLook.AccentMode.MODULE;
             System.out.println("Hub appearance persistence and recovery passed");
         } finally {
             try (var paths = Files.walk(dir)) {

@@ -19,6 +19,14 @@ layout(location=2) out vec2 fogDistance;
 layout(location=3) out float visibility;
 layout(location=4) out vec3 shadowPosition;
 layout(location=5) out vec3 sunlight;
+#ifndef SHADOW_CASTER
+#include <fellesvisuals:native_shader_data.glsl>
+#include <fellesvisuals:native_foliage.glsl>
+#ifdef ALPHA_CUTOUT
+#include <fellesvisuals:native_shader_math.glsl>
+#include <fellesvisuals:native_sway.glsl>
+#endif
+#endif
 
 void main() {
     _vert_init();
@@ -26,6 +34,9 @@ void main() {
     vec3 pos = _vert_position + u_RegionOffset + vec3(section) * 16.0;
 #ifdef FELLES_CAMERA_OFFSET
     pos -= u_CameraOffset;
+#endif
+#if defined(ALPHA_CUTOUT) && !defined(SHADOW_CASTER)
+    pos += nsSway(pos, _vert_tex_diffuse_coord);
 #endif
     shadowPosition = (ShadowProjection * vec4(pos,1.0)).xyz;
 #ifdef SHADOW_CASTER
@@ -39,4 +50,15 @@ void main() {
     fogDistance = getFragDistance(pos);
     int appear = texelFetch(u_SectionTimeInfo, int(u_RegionID * 256u + uint(_draw_id))).r;
     visibility = appear < 0 ? 1.0 : clamp(float(u_CurrentTime - appear) * u_FadePeriodInv, 0.0, 1.0);
+#ifndef SHADOW_CASTER
+    float foliage = 0.0;
+#ifdef ALPHA_CUTOUT
+    foliage = nsFoliage(_vert_color.rgb);
+    vec3 through = nsTranslucency(sunlight, pos, foliage);
+    lit.rgb += through;
+    sunlight += through;
+#endif
+    // A shadow removes less blue than red, which leaves cool skylight behind instead of grey.
+    sunlight *= ShadowTint.rgb * (1.0 - 0.25 * min(foliage, 1.0));
+#endif
 }

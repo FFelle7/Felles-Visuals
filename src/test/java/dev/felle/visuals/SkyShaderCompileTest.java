@@ -11,9 +11,12 @@ import org.lwjgl.util.shaderc.Shaderc;
 
 /** GPU-free GLSL parsing regression; this does not validate final driver pipeline linking. */
 public final class SkyShaderCompileTest {
-    private static final Path SHADERS = Path.of("src/main/resources/assets/fellesvisuals/shaders/core");
+    /** -Dfellesvisuals.shaders=folder checks the processed shaders of a finished build instead of the sources. */
+    private static final Path SHADERS = Path.of(System.getProperty("fellesvisuals.shaders", "src/main/resources/assets/fellesvisuals/shaders/core"));
 
     public static void main(String[] args) throws Exception {
+        // The sky source is larger than LWJGL's 64 KB stack, which shaderc's string arguments go through. Set before the first use.
+        org.lwjgl.system.Configuration.STACK_SIZE.set(1024);
         long compiler = Shaderc.shaderc_compiler_initialize();
         if (compiler == 0L) throw new IllegalStateException("Could not initialize native shaderc compiler");
         try {

@@ -90,16 +90,25 @@ public final class SyncClientTests {
         HatSettings hats = new HatSettings();
         hats.enabled = true;
         hats.selected = "custom:private-model";
+        int withheld = 0;
         for (var style : dev.felle.visuals.cosmetics.CosmeticStyle.values()) if (style.celestial()) {
             SkySettings preview = new SkySettings();
             preview.capeEnabled = preview.wingsEnabled = preview.bandanaEnabled = preview.auraEnabled = true;
             preview.capeTheme = preview.wingsPattern = preview.bandanaPattern = preview.collectionAura = style.name();
             JsonObject shared = CosmeticSync.wornLoadout(preview, hats, false).getAsJsonObject("settings");
+            // FClient manages this collection by account: a private piece is never told to other players.
+            if (dev.felle.visuals.cosmetics.SkyCollection.privateStyle(style.name())) {
+                assert !shared.toString().contains(style.name()) && !shared.has("capeEnabled") && !shared.has("wingsEnabled")
+                    && !shared.has("bandanaEnabled") && !shared.has("auraEnabled") : shared;
+                withheld++;
+                continue;
+            }
             assert shared.get("capeEnabled").getAsBoolean() && style.name().equals(shared.get("capeTheme").getAsString()) : shared;
             assert shared.get("wingsEnabled").getAsBoolean() && style.name().equals(shared.get("wingsPattern").getAsString()) : shared;
             assert shared.get("bandanaEnabled").getAsBoolean() && style.name().equals(shared.get("bandanaPattern").getAsString()) : shared;
             assert shared.get("auraEnabled").getAsBoolean() && style.name().equals(shared.get("collectionAura").getAsString()) : shared;
         }
+        assert withheld == (dev.felle.visuals.Combined.FCLIENT ? 15 : 0) : "Private collection pieces: " + withheld;
         JsonObject custom = CosmeticSync.wornLoadout(own, hats, true);
         assert !custom.has("hat") && !custom.toString().contains("private");
         assert !custom.toString().contains("GALAXY");

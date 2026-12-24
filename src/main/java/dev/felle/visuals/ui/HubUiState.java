@@ -25,6 +25,13 @@ final class HubUiState {
         save();
     }
 
+    /** Pages whose settings the player changed; the grid marks them without preparing any settings itself. */
+    static boolean configured(String page) { return FOLDED.contains("changed:" + page); }
+
+    static void configured(String page, boolean changed) {
+        if (changed ? FOLDED.add("changed:" + page) : FOLDED.remove("changed:" + page)) save();
+    }
+
     private static Set<String> load() {
         try {
             if (Files.isRegularFile(FILE)) {

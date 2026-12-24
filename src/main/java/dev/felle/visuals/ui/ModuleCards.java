@@ -12,14 +12,38 @@ import net.minecraft.client.gui.Font;
 final class ModuleCards {
     static final float CARD_H = 112, GAP = 11;
     private final float[] hover;
+    /** Where each card's switch has glided to, or -1 before it was first drawn. */
+    private final float[] lit;
+    /** Whether each page's settings differ from their defaults: 0 not looked up yet, 1 no, 2 yes. */
+    private final byte[] configured;
     private final List<Hit> hits = new ArrayList<>();
     String hint = "";
+    /** How many cards shared a row last frame. */
+    int columns = 1;
 
     record Hit(int page, float x, float y, float w, float h) {
         boolean contains(double mx, double my) { return mx >= x && mx < x + w && my >= y && my < y + h; }
     }
 
-    ModuleCards(int pages) { hover = new float[pages]; }
+    ModuleCards(int pages) {
+        hover = new float[pages];
+        lit = new float[pages];
+        java.util.Arrays.fill(lit, -1);
+        configured = new byte[pages];
+    }
+
+    /** Looks up again which modules the player changed. */
+    void refresh() { java.util.Arrays.fill(configured, (byte) 0); }
+
+    private boolean configured(HubPage page, int index) {
+        if (configured[index] == 0) configured[index] = (byte) (HubUiState.configured(page.id()) ? 2 : 1);
+        return configured[index] == 2;
+    }
+
+    private float lit(HubPage page, int index, float dt) {
+        float target = enabled(page) ? 1 : 0;
+        return lit[index] = lit[index] < 0 ? target : Motion.settle(lit[index], target, dt, 16);
+    }
 
     /** Forget last frame's card positions; call once per frame before drawing any cards. */
     void begin() {
@@ -29,20 +53,29 @@ final class ModuleCards {
 
     static int columns(float width, float minCard) { return Math.clamp((int) ((width + GAP) / (minCard + GAP)), 1, 4); }
 
-    /** Draws cards for {@code indices}; returns the height used. Only cards inside {@code top..bottom} take clicks. */
-    float draw(UiContext ui, List<HubPage> pages, List<Integer> indices, float x, float y, float width, float top, float bottom) {
+    /** Draws cards for {@code indices}, one row after another while {@code arrive} goes from 0 to 1; returns the height used. Only cards inside {@code top..bottom} take clicks. */
+    float draw(UiContext ui, List<HubPage> pages, List<Integer> indices, float x, float y, float width, float top, float bottom, float arrive) {
         int cols = Math.min(3, columns(width, 145));
+        columns = cols;
         float cardW = (width - GAP * (cols - 1)) / cols, cardH = CARD_H;
         int rows = (indices.size() + cols - 1) / cols;
+        UiContext resting = ui;
+        int first = -1;
         for (int i = 0; i < indices.size(); i++) {
             int index = indices.get(i);
             float cxp = x + (i % cols) * (cardW + GAP), cyp = y + (i / cols) * (cardH + GAP);
             if (cyp > bottom || cyp + cardH < top) continue;
             boolean over = ui.interactive() && ui.mouseX() >= cxp && ui.mouseX() < cxp + cardW && ui.mouseY() >= cyp && ui.mouseY() < cyp + cardH
                     && ui.mouseY() >= top && ui.mouseY() < bottom;
-            hover[index] = Glass.approach(hover[index], over ? 1 : 0, ui.dt(), 14f);
+            hover[index] = Motion.settle(hover[index], over ? 1 : 0, ui.dt(), Motion.HOVER);
+            if (arrive < 1) {
+                if (first < 0) first = i / cols;
+                float wait = Math.min(.4f, .08f * (i / cols - first)), here = Math.clamp((arrive - wait) / (1 - wait), 0f, 1f);
+                if (i % cols == 0) ui = resting.withFade(arrive > 0 ? resting.fade() / arrive * here : 0);
+                cyp += (1 - here) * Motion.SLIDE;
+            }
             HubPage page = pages.get(index);
-            card(ui, page, hover[index], cxp, cyp, cardW, cardH);
+            card(ui, page, index, cxp, cyp - hover[index] * 1.5f, cardW, cardH);
             hits.add(new Hit(index, cxp, Math.max(cyp, top), cardW, Math.min(cyp + cardH, bottom) - Math.max(cyp, top)));
             if (over) hint = page.master() != null && page.master().contains(ui.mouseX(), ui.mouseY())
                     ? "Turn " + page.title() + " on or off." : "Open " + page.title() + " · " + page.subtitle();
@@ -50,7 +83,12 @@ final class ModuleCards {
         return rows * cardH + Math.max(0, rows - 1) * GAP;
     }
 
-    private static void card(UiContext ui, HubPage page, float hv, float x, float y, float w, float h) {
+    static boolean enabled(HubPage page) {
+        return page.master() instanceof dev.felle.visuals.ui.control.ToggleControl t && t.value();
+    }
+
+    private void card(UiContext ui, HubPage page, int index, float x, float y, float w, float h) {
+        float hv = hover[index];
         int accent = HubLook.get().accent(page.accent());
         float center = x + w / 2;
         Glass.gradient(ui.g(), x, y, w, h, 9, ui.c(Glass.lerp(0x20FFFFFF, 0x36FFFFFF, hv)), ui.c(0x14AABDCF));
@@ -84,7 +122,7 @@ final class ModuleCards {
             line.setLength(0);
             line.append(words[i]);
         }
-        if (!line.isEmpty()) lines.add(line.toString());
+        if (!line.isEmpty() || lines.isEmpty()) lines.add(line.toString());
         String last = lines.getLast();
         if (font.width(last) > width) lines.set(lines.size() - 1, font.plainSubstrByWidth(last, Math.max(0, Math.round(width) - font.width("…"))) + "…");
         return lines.toArray(String[]::new);

@@ -256,8 +256,14 @@ public final class HudTests {
         profile.targetBrackets = true;
         HudProfile back = HudProfile.unshare(profile.normalize().share());
         check(back != null && back.crosshairStyle == HudProfile.CrosshairStyle.CIRCLE && back.hitMarkers && back.tntTimers
-                && back.teamMarkers && back.targetBrackets, "combat settings travel with a shared HUD");
-        check(back.crosshairSize == 15 && back.crosshairThickness == 1 && back.gridSize == 0, "and are kept in range");
+                && back.teamMarkers, "combat settings travel with a shared HUD");
+        // FClient leaves out everything that marks the player you aim at, also when a shared HUD asks for it.
+        boolean fclient = dev.felle.visuals.Combined.FCLIENT;
+        check(back.targetBrackets != fclient, "target brackets only outside FClient");
+        HudProfile aimed = HudProfile.fromJson("{\"widgets\":[{\"type\":\"TARGET\"},{\"type\":\"TEXT\",\"text\":\"hi\"}],\"crosshairHighlight\":true}");
+        check(aimed.widgets.size() == (fclient ? 1 : 2) && aimed.crosshairHighlight != fclient, "target widgets and highlights only outside FClient");
+        check(!fclient || HudProfile.catalogue().stream().noneMatch(w -> w.type == HudProfile.Type.TARGET), "FClient offers no target widget");
+        check(back.crosshairSize == (fclient ? 32 : 15) && back.crosshairThickness == 1 && back.gridSize == 0, "and are kept in range");
         HudProfile old = HudProfile.fromJson("{\"widgets\":[]}");
         check(old != null && old.crosshairStyle == HudProfile.CrosshairStyle.VANILLA && !old.hitMarkers && old.crosshairSize == 4,
                 "an older HUD keeps vanilla's crosshair and has nothing new switched on");

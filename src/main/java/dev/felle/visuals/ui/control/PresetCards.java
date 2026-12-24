@@ -41,14 +41,23 @@ public final class PresetCards<T> extends GlassControl {
             boolean over = ui.interactive() && contains(ui.mouseX(), ui.mouseY())
                     && ui.mouseX() >= left && ui.mouseX() < left + width;
             int edge = on ? Glass.withAlpha(ui.accent(), 0xD8) : 0x36FFFFFF;
-            Glass.rect(ui.g(), left, y, width, h, 7, ui.c(on ? Glass.withAlpha(ui.accent(), 0x2C) : over ? 0x22FFFFFF : 0x10FFFFFF));
-            Glass.outline(ui.g(), left, y, width, h, 7, ui.c(edge), ui.c(0x18FFFFFF));
+            Glass.rect(ui.g(), left, y, width, h, UiContext.CARD_RADIUS, ui.c(on ? Glass.withAlpha(ui.accent(), 0x2C) : over ? 0x22FFFFFF : 0x10FFFFFF));
+            Glass.outline(ui.g(), left, y, width, h, UiContext.CARD_RADIUS, ui.c(edge), ui.c(0x18FFFFFF));
             float center = left + width / 2;
             Glass.image(ui.g(), icon.apply(choice), center - 11, y + 14, 22, 22, ui.c(on ? 0xFF000000 | ui.accent() : UiContext.TEXT_DIM));
-            ui.centered(ui.fit(label.apply(choice), width - 8), center, y + 49, UiContext.TEXT);
+            String[] name = dev.felle.visuals.ui.TextLines.of(ui.font(), label.apply(choice), width - 2, 2);
+            float line = name.length > 1 ? y + 46 : y + 49;
+            for (String part : name) { ui.centered(part, center, line, UiContext.TEXT); line += 10; }
             if (on) Glass.circle(ui.g(), left + width - 8, y + 8, 2.5f, ui.c(0xFF000000 | ui.accent()));
         }
     }
+
+    @Override public boolean step(int direction) {
+        select.accept(choices.get(Math.floorMod(choices.indexOf(selected.get()) + direction, choices.size())));
+        return true;
+    }
+
+    @Override public boolean press() { return step(1); }
 
     @Override public boolean mouseClicked(double mx, double my) {
         float width = cardWidth();

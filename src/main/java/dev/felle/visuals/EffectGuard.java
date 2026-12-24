@@ -7,7 +7,7 @@ import java.util.logging.Logger;
 /** One instance per subsystem. Shared by its tick and render callbacks on the client thread. */
 public enum EffectGuard {
     ARENA, PETALS, SURFACES, SPLASHES, CAPES, SYNC, KILL_LAB, PORTALS, TRAVEL, WORLD_COLORS,
-    BIOME, DIMENSION, COLOR_LIGHT, DYNAMIC_LIGHT, WET_REFLECTIONS, POST, ENTITY_REFLECTIONS;
+    BIOME, DIMENSION, COLOR_LIGHT, DYNAMIC_LIGHT, WET_REFLECTIONS, POST, ENTITY_REFLECTIONS, NATIVE_SHADERS;
 
     private boolean failed;
     private static String paused = "";

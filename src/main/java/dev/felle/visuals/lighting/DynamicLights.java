@@ -163,7 +163,7 @@ public final class DynamicLights {
     }
 
     /** Light level an item gives in hand: its block's light, plus a few glowing items. */
-    static int itemLight(ItemStack stack) {
+    public static int itemLight(ItemStack stack) {
         if (stack.isEmpty()) return 0;
         if (stack.getItem() instanceof BlockItem block) return block.getBlock().defaultBlockState().getLightEmission();
         if (stack.is(Items.LAVA_BUCKET)) return 15;
@@ -175,7 +175,7 @@ public final class DynamicLights {
         return 0;
     }
 
-    static int itemColor(ItemStack stack) {
+    public static int itemColor(ItemStack stack) {
         if (stack.getItem() instanceof BlockItem block)
             return LightPalette.color(block.getBlock().defaultBlockState(), Minecraft.getInstance().level, BlockPos.ZERO);
         if (stack.is(Items.LAVA_BUCKET) || stack.is(Items.MAGMA_CREAM) || stack.is(Items.BLAZE_ROD) || stack.is(Items.BLAZE_POWDER)) return 0xFF9A50;

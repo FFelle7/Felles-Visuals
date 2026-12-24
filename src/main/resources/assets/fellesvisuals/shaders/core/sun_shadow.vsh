@@ -32,8 +32,22 @@ layout(location = 4) out float chunkVisibility;
 layout(std140) uniform ShadowData { mat4 ShadowProjection; vec4 ShadowSettings; };
 layout(location = 5) out vec3 shadowPosition;
 layout(location = 6) out vec3 sunlight;
+#if !defined(SHADOW_CASTER) && !defined(OIT_ALPHA_ONLY)
+#include <fellesvisuals:native_shader_data.glsl>
+#include <fellesvisuals:native_foliage.glsl>
+#endif
+#if defined(ALPHA_CUTOUT) && !defined(OIT_ALPHA_ONLY)
+#ifdef SHADOW_CASTER
+#include <fellesvisuals:native_shader_data.glsl>
+#endif
+#include <fellesvisuals:native_shader_math.glsl>
+#include <fellesvisuals:native_sway.glsl>
+#endif
 void main() {
     vec3 pos = Position + (ChunkPosition - CameraBlockPos) + CameraOffset;
+#if defined(ALPHA_CUTOUT) && !defined(OIT_ALPHA_ONLY)
+    pos += nsSway(pos, UV0);
+#endif
     gl_Position = ProjMat * ModelViewMat * vec4(pos, 1.0);
 
     shadowPosition = (ShadowProjection * vec4(pos, 1.0)).xyz;
@@ -55,4 +69,15 @@ void main() {
     const float chunkFullyVisibleRange = 16.0;
     float dist = length(pos);
     chunkVisibility = mix(1.0, ChunkVisibility, clamp((dist - chunkFullyVisibleRange) / chunkFullyVisibleRange, 0.0, 1.0));
+#if !defined(SHADOW_CASTER) && !defined(OIT_ALPHA_ONLY)
+    float foliage = 0.0;
+#ifdef ALPHA_CUTOUT
+    foliage = nsFoliage(Color.rgb);
+    vec3 through = nsTranslucency(sunlight, pos, foliage);
+    vertexColor.rgb += through;
+    sunlight += through;
+#endif
+    // A shadow removes less blue than red, which leaves cool skylight behind instead of grey.
+    sunlight *= ShadowTint.rgb * (1.0 - 0.25 * min(foliage, 1.0));
+#endif
 }

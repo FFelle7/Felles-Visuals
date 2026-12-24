@@ -47,7 +47,7 @@ public final class EntitySunShadows {
      */
     public static void keepViewStates(LevelRenderState state) {
         VIEW_AVATARS.clear();
-        if (!dev.felle.visuals.FellesVisualsClient.settings().betterShadows) return;
+        if (!dev.felle.visuals.FellesVisualsClient.settings().betterShadows && !dev.felle.visuals.nativeshader.NativeShaders.wantsShadows()) return;
         for (EntityRenderState entity : state.entityRenderStates) {
             if (entity instanceof AvatarRenderState avatar) VIEW_AVATARS.add(avatar);
         }

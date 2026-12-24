@@ -183,6 +183,8 @@ public final class HudEditorScreen extends Screen {
     }
 
     private void centred(GuiGraphicsExtractor g, String text, int y, int colour) {
+        int plate = font.width(text) / 2 + 5;
+        Glass.rect(g, width / 2f - plate, y - 3, plate * 2, 13, 3, 0xC0101419);
         if (font.width(text) > width - 8) text = font.plainSubstrByWidth(text, width - 8 - font.width("…")) + "…";
         g.text(font, text, (width - font.width(text)) / 2, y, colour, true);
     }
@@ -198,7 +200,7 @@ public final class HudEditorScreen extends Screen {
     private void button(GuiGraphicsExtractor g, float x, float y, float w, String label, boolean on, int mouseX, int mouseY, Runnable action) {
         Button button = new Button(x, y, w, ROW - 2, action);
         boolean over = button.contains(mouseX, mouseY);
-        Glass.rect(g, x, y, w, ROW - 2, 4, on ? Glass.withAlpha(profile().theme.accent, 0xB0) : over ? 0x50FFFFFF : 0x28FFFFFF);
+        Glass.rect(g, x, y, w, ROW - 2, 4, on ? Glass.withAlpha(Glass.lerp(0xFF000000 | profile().theme.accent, 0xFF0B101A, .45f), 0xE0) : over ? 0x50FFFFFF : 0x28FFFFFF);
         String shown = font.width(label) > w - 4 ? font.plainSubstrByWidth(label, (int) w - 8) + "…" : label;
         g.text(font, shown, (int) (x + (w - font.width(shown)) / 2), (int) y + 3, 0xFFFFFFFF, true);
         buttons.add(button);
@@ -328,7 +330,7 @@ public final class HudEditorScreen extends Screen {
         g.text(font, Math.round(widget.scale * 100) + "%", (int) (x + w - 68), (int) y + 3, 0xFFFFFFFF, false);
         button(g, x + w - 34, y, 20, "+", false, mouseX, mouseY, () -> resize(widget, 0.1f));
         y += ROW;
-        button(g, x, y, w, widget.style == null ? "All settings (follows the HUD theme)…" : "All settings (own look)…", true,
+        button(g, x, y, w, widget.style == null ? "All settings (follows the HUD theme)" : "All settings (own look)", true,
                 mouseX, mouseY, () -> minecraft.gui.setScreen(new HudStyleScreen(this, profile().widgets.indexOf(widget))));
         y += ROW;
         button(g, x, y, half, "Show: " + widget.rule.label, false, mouseX, mouseY, () -> {

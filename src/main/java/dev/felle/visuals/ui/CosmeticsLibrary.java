@@ -51,7 +51,7 @@ final class CosmeticsLibrary {
     enum Kind { SET, WINGS, HEADBAND, HAT, AURA, THEME_CAPE, BUILTIN_CAPE, CUSTOM_CAPE, SHIELD, BACK_WEAPON }
 
     enum Filter {
-        CAPES("Capes"), WINGS("Wings"), BACK("Back"), HATS("Headwear"), AURAS("Auras"), SETS("Sets"), ALL("All"), CLOTH("Cloth Physics"), TOOLS("Tools");
+        CAPES("Capes"), WINGS("Wings"), BACK("Back"), HATS("Headwear"), AURAS("Auras"), SETS("Sets"), ALL("All"), CLOTH("Cloth"), TOOLS("Tools");
 
         final String label;
         Filter(String label) { this.label = label; }
@@ -583,7 +583,7 @@ final class CosmeticsLibrary {
                 || SkyCollection.piece(e.value()) && SkyCollection.hint(e.value()).toLowerCase(Locale.ROOT).contains(filter)
                 || styleMatches(e, filter) || header(e.kind()).toLowerCase(Locale.ROOT).contains(filter)).toList();
         // The chosen row count, but never tiles too narrow to show a player.
-        int cols = Math.max(1, Math.min(HubLook.get().cosmeticsPerRow, (int) ((w + GAP) / (52 + GAP))));
+        int cols = Math.max(1, Math.min(HubLook.get().cosmeticsPerRow, (int) ((w + GAP) / (62 + GAP))));
         float tw = (w - GAP * (cols - 1)) / cols;
         tileH = Math.clamp(tw * 0.81f, 60, 170);
         previewH = tileH - 15;
@@ -622,11 +622,13 @@ final class CosmeticsLibrary {
                 && entries.stream().noneMatch(e -> e.kind() == Kind.CUSTOM_CAPE);
         if (promptImport) {
             ui.text(header(Kind.CUSTOM_CAPE), x + 4, y + 3, UiContext.TEXT_FAINT);
-            ui.text(ui.fit("Drop an image on this window to add one.", w - 8), x + 4, y + HEADER + 3, UiContext.TEXT_FAINT);
-            y += HEADER + 20;
+            float ly = y + HEADER + 3;
+            for (String line : TextLines.of(ui.font(), "Drop an image on this window to add your own cape.", w - 8, 3)) { ui.text(line, x + 4, ly, UiContext.TEXT_DIM); ly += 10; }
+            y = ly + 7;
         } else if (entries.isEmpty()) {
-            ui.text("No matching cosmetics", x + 4, y + 3, UiContext.TEXT_DIM);
-            y += HEADER;
+            ui.text("No cosmetics match", x + 4, y + 6, UiContext.TEXT);
+            ui.text(filter.isEmpty() ? "Nothing in this group yet." : "Try a shorter word.", x + 4, y + 18, UiContext.TEXT_DIM);
+            y += HEADER + 18;
         }
         return filter.isEmpty() ? drawHidden(ui, s, category, x, y, w, mouseX, mouseY, inView) : y;
     }
@@ -671,8 +673,8 @@ final class CosmeticsLibrary {
             if (ty + tileH >= top - ahead && ty <= bottom + ahead) drawPreviewAhead(e, s, tx + 2, ty + 2, tw - 4, previewH - 4, ui);
             return;
         }
-        Glass.gradient(ui.g(), tx, ty, tw, tileH, 8, ui.c(isWorn ? 0x3958CAD9 : 0x25FFFFFF), ui.c(isWorn ? 0x28439AAF : 0x14FFFFFF));
-        Glass.outline(ui.g(), tx, ty, tw, tileH, 10,
+        Glass.gradient(ui.g(), tx, ty, tw, tileH, UiContext.CARD_RADIUS, ui.c(isWorn ? 0x3958CAD9 : 0x25FFFFFF), ui.c(isWorn ? 0x28439AAF : 0x14FFFFFF));
+        Glass.outline(ui.g(), tx, ty, tw, tileH, UiContext.CARD_RADIUS,
                 ui.c(isWorn ? Glass.withAlpha(accent, 0xA0) : over ? 0x40FFFFFF : 0x20FFFFFF), ui.c(0x0AFFFFFF));
         // The tile under the pointer and the one being recoloured stay live; the others take turns (TilePreviews).
         drawPreview(ui, e, s, tx + 2, ty + 2, tw - 4, previewH - 4, over || e.equals(popup));
@@ -703,7 +705,15 @@ final class CosmeticsLibrary {
             Glass.rect(ui.g(), tx + 5, ty + previewH - 16, chip, 12, 4, ui.c(0xDB0C1420));
             ui.centered("Styles", tx + 5 + chip / 2, ty + previewH - 14, 0xFFE1EFFC);
         }
-        ui.centered(ui.fit(family != null ? family.name : e.name(), tw - 10), tx + tw / 2, ty + previewH + 2, isWorn || over ? UiContext.TEXT : UiContext.TEXT_DIM);
+        String[] name = TextLines.of(ui.font(), family != null ? family.name : e.name(), tw - 6, 2);
+        float line = ty + previewH + 2;
+        if (name.length > 1) {
+            // A long name takes a second line over the foot of the picture.
+            line -= 9;
+            Glass.rect(ui.g(), tx + 1, line - 2, tw - 2, 21, 4, ui.c(0xC810151E));
+        }
+        for (String part : name) { ui.centered(part, tx + tw / 2, line, isWorn || over ? UiContext.TEXT : UiContext.TEXT_DIM); line += 9; }
+        if (e.equals(focus)) Glass.outline(ui.g(), tx, ty, tw, tileH, UiContext.CARD_RADIUS, ui.c(accent | 0xFF000000), ui.c(accent | 0xFF000000));
     }
 
     /** The player turning on the background beside the window, wearing whatever is worn. */
@@ -829,6 +839,43 @@ final class CosmeticsLibrary {
             ui.text("Resolution: " + CapeManager.pixelationLabel(popup.value()), px + POPUP_PAD, ry + 2, UiContext.TEXT);
             pixelSlider.at(px + POPUP_PAD, ry + 14, pw - 2 * POPUP_PAD, 20).render(ui);
         }
+    }
+
+    /** The tile the keyboard is on. */
+    private Entry focus;
+
+    /** Moves the keyboard to a tile beside, above or below; false when there are no tiles. */
+    boolean move(int direction, boolean vertical) {
+        if (hits.isEmpty()) return false;
+        popup = null;
+        Hit from = focus == null ? null : hitFor(focus);
+        if (from == null) { focus = hits.getFirst().entry(); return true; }
+        if (!vertical) {
+            focus = hits.get(Math.floorMod(hits.indexOf(from) + direction, hits.size())).entry();
+            return true;
+        }
+        Hit best = null;
+        float shortest = Float.MAX_VALUE;
+        for (Hit hit : hits) {
+            float down = (hit.y() - from.y()) * direction;
+            if (down < 1) continue;
+            float distance = down * 100 + Math.abs(hit.x() - from.x());
+            if (distance < shortest) { shortest = distance; best = hit; }
+        }
+        if (best != null) focus = best.entry();
+        return true;
+    }
+
+    /** Top and bottom of the tile the keyboard is on, for scrolling it into view. */
+    float[] focused() {
+        Hit hit = focus == null ? null : hitFor(focus);
+        return hit == null ? new float[] {0, 0} : new float[] {hit.y(), hit.y() + tileH};
+    }
+
+    /** Wears or takes off that tile, or opens its options. */
+    boolean use(boolean options) {
+        Hit hit = focus == null ? null : hitFor(focus);
+        return hit != null && press(hit.x() + hit.w() / 2, hit.y() + tileH / 2, options);
     }
 
     private Hit hitFor(Entry entry) {
