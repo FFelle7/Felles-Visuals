@@ -57,6 +57,8 @@ public final class EntityPreview {
         }
         state.shadowPieces.clear();
         state.outlineColor = 0;
+        // The figure is for looks. Screens that show a name draw it themselves, flat and sharp.
+        state.nameTag = null;
         if (state instanceof LivingEntityRenderState living) {
             living.bodyRot = 180.0F + yaw;
             living.yRot = 0F;

@@ -25,7 +25,8 @@ public final class CapeThumbnails {
         return thread;
     });
     private static final Map<Path, Thumb> READY = new HashMap<>();
-    private static final Map<Path, Boolean> PENDING = new HashMap<>();
+    /** The current request for each file. A picture from an older request, made before the file was changed or removed, is dropped. */
+    private static final Map<Path, Object> PENDING = new HashMap<>();
     private static final ConcurrentLinkedQueue<Object[]> UPLOADS = new ConcurrentLinkedQueue<>();
     private static int counter;
 
@@ -36,7 +37,8 @@ public final class CapeThumbnails {
         upload();
         Thumb thumb = READY.get(file);
         if (thumb != null || PENDING.containsKey(file)) return thumb;
-        PENDING.put(file, true);
+        Object request = new Object();
+        PENDING.put(file, request);
         DECODER.execute(() -> {
             try {
                 CapeImages.Picture picture = CapeImages.read(file);
@@ -56,9 +58,9 @@ public final class CapeThumbnails {
                         int px = sx + Math.min(cw - 1, x * cw / WIDTH), py = sy + Math.min(ch - 1, y * ch / HEIGHT);
                         out[y * WIDTH + x] = src[py * sw + px] | 0xFF000000;
                     }
-                UPLOADS.add(new Object[] {file, out, label});
+                UPLOADS.add(new Object[] {file, out, label, request});
             } catch (Exception error) {
-                UPLOADS.add(new Object[] {file, null, "Unreadable"});
+                UPLOADS.add(new Object[] {file, null, "Unreadable", request});
             }
         });
         return null;
@@ -68,6 +70,7 @@ public final class CapeThumbnails {
         Object[] job;
         while ((job = UPLOADS.poll()) != null) {
             Path file = (Path) job[0];
+            if (!PENDING.remove(file, job[3])) continue;
             int[] pixels = (int[]) job[1];
             Identifier id = Identifier.fromNamespaceAndPath("fellesvisuals", "cape_thumb/" + (counter++));
             if (pixels != null) {
@@ -76,7 +79,6 @@ public final class CapeThumbnails {
                 Minecraft.getInstance().getTextureManager().register(id, new DynamicTexture(() -> "Cape thumbnail", image));
             }
             READY.put(file, new Thumb(pixels == null ? null : id, (String) job[2]));
-            PENDING.remove(file);
         }
     }
 

@@ -732,6 +732,7 @@ public final class FellesHubScreen extends Screen {
         float filterX = cx;
         float filterY = bodyTop;
         for (CosmeticsLibrary.Filter filter : CosmeticsLibrary.Filter.values()) {
+            if (filter == CosmeticsLibrary.Filter.BADGES && !dev.felle.visuals.cosmetics.NameBadges.available()) continue;
             float chip = font.width(filter.label) + 12;
             if (filterX + chip > cx + cw && filterX > cx) {
                 filterX = cx;

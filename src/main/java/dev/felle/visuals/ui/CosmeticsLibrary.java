@@ -13,6 +13,7 @@ import dev.felle.visuals.SkySettings;
 import dev.felle.visuals.cosmetics.AuraRenderer;
 import dev.felle.visuals.cosmetics.CapeManager;
 import dev.felle.visuals.cosmetics.CosmeticStyle;
+import dev.felle.visuals.cosmetics.NameBadges;
 import dev.felle.visuals.cosmetics.hat.HatSettings;
 import dev.felle.visuals.cosmetics.hat.Hats;
 import dev.felle.visuals.portal.PortalSettings;
@@ -48,10 +49,10 @@ final class CosmeticsLibrary {
     private static final List<String> WIDE_WINGS = List.of("AURORA", "NEON", "GALAXY");
     private static final float HIDE_WIDTH = 26f;
 
-    enum Kind { SET, WINGS, HEADBAND, HAT, AURA, THEME_CAPE, BUILTIN_CAPE, CUSTOM_CAPE, SHIELD, BACK_WEAPON }
+    enum Kind { SET, WINGS, HEADBAND, HAT, AURA, THEME_CAPE, BUILTIN_CAPE, CUSTOM_CAPE, SHIELD, BACK_WEAPON, BADGE }
 
     enum Filter {
-        CAPES("Capes"), WINGS("Wings"), BACK("Back"), HATS("Headwear"), AURAS("Auras"), SETS("Sets"), ALL("All"), CLOTH("Cloth"), TOOLS("Tools");
+        CAPES("Capes"), WINGS("Wings"), BACK("Back"), HATS("Headwear"), AURAS("Auras"), BADGES("Badges"), SETS("Sets"), ALL("All"), CLOTH("Cloth"), TOOLS("Tools");
 
         final String label;
         Filter(String label) { this.label = label; }
@@ -64,6 +65,7 @@ final class CosmeticsLibrary {
                 case BACK -> entry.gear();
                 case HATS -> entry.kind() == Kind.HAT || entry.kind() == Kind.HEADBAND;
                 case AURAS -> entry.kind() == Kind.AURA;
+                case BADGES -> entry.kind() == Kind.BADGE;
                 case SETS -> entry.kind() == Kind.SET;
                 case CLOTH, TOOLS -> false;
             };
@@ -105,7 +107,8 @@ final class CosmeticsLibrary {
 
     private static CosmeticCategory category(Kind kind) {
         return switch (kind) {
-            case SET -> null;
+            // Badges have no slot of their own to hide: taking the worn one off does the same.
+            case SET, BADGE -> null;
             case WINGS -> CosmeticCategory.WINGS;
             case HEADBAND -> CosmeticCategory.HEADBAND;
             case HAT -> CosmeticCategory.HAT;
@@ -177,6 +180,7 @@ final class CosmeticsLibrary {
             if (shield.privatePiece() ? SkyCollection.allowed() : FounderEffects.allowed()) worn.add(shield.label);
         }
         if (s.weaponEnabled && !s.hideBackWeapons && SkyCollection.allowed()) worn.add(BackGear.VANILLA_SWORD.label);
+        if (NameBadges.worn() != null) worn.add("Badge");
         return worn.isEmpty() ? "Nothing worn" : String.join(" · ", worn);
     }
 
@@ -207,6 +211,7 @@ final class CosmeticsLibrary {
             if (e.kind() == Kind.SET && e.value().equals(match)) visible.add(0, e);
             else visible.add(e);
         }
+        for (var badge : NameBadges.unlocked()) visible.add(new Entry(Kind.BADGE, badge.id(), badge.name()));
         return visible;
     }
 
@@ -218,7 +223,7 @@ final class CosmeticsLibrary {
             case WINGS -> CosmeticCatalog.concealedWing(s, e.value());
             case HAT -> CosmeticCatalog.concealedHat(s, e.value());
             case BUILTIN_CAPE, CUSTOM_CAPE -> CosmeticCatalog.concealedCapeFile(s, e.value());
-            case AURA, SHIELD, BACK_WEAPON -> false;
+            case AURA, SHIELD, BACK_WEAPON, BADGE -> false;
         };
     }
 
@@ -372,6 +377,7 @@ final class CosmeticsLibrary {
             case CUSTOM_CAPE -> "YOUR CAPES";
             case SHIELD -> "BACK SHIELDS";
             case BACK_WEAPON -> "BACK WEAPONS";
+            case BADGE -> "UNLOCKED BADGES";
         };
     }
 
@@ -405,6 +411,7 @@ final class CosmeticsLibrary {
             case BUILTIN_CAPE, CUSTOM_CAPE -> s.capeEnabled && s.capeTheme.isEmpty() && e.value().equals(s.capeName);
             case SHIELD -> !e.locked() && s.shieldEnabled && e.value().equals(s.shieldStyle);
             case BACK_WEAPON -> !e.locked() && s.weaponEnabled && e.value().equals(s.weaponStyle);
+            case BADGE -> NameBadges.worn() != null && NameBadges.worn().id().equals(e.value());
         };
     }
 
@@ -454,6 +461,7 @@ final class CosmeticsLibrary {
             case BUILTIN_CAPE, CUSTOM_CAPE -> { s.wearOnBack(CosmeticCategory.CAPE); s.capeTheme = ""; s.capeName = e.value(); }
             case SHIELD -> { if (!e.locked()) { s.wearOnBack(CosmeticCategory.SHIELD); s.shieldStyle = e.value(); } }
             case BACK_WEAPON -> { if (!e.locked()) { s.wearOnBack(CosmeticCategory.BACK_WEAPON); s.weaponStyle = e.value(); } }
+            case BADGE -> NameBadges.wear(e.value());
         }
     }
 
@@ -476,6 +484,7 @@ final class CosmeticsLibrary {
             case THEME_CAPE, BUILTIN_CAPE, CUSTOM_CAPE -> s.capeEnabled = false;
             case SHIELD -> s.shieldEnabled = false;
             case BACK_WEAPON -> s.weaponEnabled = false;
+            case BADGE -> NameBadges.wear(null);
         }
     }
 
@@ -603,6 +612,8 @@ final class CosmeticsLibrary {
             boolean over = inView && mouseX >= tx && mouseX < tx + tw && mouseY >= ty && mouseY < ty + tileH;
             drawTile(ui, e, s, tx, ty, tw, over, top, bottom);
             if (over && e.locked()) hoverHint = "The Vanguard Shield requires Founder rank.";
+            else if (over && e.kind() == Kind.BADGE) hoverHint = worn(e, s) ? "Worn beside your name. Click to take it off."
+                    : NameBadges.of(e.value()).hint() + " Click to wear it beside your name.";
             else if (over && e.kind() == Kind.SET) hoverHint = worn(e, s) ? "Click to take the set off."
                     : SkyCollection.piece(e.value()) ? SkyCollection.hint(e.value())
                     : FounderEffects.special(e.value()) ? "Wear the Founder bandana, wings and aura together."
@@ -620,7 +631,11 @@ final class CosmeticsLibrary {
         boolean promptImport = filter.isEmpty() && !s.hideCapes && (category == Filter.ALL
                 || category == Filter.CAPES && capeSource == CapeSource.CUSTOM)
                 && entries.stream().noneMatch(e -> e.kind() == Kind.CUSTOM_CAPE);
-        if (promptImport) {
+        String notice = category == Filter.BADGES && filter.isEmpty() ? NameBadges.notice() : "";
+        if (!notice.isEmpty()) {
+            for (String line : TextLines.of(ui.font(), notice, w - 8, 4)) { ui.text(line, x + 4, y + 4, UiContext.TEXT_DIM); y += 10; }
+            y += 10;
+        } else if (promptImport) {
             ui.text(header(Kind.CUSTOM_CAPE), x + 4, y + 3, UiContext.TEXT_FAINT);
             float ly = y + HEADER + 3;
             for (String line : TextLines.of(ui.font(), "Drop an image on this window to add your own cape.", w - 8, 3)) { ui.text(line, x + 4, ly, UiContext.TEXT_DIM); ly += 10; }
@@ -670,14 +685,17 @@ final class CosmeticsLibrary {
         if (ty + tileH < top || ty > bottom) {
             // Up to most of a view above and below is drawn ahead, so scrolling never shows unfinished tiles.
             float ahead = Math.max(2 * tileH, (bottom - top) * 0.75f);
-            if (ty + tileH >= top - ahead && ty <= bottom + ahead) drawPreviewAhead(e, s, tx + 2, ty + 2, tw - 4, previewH - 4, ui);
+            if (e.kind() != Kind.BADGE && ty + tileH >= top - ahead && ty <= bottom + ahead) drawPreviewAhead(e, s, tx + 2, ty + 2, tw - 4, previewH - 4, ui);
             return;
         }
         Glass.gradient(ui.g(), tx, ty, tw, tileH, UiContext.CARD_RADIUS, ui.c(isWorn ? 0x3958CAD9 : 0x25FFFFFF), ui.c(isWorn ? 0x28439AAF : 0x14FFFFFF));
         Glass.outline(ui.g(), tx, ty, tw, tileH, UiContext.CARD_RADIUS,
                 ui.c(isWorn ? Glass.withAlpha(accent, 0xA0) : over ? 0x40FFFFFF : 0x20FFFFFF), ui.c(0x0AFFFFFF));
         // The tile under the pointer and the one being recoloured stay live; the others take turns (TilePreviews).
-        drawPreview(ui, e, s, tx + 2, ty + 2, tw - 4, previewH - 4, over || e.equals(popup));
+        if (e.kind() == Kind.BADGE) {
+            float size = Math.min(48, Math.min(tw, previewH) * 0.62f);
+            Glass.image(ui.g(), NameBadges.of(e.value()).image(), tx + (tw - size) / 2, ty + 3 + (previewH - size) / 2, size, size, ui.c(0xFFFFFFFF));
+        } else drawPreview(ui, e, s, tx + 2, ty + 2, tw - 4, previewH - 4, over || e.equals(popup));
         if (isWorn) {
             Glass.circle(ui.g(), tx + 9, ty + 9, 5, ui.c(0xFF69DCEB));
             ui.centered("✓", tx + 9, ty + 5, UiContext.INK);
@@ -723,12 +741,24 @@ final class CosmeticsLibrary {
         float pitch = HubLook.get().previewPitch;
         float padding = Math.min(26, (y1 - y0) * 0.08f);
         float scale = Math.max(1, Math.min((y1 - y0 - 2 * padding) / 2.3f, (x1 - x0) / 2.5f));
+        drawNameTag(ui, (x0 + x1) / 2, Math.max(y0, (y0 + y1) / 2 - scale - 13), x1 - x0 - 8);
         if (player == null) {
             EntityPreview.drawOffline(ui.g(), Math.round(x0), Math.round(y0 + padding), Math.round(x1), Math.round(y1 - padding), scale, yaw, null);
             return;
         }
         EntityPreview.draw(ui.g(), player, Math.round(x0), Math.round(y0 + padding), Math.round(x1), Math.round(y1 - padding),
                 scale, yaw, pitch, 0f, DeathMotion.VANILLA, null);
+    }
+
+    /** The name over the preview's head with the worn badge, as other players see it. */
+    private static void drawNameTag(UiContext ui, float cx, float y, float room) {
+        NameBadges.Badge badge = NameBadges.worn();
+        if (badge == null) return;
+        String name = ui.fit(NameBadges.playerName(), room - 18);
+        float w = ui.font().width(name) + 18, x = Math.round(cx - w / 2);
+        Glass.rect(ui.g(), x, y, w, 12, 2, ui.c(0x70000000));
+        Glass.image(ui.g(), badge.image(), x + 3, y + 1.5f, 9, 9, ui.c(0xFFFFFFFF));
+        ui.text(name, x + 15, y + 2, UiContext.TEXT);
     }
 
     /** Turning by itself, or held where the player last dragged it. */
